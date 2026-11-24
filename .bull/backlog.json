@@ -35,19 +35,19 @@
     },
     {
       "added": "2026-11-20T05:17:17Z",
-      "brief": "docs/features/faster-gates-for-low-risk-changes.md",
-      "description": "Only test what changed until the end, e.g. stop running the full suite for visual changes. Conflicts\nwith today's rule that every module merge needs a recorded full-suite pass on a clean tree (the\nmerge guard). Discuss how far that relaxes, e.g. the full suite once per feature or before\nacceptance instead of once per module (decided 2026-11-19: decide at this feature's discuss).",
-      "slug": "faster-gates-for-low-risk-changes",
-      "state": "queued",
-      "title": "Faster gates for low-risk changes"
-    },
-    {
-      "added": "2026-11-20T05:17:17Z",
       "brief": "docs/features/gui.md",
       "description": "A local GUI across all registered apps: the real coding-agent session in a terminal, each app's\nprogress at a glance, and doc review where feedback becomes change sets the orchestrator applies.\nNo approvals in the GUI. Design: `docs/gui.md` (agreed 2026-10-24/27 for v1; restate in bull terms).\nIt settles the memo's open question as a local web app (Python backend, plain HTML/JS, 127.0.0.1,\ntoken and Origin checks, tmux-backed sessions, xterm.js). Prerequisites from gui.md not yet in bull:\nan app registry (`bull apps`), a general \"waiting for the human\" state (today `status wait` covers\ncontract changes only), context use in `usage.json`, and the pending-edits queue with its\nstep-boundary check. gui.md plans six PRs; discuss may split this into several features. Open: how\nthe GUI itself is built (see \"Stack for the GUI\").",
       "slug": "gui",
       "state": "queued",
       "title": "GUI"
+    },
+    {
+      "added": "2026-11-20T05:17:17Z",
+      "brief": "docs/features/faster-gates-for-low-risk-changes.md",
+      "description": "Only test what changed until the end, e.g. stop running the full suite for visual changes. Conflicts\nwith today's rule that every module merge needs a recorded full-suite pass on a clean tree (the\nmerge guard). Discuss how far that relaxes, e.g. the full suite once per feature or before\nacceptance instead of once per module (decided 2026-11-19: decide at this feature's discuss).",
+      "slug": "faster-gates-for-low-risk-changes",
+      "state": "queued",
+      "title": "Faster gates for low-risk changes"
     },
     {
       "added": "2026-11-20T05:17:17Z",
