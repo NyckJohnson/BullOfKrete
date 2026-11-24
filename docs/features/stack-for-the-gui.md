@@ -30,6 +30,11 @@ through bull, this comes before the GUI.
   `bull stack run dev` starts Vite to try them; (5) a new journey: a two-part app (react_web
   frontend, python_service backend) joined by an interface; bull starts the backend and a
   Playwright journey runs across both; failure path: a frontend that breaks the interface is
-  refused by the `interface` gate. Open: JSON Schema or OpenAPI for the interface.
+  refused by the `interface` gate.
+- 2026-11-24: decided: interfaces between the two stacks are OpenAPI in JSON form (`openapi`
+  format), so the interface gate checks endpoints and methods as well as bodies, and react_web can
+  generate its TypeScript types from the file. Each stack's checker covers the subset the stacks
+  use (paths, methods, request and response bodies, status codes), stdlib only on the Python side.
+  The GUI's terminal websocket is outside OpenAPI: one documented endpoint, covered by journeys.
 
 ## Agreed scope
