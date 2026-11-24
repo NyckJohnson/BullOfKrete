@@ -23,5 +23,13 @@ through bull, this comes before the GUI.
   `python_service` stack reusing python_cli's gate script (as `fixture_service` reuses `fixture`),
   adding `[run]` start/ready/stop, HTTP journeys, server coding rules, and possibly an OpenAPI
   interface format.
+- 2026-11-24: decided: (1) both stacks are built into bull as modules (like python_cli and ios),
+  not stack repos; (3) react_web tools: npm, strict TypeScript, Vite, Vitest with React Testing
+  Library and v8 coverage, ESLint, Playwright for journeys; (4) react_web supports the prototype
+  stage: screen-builder builds screens on mocks of each module's TypeScript contracts, and
+  `bull stack run dev` starts Vite to try them; (5) a new journey: a two-part app (react_web
+  frontend, python_service backend) joined by an interface; bull starts the backend and a
+  Playwright journey runs across both; failure path: a frontend that breaks the interface is
+  refused by the `interface` gate. Open: JSON Schema or OpenAPI for the interface.
 
 ## Agreed scope
