@@ -11,7 +11,8 @@
   "feature": {
     "applied_contracts": [],
     "checkpoints": [
-      "outline-approved"
+      "outline-approved",
+      "setup"
     ],
     "slug": "stack-for-the-gui",
     "stage": 2
