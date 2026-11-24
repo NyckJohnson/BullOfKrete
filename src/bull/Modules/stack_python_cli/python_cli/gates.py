@@ -13,8 +13,9 @@ Steps:
   tests) with coverage into `<results>/coverage.json` and `<results>/junit.xml`.
 - `build-test-fast <module>`: mypy as above, then pytest over that module's tests, junit only.
 - `lint <module>`: `ruff check` and `ruff format --check` (both `--output-format=concise`) on the
-  module's source and tests, with the app's own ruff config when it has one, else the stack's
-  `lint/ruff.toml`.
+  module's source and tests, with the app's own ruff config when it has one, else the
+  `lint/ruff.toml` beside this file (not under `BULL_STACK_DIR`, so a stack that reuses this
+  gates.py, such as python_service, lints with python_cli's rules).
 - `rerun <ids…>`: pytest on the given node ids, junit written.
 - `journeys`: pytest over `<test_dir>/journey`.
 
@@ -297,7 +298,11 @@ def _build_test_fast(env: _Env, args: list[str]) -> int:
 
 
 def _ruff_config(env: _Env) -> list[str]:
-    """`--config <stack lint/ruff.toml>` unless the app has its own ruff config."""
+    """`--config <lint/ruff.toml beside this file>` unless the app has its own ruff config.
+
+    The fallback is resolved from `__file__`, not `env.stack_dir`: a stack that reuses this
+    gates.py from another folder (python_service) must lint with python_cli's rules.
+    """
     if any((env.root / name).is_file() for name in _APP_RUFF_FILES):
         return []
     pyproject = env.root / "pyproject.toml"
@@ -309,7 +314,7 @@ def _ruff_config(env: _Env) -> list[str]:
         tool = data.get("tool")
         if isinstance(tool, dict) and "ruff" in tool:
             return []
-    return ["--config", str(env.stack_dir / "lint" / "ruff.toml")]
+    return ["--config", str(Path(__file__).resolve().parent / "lint" / "ruff.toml")]
 
 
 def _lint(env: _Env, args: list[str]) -> int:
