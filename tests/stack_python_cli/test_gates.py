@@ -319,6 +319,21 @@ def test_lint_uses_the_stacks_ruff_toml_when_the_app_has_no_config(app: App) -> 
         assert any(a.endswith("lint/ruff.toml") for a in call), call
 
 
+def test_lint_fallback_ruff_toml_is_the_one_beside_gates_py_not_under_the_stack_dir(
+    app: App, tmp_path: Path
+) -> None:
+    other_stack = tmp_path / "other_stack"
+    other_stack.mkdir()
+    app.mp.setenv("BULL_STACK_DIR", str(other_stack))
+    assert gates.main(["lint", "counter"]) == 0
+    expected = str(Path(gates.__file__).resolve().parent / "lint" / "ruff.toml")
+    for call in (_ruff_check(app), _ruff_format(app)):
+        assert "--config" in call, call
+        given = call[call.index("--config") + 1]
+        assert str(Path(given).resolve()) == expected, call
+        assert str(other_stack) not in given
+
+
 @pytest.mark.parametrize(
     ("rel", "text"),
     [
