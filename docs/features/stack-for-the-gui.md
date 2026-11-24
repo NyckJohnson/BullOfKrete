@@ -36,5 +36,35 @@ through bull, this comes before the GUI.
   generate its TypeScript types from the file. Each stack's checker covers the subset the stacks
   use (paths, methods, request and response bodies, status codes), stdlib only on the Python side.
   The GUI's terminal websocket is outside OpenAPI: one documented endpoint, covered by journeys.
+- 2026-11-24: checked: bull finds built-in stacks by folder (`Modules/stack_*/<name>/`) and
+  interface formats are names each stack declares, so bull's core modules need no change.
+- 2026-11-24: decided: (A) python_service uses FastAPI (websockets built in; its generated OpenAPI is
+  compared with the interface file). Whether bull itself takes FastAPI as an optional extra
+  (`bullofkrete[gui]`) is the GUI feature's call. (B) react_web calls APIs through
+  `openapi-typescript` types and an `openapi-fetch` client, so an undeclared endpoint fails to
+  compile. (C) python_service is a second stack folder in module `stack_python_cli`, sharing its
+  `gates.py` (as `fixture_service` sits beside `fixture`).
 
 ## Agreed scope
+
+- **New module `stack_react_web`**: the `react_web` stack (kind `app`, maturity `experimental`):
+  npm, strict TypeScript, Vite, Vitest with React Testing Library and v8 coverage, ESLint,
+  Playwright journeys. Supports screen-builder and the prototype stage (screens on mocks of each
+  module's TypeScript contracts; `bull stack run dev` starts Vite). Consumes the `openapi`
+  interface format: types generated with `openapi-typescript` must match the interface file, and
+  calls go through an `openapi-fetch` client. Ships its fixture app, `cases.json`, `rules.md`,
+  `setup.md` and `DESIGN.md`.
+- **Changed module `stack_python_cli`**: gains the `python_service` stack (kind `service`,
+  maturity `experimental`): FastAPI, sharing python_cli's `gates.py`; `[run]` start/ready/stop;
+  HTTP journeys; server coding rules; provides the `openapi` interface format (the app's generated
+  OpenAPI compared with the interface file). Its own fixture, cases, rules, setup and design notes.
+- **New journey**: a two-part app (`react_web` frontend, `python_service` backend) joined by an
+  OpenAPI interface; bull starts the backend and a Playwright journey runs across both. Failure
+  path: a frontend calling an endpoint the interface doesn't declare is refused by the `interface`
+  gate. Skips, like the python_cli stack tests, when uv, node, npm or Playwright's browsers are
+  missing.
+- **No change** to bull's core modules or their contracts; no screens (bull has none).
+- **Cost accepted**: the react_web self-test and the new journey run `npm install` (network, a few
+  minutes).
+- **Out of scope**: the GUI itself; adoption support (`detect`) for either stack; describing
+  websockets in interface files (AsyncAPI); maturity beyond `experimental`.
