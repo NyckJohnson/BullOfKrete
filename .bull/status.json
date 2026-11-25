@@ -1287,7 +1287,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "pending"
+          "state": "tests"
         },
         {
           "attempts": 1,
