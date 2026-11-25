@@ -305,6 +305,33 @@ def test_preflight_skips_npm_ci_when_node_modules_is_newer_than_the_lock(
     assert not [c for c in app.calls("npm") if c.argv[:1] == ["ci"]]
 
 
+def test_preflight_skips_npm_ci_when_the_hidden_lock_is_newer_than_the_lock(
+    app: App,
+) -> None:
+    app.project()
+    old = time.time() - 2000
+    os.utime(app.part / "node_modules", (old, old))
+    hidden = app.part / "node_modules" / ".package-lock.json"
+    hidden.write_text("{}")
+    os.utime(app.part / "node_modules", (old, old))
+    os.utime(hidden, None)
+    assert app.run("preflight").code == 0
+    assert not [c for c in app.calls("npm") if c.argv[:1] == ["ci"]]
+
+
+def test_preflight_runs_npm_ci_when_the_hidden_lock_is_older_than_the_lock(
+    app: App,
+) -> None:
+    app.project()
+    hidden = app.part / "node_modules" / ".package-lock.json"
+    hidden.write_text("{}")
+    older = time.time() - 2000
+    os.utime(hidden, (older, older))
+    os.utime(app.part / "node_modules", None)
+    assert app.run("preflight").code == 0
+    assert [c for c in app.calls("npm") if c.argv[:1] == ["ci"]]
+
+
 def test_preflight_exits_2_with_the_fix_when_npm_ci_fails(app: App) -> None:
     app.project()
     (app.part / "node_modules").rmdir()

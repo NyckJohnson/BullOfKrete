@@ -218,6 +218,41 @@ def test_source_absent_from_the_data_is_no_data(root: Path, folder: Path) -> Non
     assert data.no_data == (absent,)
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"statementMap": None},
+        {"statementMap": []},
+        {"s": None},
+        {"s": "oops"},
+        {"statementMap": "oops"},
+    ],
+)
+def test_entry_with_a_missing_or_malformed_statement_table_is_no_data(
+    root: Path, folder: Path, damage: dict[str, Any]
+) -> None:
+    src = root / "src" / "a.ts"
+    entry = _entry(src, [(_stmt(1), 0)])
+    entry.update(damage)
+    _write_coverage(folder, {str(src): entry})
+    data = results.uncovered(root, [src], folder)
+    assert src not in dict(data.uncovered)
+    assert data.no_data == (src,)
+
+
+@pytest.mark.parametrize("key", ["statementMap", "s"])
+def test_entry_without_a_statement_table_key_is_no_data(
+    root: Path, folder: Path, key: str
+) -> None:
+    src = root / "src" / "a.ts"
+    entry = _entry(src, [(_stmt(1), 0)])
+    del entry[key]
+    _write_coverage(folder, {str(src): entry})
+    data = results.uncovered(root, [src], folder)
+    assert src not in dict(data.uncovered)
+    assert data.no_data == (src,)
+
+
 def test_two_sources_each_get_their_own_lines(root: Path, folder: Path) -> None:
     a = root / "src" / "a.ts"
     b = root / "src" / "b.tsx"
