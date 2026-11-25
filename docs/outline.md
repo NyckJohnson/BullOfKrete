@@ -2479,7 +2479,9 @@ the `python_service` stack.)
   - readers: contract_declarations, test_results and uncovered are python_cli's, re-exported (as
     fixture_service re-exports fixture's). check: python_cli's items, plus `fastapi` and `uvicorn`
     importable in the app's environment and `asgi_app` importable (each a failing item with the
-    fix). interface_check: `json-schema` → python_cli's check; `openapi` as provider →
+    fix). interface_check: `json-schema` → python_cli's check, except that the type named after
+    the schema's `title` may also be a pydantic `BaseModel` subclass (no `@dataclass`), its
+    annotated fields checked the same way; `openapi` as provider →
     openapi_check; `openapi` as consumer → one failing item "python_service provides openapi
     interfaces; it does not consume them".
   - openapi_check.py (stdlib only): exports the app's OpenAPI by running `uv run python -c` with
@@ -2497,7 +2499,9 @@ the `python_service` stack.)
   - rules.md: `## common`, one section per agent and `## outline`, written from the python_cli rules
     plus service rules: one `APIRouter` per module in `Modules/<module>/routes.py`, tagged with the
     module; request and response bodies are pydantic models declared in `Contracts/` (they are the
-    contract, and the source of the openapi check); handlers stay thin and call the module's
+    contract, and the source of the openapi check; a type that is also a json-schema interface
+    type is a plain `BaseModel` named after the schema's `title`, never a `@dataclass` on a
+    `BaseModel`); handlers stay thin and call the module's
     protocol; dependencies come in through FastAPI `Depends` set up in `main.py`; unit tests use
     FastAPI's `TestClient` with mocks; journeys start the app on a free port with uvicorn (a
     `tests/journey/conftest.py` fixture from setup) and call it over HTTP with `httpx`; never bind
@@ -2509,7 +2513,9 @@ the `python_service` stack.)
     `cases.json` (every required id plus `journey`, `journey-failing`, `run-lifecycle`, and
     `interface-drift` on a json-schema interface whose consumer part is on the `fixture` stack)
     pass `bull stack test python_service` (tests run it when `uv` is available, else skip). The
-    openapi provider check is covered by unit tests and journey 13.
+    fixture's `Count` is a plain pydantic `BaseModel`, and its `pyproject.toml` lists `pydantic`.
+    The openapi provider check is covered by unit tests and journey 13; serve.py's stop (no server
+    left running) by its unit tests, not by the `run-lifecycle` case.
 - Reference tests: none (v1 had none for this stack beyond the fixture).
 - Contract: see `docs/api/stack_python_cli.md` (generated; do not edit by hand)
 
@@ -2793,3 +2799,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-23: feature accept-tests-for-defensive-error — coverage triage auto-approves defensive error handling (new coverage-analyst class `defensive`, five no-downside rules: runs only on bad input or a failed environment, fails cleanly through an existing error type or skips, never writes or deletes, no contract change, cheap); each case is specified, tested and logged "auto-approved (defensive)", the reviewer confirms the rules, and acceptance lists them for review. Replaces the rule that every coverage `not-in-spec` asks (idea decided 2026-11-19). New setting `coverage.auto_approve_defensive` (bool, default true, user/app) turns it off. Reference and adoption scans unchanged. plugin_text and settings schema.py; no contract change — approved by Nicholas Johnson
 - 2026-11-23: feature module-tag-and-branch-share-a-name — a finished module's tag shared its branch's name (`module/<M>`), so on a re-merge after a verify fix git picked the tag and silently merged nothing (the merge guard checked the tag's already-gated sha). Human decided: finished-module tags become `<prefix>done/<M>` (status tag listing, adoption clash check, orchestrator text, journey 2); the merge guard and `gates --after-merge` refuse a name that is both a branch and a tag and accept `refs/heads/<name>` (journey 9 failure path); existing `module/*` tags left alone; no fresh branch for verify fixes. No contract change — approved by Nicholas Johnson
 - 2026-11-24: feature stack-for-the-gui — two new built-in stacks so the GUI can be built through bull: `react_web` (new module stack_react_web: React, strict TypeScript, Vite, Vitest with React Testing Library and v8 coverage, ESLint, Playwright journeys; prototype stage on mocks via `bull stack run dev`; consumes `openapi` interfaces through `openapi-typescript` types and an `openapi-fetch` client) and `python_service` (a second stack folder in stack_python_cli: FastAPI, python_cli's gates.py, `[run]` start/ready/stop, HTTP journeys, provides `openapi` interfaces by comparing the app's generated OpenAPI with the file). New interface format `openapi` (JSON, the subset of paths, methods, bodies and status codes). New journey 13 across both. python_cli's gates.py reads its fallback lint config beside itself. Absorbs the "Service stack" later feature. Both experimental; no change to bull's core modules; no contract change — approved by Nicholas Johnson
+- 2026-11-25: stack-for-the-gui, stack_python_cli unit 7 — the python_service rules (bodies are pydantic models) contradicted the json-schema check (dataclass only), so the fixture needed a `@dataclass` on a `BaseModel` hybrid that skips pydantic validation. Decided: for a python_service part, the json-schema check also accepts a plain pydantic `BaseModel` named after the schema's `title`; rules.md says so and forbids the hybrid; the fixture's `Count` is a plain `BaseModel` (and lists `pydantic`). python_cli's own check is unchanged. Done as a re-run of unit 7 whose briefs also name python_service/readers.py and rules.md (bull does not reopen a finished unit within a module). (Options weighed: a separate dataclass per interface; keeping the hybrid documented.) No contract change — approved by Nicholas Johnson
