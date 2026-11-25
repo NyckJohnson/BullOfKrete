@@ -203,5 +203,7 @@ def _wait_gone(pgid: int, seconds: float) -> bool:
         time.sleep(_POLL)
 
 
+# coverage-exempt-begin: __main__ guard, runs only as a script
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))  # coverage-exempt: __main__ guard, runs only as a script
+    sys.exit(main(sys.argv[1:]))
+# coverage-exempt-end
