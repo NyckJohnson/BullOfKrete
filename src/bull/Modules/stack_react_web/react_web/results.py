@@ -63,7 +63,11 @@ def uncovered(part_root: Path, sources: Sequence[Path], results: Path) -> Covera
 
 
 def _load(path: Path) -> dict[Path, tuple[int, ...]]:
-    """Resolved source path → its uncovered lines; empty when the file can't be read."""
+    """Resolved source path → its uncovered lines; empty when the file can't be read.
+
+    An entry that isn't a mapping, or lacks a usable statement table, is left out, so its
+    source lands in `no_data`.
+    """
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
@@ -72,20 +76,22 @@ def _load(path: Path) -> dict[Path, tuple[int, ...]]:
         return {}
     found: dict[Path, tuple[int, ...]] = {}
     for key, entry in raw.items():
-        if isinstance(entry, Mapping):
-            found[Path(key).resolve()] = _unhit_lines(entry)
+        lines = _unhit_lines(entry) if isinstance(entry, Mapping) else None
+        if lines is not None:
+            found[Path(key).resolve()] = lines
     return found
 
 
-def _unhit_lines(entry: Mapping[str, object]) -> tuple[int, ...]:
+def _unhit_lines(entry: Mapping[str, object]) -> tuple[int, ...] | None:
     """Ascending, unique lines of every statement with a hit count of 0.
 
+    None when `statementMap` or `s` is missing or not a mapping (the entry has no usable data).
     A statement with a malformed location or count is skipped rather than failing the file.
     """
     statements = entry.get("statementMap")
     counts = entry.get("s")
     if not isinstance(statements, Mapping) or not isinstance(counts, Mapping):
-        return ()
+        return None
     lines: set[int] = set()
     for key, location in statements.items():
         if counts.get(key) != 0 or not isinstance(location, Mapping):

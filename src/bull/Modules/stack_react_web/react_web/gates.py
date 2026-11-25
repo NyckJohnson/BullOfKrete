@@ -310,7 +310,8 @@ def _preflight(env: _Env, args: list[str]) -> int:
 def _needs_install(root: Path) -> bool:
     """Whether `npm ci` should run: `node_modules` missing or older than the lock file.
 
-    Without `package.json` there is nothing to install; `setup` reports the missing file.
+    Freshness is judged by `node_modules/.package-lock.json` (which npm rewrites on every
+    install) when it exists, else by the `node_modules` directory itself. Without `package.json` there is nothing to install; `setup` reports the missing file.
     """
     if not (root / "package.json").is_file():
         return False
@@ -318,7 +319,11 @@ def _needs_install(root: Path) -> bool:
     if not modules.is_dir():
         return True
     lock = root / "package-lock.json"
-    return lock.is_file() and lock.stat().st_mtime > modules.stat().st_mtime
+    if not lock.is_file():
+        return False
+    hidden = modules / ".package-lock.json"
+    installed = hidden if hidden.is_file() else modules
+    return lock.stat().st_mtime > installed.stat().st_mtime
 
 
 def _setup(env: _Env, args: list[str]) -> int:
