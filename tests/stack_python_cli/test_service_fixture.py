@@ -173,6 +173,20 @@ def test_count_model_has_one_integer_value_field() -> None:
     assert fields == [("value", "int")]
 
 
+def test_count_is_a_plain_base_model_without_a_dataclass_decorator() -> None:
+    tree = _tree(_module() / "Contracts" / "__init__.py")
+    (count,) = [
+        n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Count"
+    ]
+    assert [ast.unparse(b) for b in count.bases if "BaseModel" in ast.unparse(b)]
+    assert count.decorator_list == []
+
+
+def test_pyproject_lists_pydantic_in_dependencies() -> None:
+    data = tomllib.loads((_APP / "pyproject.toml").read_text())
+    assert "pydantic" in " ".join(data["project"]["dependencies"])
+
+
 def test_routes_use_an_api_router_tagged_with_the_module() -> None:
     source = (_module() / "routes.py").read_text()
     assert "APIRouter" in source

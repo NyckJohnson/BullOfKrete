@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from bull.Modules.stack_python_cli.python_service import readers
 
 from bull.Modules.stack_python_cli.python_cli import readers as cli_readers
+from bull.Modules.stack_python_cli.python_service import readers
 from bull.Modules.stacks.Contracts import CheckItem, Role
 
 _SETTINGS = {"source_dir": "src/svc", "package": "svc", "asgi_app": "svc.web:app"}
@@ -128,6 +128,130 @@ def test_interface_check_json_schema_is_python_clis(tmp_path: Path) -> None:
         )
         assert ours == theirs
         assert any(not i.ok and "count" in i.item for i in ours)
+
+
+_TALLY_SCHEMA = {
+    "title": "Tally",
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "count": {"type": "integer"},
+        "note": {"type": "string"},
+    },
+    "required": ["name", "count"],
+}
+_TALLY_FIELDS = ["name: str", "count: int", "note: str | None = None"]
+
+
+def _tally(tmp_path: Path, class_text: str, imports: str) -> Path:
+    iface = tmp_path / "tally.json"
+    iface.write_text(json.dumps(_TALLY_SCHEMA))
+    contract = tmp_path / "src" / "svc" / "Modules" / "tally" / "Contracts"
+    contract.mkdir(parents=True, exist_ok=True)
+    (contract / "__init__.py").write_text(
+        "from __future__ import annotations\n\n" + imports + "\n\n" + class_text
+    )
+    return iface
+
+
+def _model_text(fields: list[str], head: str) -> str:
+    return f"{head}\n" + "".join(f"    {f}\n" for f in fields)
+
+
+def _check_tally(tmp_path: Path, iface: Path, role: Role) -> list[CheckItem]:
+    return readers.interface_check(
+        tmp_path, _SETTINGS, iface, "json-schema", role, "tally"
+    )
+
+
+_MODEL_FORMS = [
+    ("from pydantic import BaseModel", "class Tally(BaseModel):"),
+    ("import pydantic", "class Tally(pydantic.BaseModel):"),
+]
+
+
+@pytest.mark.parametrize("role", [Role.PROVIDER, Role.CONSUMER])
+@pytest.mark.parametrize(("imports", "head"), _MODEL_FORMS)
+def test_interface_check_accepts_a_plain_base_model_with_matching_fields(
+    tmp_path: Path, role: Role, imports: str, head: str
+) -> None:
+    iface = _tally(tmp_path, _model_text(_TALLY_FIELDS, head), imports)
+    items = _check_tally(tmp_path, iface, role)
+    assert not [i for i in items if not i.ok]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        ["name: str"],  # count missing
+        ["name: str", "count: int", "note: str | None = None", "extra: int"],
+        ["name: str", "count: str", "note: str | None = None"],  # wrong type
+        ["name: str", "count: int", "note: str"],  # optional not marked
+    ],
+)
+def test_interface_check_base_model_mismatches_give_the_same_items_as_a_dataclass(
+    tmp_path: Path, fields: list[str]
+) -> None:
+    dc_dir = tmp_path / "dc"
+    bm_dir = tmp_path / "bm"
+    dc_dir.mkdir()
+    bm_dir.mkdir()
+    dc = _tally(
+        dc_dir,
+        _model_text(fields, "@dataclass\nclass Tally:"),
+        "from dataclasses import dataclass",
+    )
+    bm = _tally(
+        bm_dir,
+        _model_text(fields, "class Tally(BaseModel):"),
+        "from pydantic import BaseModel",
+    )
+    for role in (Role.PROVIDER, Role.CONSUMER):
+        expected = _check_tally(dc_dir, dc, role)
+        assert [i for i in expected if not i.ok]
+        assert _check_tally(bm_dir, bm, role) == expected
+
+
+def test_interface_check_still_accepts_a_dataclass(tmp_path: Path) -> None:
+    iface = _tally(
+        tmp_path,
+        _model_text(_TALLY_FIELDS, "@dataclass\nclass Tally:"),
+        "from dataclasses import dataclass",
+    )
+    assert not [i for i in _check_tally(tmp_path, iface, Role.PROVIDER) if not i.ok]
+
+
+def test_interface_check_refuses_a_class_with_neither_dataclass_nor_base_model(
+    tmp_path: Path,
+) -> None:
+    iface = _tally(tmp_path, _model_text(_TALLY_FIELDS, "class Tally:"), "")
+    assert [i for i in _check_tally(tmp_path, iface, Role.PROVIDER) if not i.ok]
+
+
+def test_interface_check_refuses_a_base_model_named_after_another_title(
+    tmp_path: Path,
+) -> None:
+    iface = _tally(
+        tmp_path,
+        _model_text(_TALLY_FIELDS, "class Other(BaseModel):"),
+        "from pydantic import BaseModel",
+    )
+    failing = [i for i in _check_tally(tmp_path, iface, Role.PROVIDER) if not i.ok]
+    assert any("Tally" in i.item for i in failing)
+
+
+def test_python_clis_own_check_still_refuses_a_base_model_only_class(
+    tmp_path: Path,
+) -> None:
+    iface = _tally(
+        tmp_path,
+        _model_text(_TALLY_FIELDS, "class Tally(BaseModel):"),
+        "from pydantic import BaseModel",
+    )
+    items = cli_readers.interface_check(
+        tmp_path, _SETTINGS, iface, "json-schema", Role.PROVIDER, "tally"
+    )
+    assert [i for i in items if not i.ok]
 
 
 def _app_spec() -> dict[str, Any]:

@@ -100,6 +100,17 @@ def test_rules_state_the_service_rule(needle: str) -> None:
     assert needle in (_FOLDER / "rules.md").read_text()
 
 
+def test_rules_say_the_interface_type_may_be_a_plain_base_model() -> None:
+    text = " ".join((_FOLDER / "rules.md").read_text().split())
+    assert "BaseModel" in text
+    assert "title" in text
+    assert "json-schema" in text
+    assert "@dataclass" in text
+    lowered = text.lower()
+    assert any(w in lowered for w in ("never", "not ", "no ", "forbid", "don't"))
+    assert "plain" in lowered
+
+
 def test_rules_say_handlers_are_thin_and_call_the_protocol() -> None:
     text = (_FOLDER / "rules.md").read_text().lower()
     assert "thin" in text
