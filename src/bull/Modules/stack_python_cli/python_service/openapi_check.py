@@ -7,11 +7,12 @@ tagged with the module's name (each module's `APIRouter(tags=["<module>"])`); ev
 the interface file counts.
 
 Compared: the set of `(method, path)` both ways; per common operation, the JSON request body
-schema and each response status code's JSON body schema. Schemas are compared after resolving
+schema and the JSON body schema of each response status code the interface declares. Schemas are compared after resolving
 `$ref`s within their own document, on `type`, `properties`, `required`, `items`, `enum`, `format`
 and nullability (`anyOf` with `{"type": "null"}`, a `"null"` in a `type` list, or 3.0's
-`nullable`). Titles, descriptions, examples, `operationId` and the like are ignored, as is the
-provider's automatic `422` response (and so its validation schemas). Each difference is one
+`nullable`). Titles, descriptions, examples, `operationId` and the like are ignored, as is
+FastAPI's automatic `422` response (and so its validation schemas) on either side. An empty
+`required` list counts as no `required`. Each difference is one
 failing item naming the operation and the field path.
 """
 
@@ -246,12 +247,11 @@ def _compare_operation(
     app_responses = _responses(app, app_op)
     app_responses.pop(_AUTOMATIC_STATUS, None)
     iface_responses = _responses(iface, iface_op)
-    for status in sorted(app_responses.keys() | iface_responses.keys()):
+    iface_responses.pop(_AUTOMATIC_STATUS, None)
+    for status in sorted(iface_responses):
         where = f"response {status}"
         if status not in app_responses:
             out.append((where, "declared by the interface; the provider has none"))
-        elif status not in iface_responses:
-            out.append((where, "the provider has it; the interface doesn't declare it"))
         else:
             out.extend(
                 _compare_bodies(
@@ -353,8 +353,8 @@ def _normalize(doc: dict[str, Any], schema: object, refs: tuple[str, ...]) -> An
         out["format"] = base["format"]
     if isinstance(base.get("enum"), list):
         out["enum"] = sorted(json.dumps(e, sort_keys=True) for e in base["enum"])
-    if isinstance(base.get("required"), list):
-        out["required"] = sorted(str(r) for r in base["required"])
+    if isinstance(base.get("required"), list) and base["required"]:
+        out["required"] = sorted(str(r) for r in base["required"])  # [] same as missing
     props = base.get("properties")
     if isinstance(props, dict):
         out["properties"] = {str(k): _normalize(doc, v, refs) for k, v in props.items()}

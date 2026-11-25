@@ -7,8 +7,8 @@ on bull's interpreter, not the app's venv. Nothing binds or connects anywhere bu
 Steps:
 - `start <port>`: `uv run uvicorn <asgi_app> --host 127.0.0.1 --port <port>` from the part root,
   detached in its own process group (session), its pid in `<results>/service.pid` and its output
-  in `<results>/service.log`. Returns at once (exit 0) unless the server exits within a moment
-  of starting (exit 1, with the log's last lines). bull polls `ready` for readiness.
+  in `<results>/service.log`. Returns at once (exit 0) once the pid file is written; bull polls
+  `ready` for readiness, which also catches a server that died at once.
 - `ready <port>`: one `GET http://127.0.0.1:<port>/openapi.json`; exit 0 on 200, else 1, so bull
   retries until the stack's `ready_timeout`.
 - `stop <port>`: SIGTERM to the process group in the pid file, SIGKILL if it outlives a grace
@@ -36,12 +36,9 @@ _DEFAULT_ASGI_APP = "myapp.main:app"
 _PID_FILE = "service.pid"
 _LOG_FILE = "service.log"
 _USAGE = "usage: serve.py <start|ready|stop> <port>"
-_EARLY_EXIT_WINDOW = 0.5
-"""Seconds `start` watches the new server for an immediate exit (a bad command, say)."""
 _READY_TIMEOUT = 2.0
 _STOP_GRACE = 5.0
 _POLL = 0.1
-_LOG_TAIL = 5
 
 
 class _UsageError(Exception):
@@ -122,23 +119,7 @@ def _start(port: int) -> int:
         )
         return 1
     pid_path.write_text(f"{proc.pid}\n")
-    try:
-        code = proc.wait(timeout=_EARLY_EXIT_WINDOW)
-    except subprocess.TimeoutExpired:
-        return 0  # still running: bull polls `ready` from here
-    pid_path.unlink(missing_ok=True)
-    print(f"serve.py: the server exited at once (code {code}):", file=sys.stderr)
-    for line in _tail(log_path):
-        print(f"  {line}", file=sys.stderr)
-    return 1
-
-
-def _tail(path: Path) -> list[str]:
-    try:
-        lines = path.read_text(errors="replace").splitlines()
-    except OSError:
-        return []
-    return [line for line in lines if line.strip()][-_LOG_TAIL:]
+    return 0  # bull polls `ready` from here
 
 
 # --- ready -----------------------------------------------------------------------------------
