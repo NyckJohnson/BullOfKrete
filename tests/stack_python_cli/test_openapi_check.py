@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from bull.Modules.stack_python_cli.python_service import openapi_check
 
+from bull.Modules.stack_python_cli.python_service import openapi_check
 from bull.Modules.stacks.Contracts import CheckItem
 
 _SETTINGS = {"asgi_app": "svc.web:app"}
@@ -454,3 +454,391 @@ def test_missing_interface_file_is_one_fix_the_interface_item(env: Env) -> None:
     bad = _bad(items)
     assert len(bad) == 1
     assert "fix the interface file" in bad[0]
+
+
+# --- failure reasons of the export (defensive) -----------------------------------------
+
+
+def _one_failure(items: list[CheckItem]) -> CheckItem:
+    assert len(items) == 1
+    assert not items[0].ok
+    return items[0]
+
+
+def test_uv_that_cannot_launch_is_one_failing_item(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*a: Any, **kw: Any) -> None:
+        raise FileNotFoundError(2, "No such file or directory", "uv")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    f = env.part / "iface.json"
+    f.write_text(json.dumps(_doc({})))
+    item = _one_failure(openapi_check.check(env.part, _SETTINGS, f, "counter"))
+    assert "uv" in item.item
+
+
+def test_an_export_that_is_not_json_is_one_failing_item(env: Env) -> None:
+    f = env.part / "iface.json"
+    f.write_text(json.dumps(_doc({})))
+    env.stdout = "Traceback? no, just words"
+    _one_failure(openapi_check.check(env.part, _SETTINGS, f, "counter"))
+
+
+@pytest.mark.parametrize("out", ["[]", '"text"', "3", '{"paths": []}'])
+def test_an_export_that_is_not_an_openapi_object_is_one_failing_item(
+    env: Env, out: str
+) -> None:
+    f = env.part / "iface.json"
+    f.write_text(json.dumps(_doc({})))
+    env.stdout = out
+    _one_failure(openapi_check.check(env.part, _SETTINGS, f, "counter"))
+
+
+# --- bodies one side lacks, field paths, items -----------------------------------------
+
+
+def _ops(
+    env: Env,
+    app_op: dict[str, Any],
+    iface_op: dict[str, Any],
+    app_schemas: dict[str, Any] | None = None,
+    iface_schemas: dict[str, Any] | None = None,
+) -> list[str]:
+    app = _doc({"/x": {"post": app_op}}, app_schemas)
+    iface = _doc({"/x": {"post": iface_op}}, iface_schemas)
+    return _bad(env.run(app, iface))
+
+
+def _obj(**props: Any) -> dict[str, Any]:
+    return {"type": "object", "properties": props}
+
+
+def test_a_response_schema_only_the_provider_has_is_a_difference(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], responses={"200": _json({"type": "integer"})}),
+        _op(["counter"], responses={"200": {"description": "ok"}}),
+    )
+    assert bad
+    assert any("POST /x" in b and "200" in b for b in bad)
+
+
+def test_a_response_schema_only_the_interface_has_is_a_difference(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], responses={"200": {"description": "ok"}}),
+        _op(["counter"], responses={"200": _json({"type": "integer"})}),
+    )
+    assert bad
+    assert any("POST /x" in b for b in bad)
+
+
+def test_operations_with_no_json_body_on_either_side_have_no_difference(
+    env: Env,
+) -> None:
+    plain = {"200": {"description": "ok"}}
+    assert not _ops(
+        env, _op(["counter"], responses=plain), _op(["counter"], responses=plain)
+    )
+
+
+def test_a_property_only_the_provider_has_is_reported_with_its_field_path(
+    env: Env,
+) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body=_obj(a={"type": "string"}, b={"type": "string"})),
+        _op(["counter"], body=_obj(a={"type": "string"})),
+    )
+    assert any("body.b" in b for b in bad)
+
+
+def test_a_nested_difference_is_reported_with_its_full_field_path(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body=_obj(a=_obj(c={"type": "integer"}))),
+        _op(["counter"], body=_obj(a=_obj(c={"type": "string"}))),
+    )
+    assert any("body.a.c" in b for b in bad)
+
+
+def test_items_declared_by_one_side_only_is_a_difference(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body={"type": "array", "items": {"type": "integer"}}),
+        _op(["counter"], body={"type": "array"}),
+    )
+    assert any("items" in b for b in bad)
+    bad = _ops(
+        env,
+        _op(["counter"], body={"type": "array"}),
+        _op(["counter"], body={"type": "array", "items": {"type": "integer"}}),
+    )
+    assert any("items" in b for b in bad)
+
+
+def test_items_that_differ_are_reported_under_the_array_path(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body={"type": "array", "items": {"type": "integer"}}),
+        _op(["counter"], body={"type": "array", "items": {"type": "string"}}),
+    )
+    assert any("body[]" in b and "type" in b for b in bad)
+
+
+# --- recursion -------------------------------------------------------------------------
+
+
+def _node(name: str = "Node", child_ref: str | None = None) -> dict[str, Any]:
+    ref = child_ref or f"#/components/schemas/{name}"
+    return {
+        "type": "object",
+        "properties": {"next": {"$ref": ref}, "v": {"type": "integer"}},
+    }
+
+
+def test_a_recursive_ref_is_compared_by_name_and_the_check_ends(env: Env) -> None:
+    ref = {"$ref": "#/components/schemas/Node"}
+    schemas = {"Node": _node()}
+    assert not _ops(
+        env,
+        _op(["counter"], body=ref),
+        _op(["counter"], body=ref),
+        schemas,
+        copy.deepcopy(schemas),
+    )
+
+
+def test_a_renamed_recursive_model_is_reported(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body={"$ref": "#/components/schemas/Node"}),
+        _op(["counter"], body={"$ref": "#/components/schemas/Tree"}),
+        {"Node": _node("Node")},
+        {"Tree": _node("Tree")},
+    )
+    assert any("recursive" in b for b in bad)
+
+
+def test_a_changed_recursive_model_is_reported(env: Env) -> None:
+    other = _node()
+    other["properties"]["v"] = {"type": "string"}
+    bad = _ops(
+        env,
+        _op(["counter"], body={"$ref": "#/components/schemas/Node"}),
+        _op(["counter"], body={"$ref": "#/components/schemas/Node"}),
+        {"Node": _node()},
+        {"Node": other},
+    )
+    assert any("body.v" in b for b in bad)
+
+
+def test_a_cyclic_ref_chain_is_treated_as_an_empty_schema(env: Env) -> None:
+    cyc = {
+        "A": {"$ref": "#/components/schemas/B"},
+        "B": {"$ref": "#/components/schemas/A"},
+    }
+    body = {"$ref": "#/components/schemas/A"}
+    assert not _ops(
+        env,
+        _op(["counter"], body=body),
+        _op(["counter"], body={}),
+        cyc,
+    )
+
+
+@pytest.mark.parametrize(
+    "ref",
+    ["http://example.com/s.json", "other.json#/x", "#/components/schemas/Missing"],
+)
+def test_a_non_local_or_unresolvable_ref_is_treated_as_an_empty_schema(
+    env: Env, ref: str
+) -> None:
+    assert not _ops(
+        env, _op(["counter"], body={"$ref": ref}), _op(["counter"], body={})
+    )
+
+
+@pytest.mark.parametrize("schema", ["text", 5, ["x"], True])
+def test_a_non_object_schema_is_treated_as_an_empty_schema(
+    env: Env, schema: Any
+) -> None:
+    assert not _ops(env, _op(["counter"], body=schema), _op(["counter"], body={}))
+
+
+# --- variants and nullability ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", ["anyOf", "oneOf", "allOf"])
+def test_variants_that_differ_are_reported(env: Env, key: str) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body={key: [{"type": "integer"}, {"type": "string"}]}),
+        _op(["counter"], body={key: [{"type": "integer"}, {"type": "boolean"}]}),
+    )
+    assert any("variants differ" in b for b in bad)
+
+
+def test_equal_variants_have_no_difference(env: Env) -> None:
+    body = {"anyOf": [{"type": "integer"}, {"type": "string"}]}
+    assert not _ops(
+        env, _op(["counter"], body=body), _op(["counter"], body=copy.deepcopy(body))
+    )
+
+
+def test_variants_only_one_side_has_are_reported(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body={"oneOf": [{"type": "integer"}, {"type": "string"}]}),
+        _op(["counter"], body={}),
+    )
+    assert any("variants differ" in b for b in bad)
+
+
+def test_a_one_item_all_of_equals_its_member(env: Env) -> None:
+    assert not _ops(
+        env,
+        _op(["counter"], body={"allOf": [{"type": "integer"}]}),
+        _op(["counter"], body={"type": "integer"}),
+    )
+
+
+def test_a_one_item_all_of_that_wraps_a_ref_equals_the_model(env: Env) -> None:
+    schemas = {"M": _obj(a={"type": "string"})}
+    assert not _ops(
+        env,
+        _op(["counter"], body={"allOf": [{"$ref": "#/components/schemas/M"}]}),
+        _op(["counter"], body={"$ref": "#/components/schemas/M"}),
+        schemas,
+        copy.deepcopy(schemas),
+    )
+
+
+def test_a_one_item_all_of_still_differs_from_another_type(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body={"allOf": [{"type": "integer"}]}),
+        _op(["counter"], body={"type": "string"}),
+    )
+    assert bad
+
+
+def test_a_31_type_list_with_null_equals_any_of_with_null(env: Env) -> None:
+    assert not _ops(
+        env,
+        _op(["counter"], body={"type": ["string", "null"]}),
+        _op(["counter"], body={"anyOf": [{"type": "string"}, {"type": "null"}]}),
+    )
+
+
+def test_a_31_type_list_with_null_equals_30_nullable(env: Env) -> None:
+    assert not _ops(
+        env,
+        _op(["counter"], body={"type": ["integer", "null"]}),
+        _op(["counter"], body={"type": "integer", "nullable": True}),
+    )
+
+
+def test_nullability_that_differs_is_reported(env: Env) -> None:
+    bad = _ops(
+        env,
+        _op(["counter"], body={"type": ["integer", "null"]}),
+        _op(["counter"], body={"type": "integer"}),
+    )
+    assert any("nullab" in b for b in bad)
+
+
+def test_a_type_list_of_several_types_is_compared_as_a_set(env: Env) -> None:
+    assert not _ops(
+        env,
+        _op(["counter"], body={"type": ["string", "integer"]}),
+        _op(["counter"], body={"type": ["integer", "string"]}),
+    )
+
+
+# --- malformed documents are skipped, never crash --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        {"/x": "text"},
+        {"/x": ["post"]},
+        {"/x": {"post": "text"}},
+        {"/x": {"post": {"tags": ["counter"], "responses": "text"}}},
+        {"/x": {"post": {"tags": ["counter"], "responses": {"200": "text"}}}},
+        {
+            "/x": {
+                "post": {"tags": ["counter"], "responses": {"200": {"content": "text"}}}
+            }
+        },
+        {
+            "/x": {
+                "post": {
+                    "tags": ["counter"],
+                    "responses": {"200": {"content": {"application/json": "text"}}},
+                }
+            }
+        },
+        {"/x": {"post": {"tags": ["counter"], "requestBody": "text", "responses": {}}}},
+        {
+            "/x": {
+                "post": {
+                    "tags": ["counter"],
+                    "requestBody": {"content": []},
+                    "responses": {},
+                }
+            }
+        },
+        {"/x": {"post": {"tags": "counter", "responses": {}}}},
+    ],
+)
+def test_malformed_parts_of_the_export_are_skipped_without_a_crash(
+    env: Env, paths: dict[str, Any]
+) -> None:
+    items = env.run({"openapi": "3.1.0", "paths": paths}, _doc({}))
+    assert isinstance(items, list)
+    assert items
+
+
+def test_malformed_parts_of_the_interface_are_skipped_without_a_crash(env: Env) -> None:
+    items = env.run(
+        _doc({}),
+        _doc({"/x": "text", "/y": {"get": "text"}, "/z": {"get": {"responses": []}}}),
+    )
+    assert isinstance(items, list)
+
+
+def test_a_non_object_requestbody_holder_compares_as_having_no_json_body(
+    env: Env,
+) -> None:
+    app = {"post": {"tags": ["counter"], "requestBody": "text", "responses": {}}}
+    iface = {"post": {"tags": ["counter"], "requestBody": ["x"], "responses": {}}}
+    assert not _bad(env.run(_doc({"/x": app}), _doc({"/x": iface})))
+
+
+@pytest.mark.parametrize(
+    "responses",
+    [
+        "text",
+        {"200": "text"},
+        {"200": {"content": "text"}},
+        {"200": {"content": {"application/json": "text"}}},
+    ],
+)
+def test_a_malformed_provider_response_never_crashes_against_a_declared_one(
+    env: Env, responses: Any
+) -> None:
+    app = {"post": {"tags": ["counter"], "responses": responses}}
+    iface = {
+        "post": {"tags": ["counter"], "responses": {"200": _json({"type": "integer"})}}
+    }
+    items = env.run(_doc({"/x": app}), _doc({"/x": iface}))
+    assert _bad(items)
+
+
+def test_an_export_without_paths_has_no_operations(env: Env) -> None:
+    iface = _doc({"/x": {"get": _op(["counter"])}})
+    bad = _bad(env.run({"openapi": "3.1.0"}, iface))
+    assert any("GET /x" in b for b in bad)

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from bull.Modules.stack_python_cli.python_service import serve
 
 
@@ -221,3 +222,200 @@ def test_stop_terminates_the_process_group_and_removes_the_pid_file(env: Path) -
 def test_stop_twice_is_harmless(env: Path) -> None:
     assert serve.main(["stop", "8123"]) == 0
     assert serve.main(["stop", "8123"]) == 0
+
+
+# --- bad arguments and environment -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["start"],
+        ["start", "8123", "extra"],
+        ["bogus", "8123"],
+        ["start", "abc"],
+        ["start", ""],
+        ["start", "0"],
+        ["start", "-5"],
+        ["start", "65536"],
+        ["ready", "99999"],
+    ],
+)
+def test_bad_arguments_exit_2(argv: list[str]) -> None:
+    assert serve.main(argv) == 2
+
+
+@pytest.mark.parametrize("name", ["BULL_PART_ROOT", "BULL_RESULTS"])
+def test_start_exits_2_when_a_bull_variable_is_unset(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(name)
+    assert serve.main(["start", "8123"]) == 2
+
+
+def test_stop_exits_2_when_bull_results_is_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("BULL_RESULTS")
+    assert serve.main(["stop", "8123"]) == 2
+
+
+def test_start_exits_2_when_settings_are_not_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BULL_SETTINGS", "{not json")
+    assert serve.main(["start", "8123"]) == 2
+
+
+def test_start_exits_1_when_uv_cannot_launch(
+    monkeypatch: pytest.MonkeyPatch, env: Path
+) -> None:
+    def boom(*a: Any, **kw: Any) -> None:
+        raise FileNotFoundError(2, "No such file or directory", "uv")
+
+    monkeypatch.setattr(subprocess, "Popen", boom)
+    assert serve.main(["start", "8123"]) == 1
+    assert not (env / "service.pid").exists()
+
+
+# --- stop edge cases -------------------------------------------------------------------
+
+
+def _write_pid(env: Path, text: str) -> Path:
+    env.mkdir(parents=True, exist_ok=True)
+    pid_file = env / "service.pid"
+    pid_file.write_text(text)
+    return pid_file
+
+
+def test_stop_with_an_unreadable_pid_file_exits_1_and_keeps_it(env: Path) -> None:
+    pid_file = _write_pid(env, "123\n")
+    pid_file.chmod(0)
+    try:
+        if os.access(pid_file, os.R_OK):
+            pytest.skip("running with privileges that ignore file modes")
+        assert serve.main(["stop", "8123"]) == 1
+        assert pid_file.exists()
+    finally:
+        pid_file.chmod(0o600)
+
+
+def test_stop_with_a_pid_file_that_is_a_directory_exits_1_and_keeps_it(
+    env: Path,
+) -> None:
+    env.mkdir(parents=True, exist_ok=True)
+    (env / "service.pid").mkdir()
+    assert serve.main(["stop", "8123"]) == 1
+    assert (env / "service.pid").exists()
+
+
+@pytest.mark.parametrize("text", ["abc\n", "", "12x\n"])
+def test_stop_with_a_non_numeric_pid_removes_the_file_and_exits_1(
+    env: Path, text: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pid_file = _write_pid(env, text)
+    assert serve.main(["stop", "8123"]) == 1
+    assert not pid_file.exists()
+    assert capsys.readouterr().err.strip() != ""
+
+
+@pytest.mark.parametrize("text", ["1\n", "0\n", "-7\n"])
+def test_stop_with_a_pid_of_1_or_less_never_signals_and_removes_the_file(
+    env: Path, text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_signal(*a: Any) -> None:
+        raise AssertionError("must not signal")
+
+    monkeypatch.setattr(os, "killpg", no_signal)
+    pid_file = _write_pid(env, text)
+    assert serve.main(["stop", "8123"]) == 1
+    assert not pid_file.exists()
+
+
+def test_stop_with_a_stale_pid_file_removes_it_and_exits_0(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(pgid: int, sig: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "killpg", gone)
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 0
+    assert not pid_file.exists()
+
+
+def test_stop_not_allowed_to_signal_removes_the_file_and_exits_1(
+    env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def denied(pgid: int, sig: int) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "killpg", denied)
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 1
+    assert not pid_file.exists()
+    assert capsys.readouterr().err.strip() != ""
+
+
+def test_stop_kills_a_server_that_ignores_sigterm_after_the_grace_period(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(serve, "_STOP_GRACE", 0.3)
+    monkeypatch.setattr(serve, "_POLL", 0.05)
+    code = "import signal,time;signal.signal(signal.SIGTERM, signal.SIG_IGN);print('up',flush=True);time.sleep(60)"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code], start_new_session=True, stdout=subprocess.PIPE
+    )
+    try:
+        assert proc.stdout is not None
+        assert proc.stdout.readline().strip() == b"up"  # handler installed
+        pid_file = _write_pid(env, f"{proc.pid}\n")
+        assert serve.main(["stop", "8123"]) == 0
+        assert proc.wait(timeout=10) == -signal.SIGKILL
+        assert not pid_file.exists()
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+        if proc.stdout:
+            proc.stdout.close()
+
+
+def test_stop_ignores_a_group_that_vanishes_between_grace_and_sigkill(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(serve, "_STOP_GRACE", 0.0)
+    monkeypatch.setattr(serve, "_POLL", 0.01)
+    sent: list[int] = []
+
+    def fake(pgid: int, sig: int) -> None:
+        sent.append(sig)
+        if sig == signal.SIGKILL:
+            raise ProcessLookupError
+
+    monkeypatch.setattr(os, "killpg", fake)
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 0
+    assert signal.SIGKILL in sent
+    assert not pid_file.exists()
+
+
+def test_stop_counts_a_zombie_only_group_as_gone(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(serve, "_STOP_GRACE", 5.0)
+    sent: list[int] = []
+
+    def fake(pgid: int, sig: int) -> None:
+        sent.append(sig)
+        if sig == 0:
+            raise PermissionError  # macOS answer for a group of zombies
+
+    monkeypatch.setattr(os, "killpg", fake)
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 0
+    assert signal.SIGKILL not in sent
+    assert not pid_file.exists()

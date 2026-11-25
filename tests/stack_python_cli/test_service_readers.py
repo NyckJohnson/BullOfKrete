@@ -322,3 +322,56 @@ def test_interface_check_openapi_consumer_is_refused_with_one_item(
     assert (
         "python_service provides openapi interfaces; it does not consume them" in blob
     )
+
+
+# --- check: probe failures that are not an import error ---------------------------------
+
+
+def test_check_rejects_an_asgi_app_that_is_not_module_attribute(tmp_path: Path) -> None:
+    items = readers.check(_part(tmp_path), {**_SETTINGS, "asgi_app": "svc.web"}, False)
+    bad = [i for i in _about(items, "asgi") if not i.ok]
+    assert len(bad) == 1
+    assert "bull config set asgi_app" in bad[0].fix
+
+
+@pytest.mark.parametrize(
+    "asgi_app", ["svc.web:", ":app", "svc web:app", "svc.web:app.x"]
+)
+def test_check_rejects_a_malformed_asgi_app(tmp_path: Path, asgi_app: str) -> None:
+    items = readers.check(_part(tmp_path), {**_SETTINGS, "asgi_app": asgi_app}, False)
+    bad = [i for i in _about(items, "asgi") if not i.ok]
+    assert bad
+    assert "bull config set asgi_app" in bad[0].fix
+
+
+def test_check_without_a_venv_fails_each_probe_with_the_uv_sync_fix(
+    tmp_path: Path,
+) -> None:
+    part = _part(tmp_path)
+    for child in (part / ".venv").rglob("*"):
+        if child.is_file():
+            child.unlink()
+    items = readers.check(part, _SETTINGS, False)
+    for words in (("fastapi",), ("uvicorn",), ("asgi", "svc.web")):
+        found = _about(items, *words)
+        assert found
+        assert all(not i.ok and "uv sync" in i.fix for i in found)
+
+
+def test_check_fails_the_probes_when_the_venv_python_cannot_run(tmp_path: Path) -> None:
+    part = _part(tmp_path)
+    py = part / ".venv" / "bin" / "python"
+    py.chmod(0o644)  # present but not executable: launching it raises OSError
+    if _can_exec(py):
+        pytest.skip("running with privileges that ignore the execute bit")
+    items = readers.check(part, _SETTINGS, False)
+    for words in (("fastapi",), ("uvicorn",), ("asgi", "svc.web")):
+        found = _about(items, *words)
+        assert found
+        assert all(not i.ok and i.fix.strip() for i in found)
+
+
+def _can_exec(path: Path) -> bool:
+    import os
+
+    return os.access(path, os.X_OK)
