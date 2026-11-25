@@ -26,15 +26,16 @@ prints `## outline` only.
   Logic lives in the module's implementation files, behind its protocol.
 - Handlers get the protocol through FastAPI `Depends`, written as
   `Annotated[<Protocol>, Depends(get_<name>)]` (never a `Depends(...)` default argument; ruff's
-  `B008` refuses it). `routes.py` declares the `get_<name>()` provider, whose body is
-  `raise NotImplementedError("wired in main.py")  # coverage-exempt: replaced in main.py`.
+  `B008` flags it when the `B` rules are selected, as in the stack's fallback config). `routes.py`
+  declares the `get_<name>()` provider, whose body is
+  `raise NotImplementedError("wired in main.py")`.
 - `<source_dir>/main.py` is the app shell and the composition root: it builds
   `app = FastAPI(...)`, creates each module's implementation, sets
   `app.dependency_overrides[get_<name>] = lambda: <instance>`, and calls
   `app.include_router(...)` for each module's router. The `asgi_app` setting
   (`<package>.main:app`) points at it. It is not a module.
-- Keep FastAPI's OpenAPI at its default `/openapi.json`: bull checks readiness and exports the
-  interface from it.
+- Keep FastAPI's OpenAPI at its default `/openapi.json` and don't set `openapi_url`: bull's ready
+  step and the journey fixture poll `/openapi.json`.
 - Names used in a route signature or a pydantic model must be imported at runtime, never under
   `if TYPE_CHECKING:`: FastAPI and pydantic resolve the annotations when the app starts.
 - Never bind or call anything but `127.0.0.1`: not `0.0.0.0`, not `localhost`.
@@ -166,7 +167,8 @@ prints `## outline` only.
   `TestClient` test is `missed`; say which test would reach it.
 - `main.py` is app shell: it runs only when the server starts. Exempt it as wiring if a test
   doesn't import it.
-- Typically exempt: a provider's `raise NotImplementedError("wired in main.py")` body,
+- Typically exempt: a provider's `raise NotImplementedError("wired in main.py")` body (it never
+  runs once `main.py` overrides it),
   `if __name__ == "__main__":` guards, branches for another OS, and truly unreachable defensive
   branches.
 
