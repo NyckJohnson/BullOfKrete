@@ -1160,7 +1160,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "python_service/stack.toml",
             "python_service/readers.py",
@@ -1169,7 +1169,7 @@
           ],
           "kind": "code",
           "number": 5,
-          "state": "code"
+          "state": "tests"
         },
         {
           "attempts": 1,
