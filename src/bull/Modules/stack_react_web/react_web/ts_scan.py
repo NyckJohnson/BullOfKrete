@@ -201,6 +201,40 @@ def _is_body(toks: list[_Tok], j: int, start: int) -> bool:
     return j > start and toks[j - 1].text not in _TYPE_BRACE_AFTER
 
 
+def _angle_end(toks: list[_Tok], j: int, start: int, end: int) -> int | None:
+    """Index of the `>` closing a type-argument list opened by the `<` at `j`, else None.
+
+    A `<` opens type arguments only right after a name or a `>` (`Map<`, `f<`, `A<B><C>`);
+    numbers never (`1 << 2`). `=>` is its own token, so arrows never close the list. The scan
+    gives up (None: a comparison, not generics) at a `;`, an unmatched closer, or a line break
+    that ends the statement, so a stray `<` can never swallow what follows.
+    """
+    if toks[j].text != "<" or j <= start:
+        return None
+    prev = toks[j - 1].text
+    if prev != ">" and not (_is_word(prev[0]) and not prev[0].isdigit()):
+        return None
+    depth = 0
+    k = j
+    while k < end:
+        text = toks[k].text
+        if k > j and _breaks(toks, k):
+            return None
+        if text == "<":
+            depth += 1
+        elif text == ">":
+            depth -= 1
+            if depth == 0:
+                return k
+        elif text == ";" or text in _CLOSE:
+            return None
+        elif text in _OPEN:
+            k = _match(toks, k) + 1
+            continue
+        k += 1
+    return None
+
+
 def _statement_end(toks: list[_Tok], i: int, end: int) -> int:
     """Index just past the statement starting at `i` (bounded by `end`)."""
     j = i
@@ -215,7 +249,8 @@ def _statement_end(toks: list[_Tok], i: int, end: int) -> int:
         if text in _OPEN:
             j = _match(toks, j) + 1
             continue
-        j += 1
+        angle = _angle_end(toks, j, i, end)
+        j = j + 1 if angle is None else angle + 1
     return end
 
 
@@ -244,6 +279,9 @@ def _split_members(toks: list[_Tok], start: int, end: int) -> list[list[_Tok]]:
             close = min(_match(toks, j), end - 1)
             current.extend(toks[j : close + 1])
             j = close + 1
+        elif current and (angle := _angle_end(toks, j, start, end)) is not None:
+            current.extend(toks[j : angle + 1])
+            j = angle + 1
         else:
             current.append(tok)
             j += 1
@@ -267,20 +305,27 @@ def _until_body(toks: list[_Tok], i: int, end: int) -> tuple[int, int]:
         if text in _OPEN:
             j = _match(toks, j) + 1
             continue
-        j += 1
+        angle = _angle_end(toks, j, i, end)
+        j = j + 1 if angle is None else angle + 1
     return end, end
 
 
 def _cut_initializer(toks: list[_Tok]) -> list[_Tok]:
-    """`toks` up to a top-level `=` (an initial value), if any."""
-    depth = 0
-    for k, tok in enumerate(toks):
-        if tok.text in _OPEN:
-            depth += 1
-        elif tok.text in _CLOSE:
-            depth -= 1
-        elif tok.text == "=" and depth == 0:
+    """`toks` up to a top-level `=` (an initial value), if any.
+
+    An `=` inside brackets or type arguments (`<T = string>`) is not an initial value.
+    """
+    k = 0
+    n = len(toks)
+    while k < n:
+        text = toks[k].text
+        if text == "=":
             return toks[:k]
+        if text in _OPEN:
+            k = _match(toks, k) + 1
+            continue
+        angle = _angle_end(toks, k, 0, n)
+        k = k + 1 if angle is None else angle + 1
     return toks
 
 
@@ -331,7 +376,8 @@ def _container(
         if toks[j].text in ("(", "["):
             j = _match(toks, j) + 1
             continue
-        j += 1
+        angle = _angle_end(toks, j, kw, end)
+        j = j + 1 if angle is None else angle + 1
     lines = [_render(head + toks[kw:j])]
     if j >= end or toks[j].text != "{":
         return lines, j
