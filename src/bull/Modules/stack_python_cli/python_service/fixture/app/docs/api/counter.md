@@ -4,7 +4,7 @@
 
 ## Contracts/__init__.py
 ```
-@dataclass(frozen=True) class Count(BaseModel)
+class Count(BaseModel)
 Count.value: int
 class CounterStore(Protocol)
 CounterStore.def value() -> int

@@ -27,7 +27,6 @@ gates something real to pass and fail on.
   - `POST /count/increment` → `Count`
 - Protocol (lives in `Contracts/`):
   ```python
-  @dataclass(frozen=True)
   class Count(BaseModel):
       value: int
 

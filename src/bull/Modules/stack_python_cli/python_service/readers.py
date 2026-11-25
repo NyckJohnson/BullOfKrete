@@ -4,7 +4,8 @@ A service part is a python_cli part with a FastAPI app on top, so `contract_decl
 `test_results` and `uncovered` are python_cli's, re-exported unchanged. `check` adds the
 service's own probes (`fastapi`, `uvicorn` and the `asgi_app` import path, each tried with the
 app's `.venv` interpreter) to python_cli's items. `interface_check` hands `json-schema` to
-python_cli and `openapi` (provider side only) to `openapi_check.py`.
+python_cli's `schema_check.py` with one opt-in difference (a plain pydantic `BaseModel` is
+accepted as well as a `@dataclass`), and `openapi` (provider side only) to `openapi_check.py`.
 """
 
 from __future__ import annotations
@@ -14,7 +15,11 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from bull.Modules.stack_python_cli.python_cli import readers as _cli
-from bull.Modules.stack_python_cli.python_cli.gates import valid_package
+from bull.Modules.stack_python_cli.python_cli import schema_check
+from bull.Modules.stack_python_cli.python_cli.gates import (
+    DEFAULT_PACKAGE,
+    valid_package,
+)
 from bull.Modules.stack_python_cli.python_cli.readers import (
     contract_declarations,
     test_results,
@@ -44,6 +49,11 @@ _IMPORT_ATTRIBUTE = (
     "getattr(importlib.import_module(m), a)"
 )
 """`python -c` code importing `module:attribute` given as its first argument."""
+
+
+def _setting(settings: Mapping[str, object], key: str) -> str:
+    value = settings.get(key)
+    return value if isinstance(value, str) else ""
 
 
 def _venv_python(part_root: Path) -> Path | None:
@@ -144,7 +154,10 @@ def interface_check(
 
     `openapi`: as provider, the app's exported OpenAPI is compared with the interface file
     (`openapi_check.py`); as consumer, one failing item (this stack only provides openapi).
-    Any other format (`json-schema`) is python_cli's check. Never raises on bad input.
+    Any other format (`json-schema`) is python_cli's `schema_check`, reading the same contract
+    file, except that the interface type may also be a plain pydantic `BaseModel` named after
+    the schema's `title` (field mismatches give the same items as a dataclass's). Never raises
+    on bad input.
     """
     if format == _OPENAPI:
         if role is Role.CONSUMER:
@@ -157,4 +170,10 @@ def interface_check(
                 )
             ]
         return openapi_check.check(part_root, settings, interface, module)
-    return _cli.interface_check(part_root, settings, interface, format, role, module)
+    package = _setting(settings, "package") or DEFAULT_PACKAGE
+    source_dir = _setting(settings, "source_dir") or f"src/{package}"
+    contract = part_root / source_dir / "Modules" / module / "Contracts" / "__init__.py"
+    findings = schema_check.check(
+        contract, interface, format, role.name.lower(), accept_base_model=True
+    )
+    return [CheckItem(ok=f.ok, item=f.item, fix=f.fix) for f in findings]

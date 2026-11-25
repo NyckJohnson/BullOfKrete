@@ -61,11 +61,14 @@ prints `## outline` only.
     status code the file declares, the same JSON response body (`type`, `properties`, `required`,
     `items`, `enum`, `format`, nullability). Titles, descriptions and FastAPI's automatic `422`
     don't count.
-  - json-schema: the module's `Contracts/__init__.py` declares a `@dataclass` named after the
-    schema's `title`, with one field per schema property and the matching type: `string` → `str`,
+  - json-schema: the module's `Contracts/__init__.py` declares the interface type, named after
+    the schema's `title`: either a `@dataclass` or a plain pydantic `BaseModel`
+    (`class X(BaseModel)`, no decorator; use it when the type is also a request or response
+    body). It has one field per schema property and the matching type: `string` → `str`,
     `integer` → `int`, `number` → `float`, `boolean` → `bool`, `array` → `list[...]`. A property
-    not in `required` is `X | None`. A mock standing in for a consumed interface returns instances
-    of that dataclass, with sample values for every field.
+    not in `required` is `X | None`. Never put `@dataclass` on a `BaseModel`: the hybrid skips
+    pydantic's validation. A mock standing in for a consumed interface returns instances of that
+    type, with sample values for every field.
   - `bull gates` checks each side against the interface file. Changing the file is a contract
     change.
 
@@ -83,7 +86,8 @@ prints `## outline` only.
   them against the running server.
 - An interface this part provides to another part is an `openapi` file (paths, methods, bodies,
   status codes) named under `## Interfaces`, with this part's module as provider. Data shared
-  without HTTP endpoints can be a `json-schema` file (a dataclass in `Contracts`, see `## common`).
+  without HTTP endpoints can be a `json-schema` file (a `@dataclass` or a plain pydantic
+  `BaseModel` in `Contracts`, see `## common`).
 
 ## skeleton-builder
 - `Contracts/__init__.py` holds the Protocols, pydantic models, dataclasses and enums exactly as
