@@ -75,7 +75,9 @@ prints `## outline` only.
 - Format and lint before reporting: run `npx --no-install eslint --fix <your files>` from the part
   root when the app has its own `eslint.config.js` (and `npx --no-install prettier --write <your
   files>` if `package.json` lists Prettier); then `bull gates <module> --fast`, which runs `tsc`,
-  the module's tests and ESLint.
+  the module's tests and ESLint. With the stack's fallback config (the app has no
+  `eslint.config.*`), `bull gates <module> --fast` is the lint check: run it and fix what it
+  reports.
 - No empty `catch {}`; catch, then handle or rethrow. Throw `Error` subclasses, never strings.
 - Interfaces: this stack consumes `openapi` interfaces only; it never provides them. `bull gates`
   checks the consumer module's generated types against the interface file and that every

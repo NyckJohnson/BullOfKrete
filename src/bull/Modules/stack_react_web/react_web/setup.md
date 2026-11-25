@@ -15,16 +15,20 @@ part's folder (the part root). When you are done, `bull stack check` must pass e
    - delete its `eslint.config.js` (the stack's stricter fallback config is used when the part
      has none; keep your own only if it is at least as strict), and its `tsconfig.app.json` and
      `tsconfig.node.json`;
-   - replace its `tsconfig.json` (step 4).
+   - replace its `tsconfig.json` (step 4);
+   - change its `build` script in `package.json` from `tsc -b && vite build` to `vite build`
+     (`tsc -b` expects the references-only `tsconfig.json`, which step 4 replaces; the build
+     gate type-checks with `tsc --noEmit -p .` itself).
 3. **Install the dev dependencies** the gates require, in one command:
    ```sh
    npm install --save-dev typescript@5 vite vitest @vitest/coverage-v8 @testing-library/react jsdom eslint typescript-eslint eslint-plugin-react-hooks @playwright/test openapi-typescript openapi-fetch
    ```
-   `typescript@5` is pinned on purpose: `typescript-eslint` and `openapi-typescript` declare
-   TypeScript 5 as their peer, and npm refuses the install with a newer major. That is TypeScript, Vite, Vitest with V8 coverage, React Testing Library
+   The command installs TypeScript, Vite, Vitest with V8 coverage, React Testing Library
    (`@testing-library/react`) on jsdom, ESLint with typescript-eslint and the React hooks plugin,
    Playwright (`@playwright/test`), and `openapi-typescript` with `openapi-fetch` for calling a
-   service part. Move `openapi-fetch` to `dependencies` (`npm install openapi-fetch`) if you
+   service part. `typescript@5` is pinned on purpose: `typescript-eslint` and
+   `openapi-typescript` declare TypeScript 5 as their peer, and npm refuses the install with a
+   newer major. Move `openapi-fetch` to `dependencies` (`npm install openapi-fetch`) if you
    prefer; the gates accept either section.
 4. **Write `tsconfig.json`** at the part root: a plain project (not Vite's references-only file)
    with `strict: true`, covering the source and test folders. The gate runs

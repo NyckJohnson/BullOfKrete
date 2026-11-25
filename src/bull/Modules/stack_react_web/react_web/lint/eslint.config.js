@@ -8,7 +8,9 @@
 // `eslint-plugin-react-hooks`.
 //
 // CommonJS on purpose: this folder has no package.json, and Node loads a CommonJS config the
-// same way on every supported version.
+// same way on every supported version (older Node 20 releases don't detect ES-module syntax
+// in a plain `.js` file). It relies on no ancestor folder's package.json declaring
+// `"type": "module"`, which would make Node read this file as an ES module.
 
 "use strict";
 
