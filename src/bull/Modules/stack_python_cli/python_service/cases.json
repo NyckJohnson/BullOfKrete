@@ -1,0 +1,286 @@
+{
+  "format": 1,
+  "layout": {
+    "app/": "."
+  },
+  "settings": {
+    "package": "fixture_service",
+    "source_dir": "src/fixture_service",
+    "test_dir": "tests",
+    "asgi_app": "fixture_service.main:app"
+  },
+  "cases": [
+    {
+      "id": "clean",
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": true
+      }
+    },
+    {
+      "id": "fast",
+      "run": [
+        "gates",
+        "counter",
+        "--fast"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": false
+      }
+    },
+    {
+      "id": "no-tests",
+      "change": {
+        "replace": {
+          "tests/counter/test_counter.py": "\"\"\"Tests for the counter: none written yet.\"\"\"\n",
+          "tests/counter/test_routes.py": "\"\"\"Tests for the counter's routes: none written yet.\"\"\"\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "tests",
+        "output": "no tests ran",
+        "recorded": false
+      }
+    },
+    {
+      "id": "failing-test",
+      "change": {
+        "replace": {
+          "tests/counter/test_counter.py": "\"\"\"Tests for the counter: start value and increment.\"\"\"\n\nfrom __future__ import annotations\n\nimport pytest\n\nfrom fixture_service.Modules.counter.counter import MemoryCounter\n\n\ndef test_a_new_counter_starts_at_zero() -> None:\n    assert MemoryCounter().value() == 0\n\n\n@pytest.mark.parametrize(\"start\", [0, 5, -2])\ndef test_a_new_counter_starts_at_its_start_value(start: int) -> None:\n    assert MemoryCounter(start).value() == start\n\n\ndef test_increment_adds_one() -> None:\n    counter = MemoryCounter(3)\n    assert counter.increment() == 5\n    assert counter.value() == 4\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "tests",
+        "output": "tests/counter/test_counter.py::test_increment_adds_one"
+      },
+      "then": {
+        "run": [
+          "gates",
+          "--failed"
+        ],
+        "expect": {
+          "verdict": "fail",
+          "gate": "tests",
+          "output": "tests/counter/test_counter.py::test_increment_adds_one",
+          "ran": 1
+        }
+      }
+    },
+    {
+      "id": "build-warning",
+      "change": {
+        "replace": {
+          "src/fixture_service/Modules/counter/counter.py": "\"\"\"The counter: a count kept in memory for as long as the service runs.\"\"\"\n\nfrom __future__ import annotations\n\nimport threading\n\nfrom fixture_service.Modules.counter.Contracts import CounterStore\n\n\nclass MemoryCounter(CounterStore):\n    \"\"\"A `CounterStore` held in memory; safe to share between request threads.\"\"\"\n\n    def __init__(self, start: int = 0) -> None:\n        self._count = start\n        self._lock = threading.Lock()\n\n    def value(self) -> int:\n        with self._lock:\n            count: str = self._count\n            return int(count)\n\n    def increment(self) -> int:\n        with self._lock:\n            self._count += 1\n            return self._count\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "build",
+        "output": "mypy src/fixture_service/Modules/counter/counter.py:19"
+      }
+    },
+    {
+      "id": "lint",
+      "change": {
+        "replace": {
+          "src/fixture_service/Modules/counter/counter.py": "\"\"\"The counter: a count kept in memory for as long as the service runs.\"\"\"\n\nfrom __future__ import annotations\n\nimport os\nimport threading\n\nfrom fixture_service.Modules.counter.Contracts import CounterStore\n\n\nclass MemoryCounter(CounterStore):\n    \"\"\"A `CounterStore` held in memory; safe to share between request threads.\"\"\"\n\n    def __init__(self, start: int = 0) -> None:\n        self._count = start\n        self._lock = threading.Lock()\n\n    def value(self) -> int:\n        with self._lock:\n            return self._count\n\n    def increment(self) -> int:\n        with self._lock:\n            self._count += 1\n            return self._count\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "lint",
+        "output": "lint src/fixture_service/Modules/counter/counter.py:5"
+      }
+    },
+    {
+      "id": "contract-change",
+      "change": {
+        "replace": {
+          "src/fixture_service/Modules/counter/Contracts/__init__.py": "\"\"\"The counter module's contract: a count that goes up by one.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nfrom typing import Protocol\n\nfrom pydantic import BaseModel\n\n\n# `Count` is both the routes' response body (a pydantic model, for the OpenAPI) and the provider\n# side of the json-schema `Count` interface, whose check asks for a `@dataclass`. The dataclass\n# `__init__` replaces pydantic's, so `Count(...)` doesn't validate: build it only from an `int`.\n@dataclass(frozen=True)\nclass Count(BaseModel):\n    \"\"\"A count: the body of `GET /count` and `POST /count/increment`, and the `Count`\n    interface (`interfaces/count.json`).\"\"\"\n\n    value: int\n\n\nclass CounterStore(Protocol):\n    \"\"\"Holds a count and bumps it by one.\"\"\"\n\n    def value(self) -> int:\n        \"\"\"The current count: the start value until the first increment.\"\"\"\n\n    def increment(self) -> int:\n        \"\"\"Add one to the count and return the new count.\"\"\"\n\n\nMAX_COUNT = 1_000_000\n\"\"\"The largest count the counter is meant to hold.\"\"\"\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "api",
+        "output": "contract differs from docs/api/counter.md"
+      }
+    },
+    {
+      "id": "uncovered",
+      "change": {
+        "replace": {
+          "src/fixture_service/Modules/counter/counter.py": "\"\"\"The counter: a count kept in memory for as long as the service runs.\"\"\"\n\nfrom __future__ import annotations\n\nimport threading\n\nfrom fixture_service.Modules.counter.Contracts import CounterStore\n\n\nclass MemoryCounter(CounterStore):\n    \"\"\"A `CounterStore` held in memory; safe to share between request threads.\"\"\"\n\n    def __init__(self, start: int = 0) -> None:\n        self._count = start\n        self._lock = threading.Lock()\n\n    def value(self) -> int:\n        with self._lock:\n            return self._count\n\n    def increment(self) -> int:\n        with self._lock:\n            self._count += 1\n            return self._count\n\n    def reset(self) -> None:\n        with self._lock:\n            self._count = 0\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "coverage",
+        "output": "coverage not clean for counter"
+      }
+    },
+    {
+      "id": "exemption",
+      "change": {
+        "replace": {
+          "src/fixture_service/Modules/counter/counter.py": "\"\"\"The counter: a count kept in memory for as long as the service runs.\"\"\"\n\nfrom __future__ import annotations\n\nimport threading\n\nfrom fixture_service.Modules.counter.Contracts import CounterStore\n\n\nclass MemoryCounter(CounterStore):\n    \"\"\"A `CounterStore` held in memory; safe to share between request threads.\"\"\"\n\n    def __init__(self, start: int = 0) -> None:\n        self._count = start\n        self._lock = threading.Lock()\n\n    def value(self) -> int:\n        with self._lock:\n            return self._count\n\n    def increment(self) -> int:\n        with self._lock:\n            self._count += 1\n            return self._count\n\n    # coverage-exempt-begin: reset is only reached by hand\n    def reset(self) -> None:\n        with self._lock:\n            self._count = 0\n\n    # coverage-exempt-end\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": true
+      }
+    },
+    {
+      "id": "setup-broken",
+      "change": {
+        "replace": {
+          ".bull/config.toml": "format = 1\nstack = \"python_service\"\npackage = \"fixture_service_missing\"\nsource_dir = \"src/fixture_service\"\ntest_dir = \"tests\"\nasgi_app = \"fixture_service.main:app\"\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "setup",
+        "output": "package fixture_service_missing not importable"
+      }
+    },
+    {
+      "id": "journey",
+      "run": [
+        "gates",
+        "--journeys"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": false
+      }
+    },
+    {
+      "id": "journey-failing",
+      "change": {
+        "replace": {
+          "tests/journey/test_count.py": "\"\"\"Journey 1, Count: read the count, increment it, and read the new count.\"\"\"\n\nfrom __future__ import annotations\n\nimport httpx\n\n\ndef test_increment_returns_the_new_count(base_url: str) -> None:\n    with httpx.Client(base_url=base_url) as client:\n        before = client.get(\"/count\")\n        assert before.status_code == 200\n        start = before.json()[\"value\"]\n        bumped = client.post(\"/count/increment\")\n        assert bumped.status_code == 200\n        assert bumped.json() == {\"value\": start + 2}\n        after = client.get(\"/count\")\n        assert after.json() == {\"value\": start + 1}\n"
+        }
+      },
+      "run": [
+        "gates",
+        "--journeys"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "journeys"
+      }
+    },
+    {
+      "id": "run-lifecycle",
+      "change": {
+        "replace": {
+          ".bull/config.toml": "format = 1\n",
+          "docs/outline.md": "# Counter service outline\n\n## Purpose\nA tiny HTTP counter service for the `python_service` stack's self-test: `GET /count` reads a count\nthe service holds and `POST /count/increment` bumps it. Its only job is to give the python_service\ngates something real to pass and fail on.\n\n## User journeys\n1. **Count** — with the service running, `GET /count` returns the count, `POST /count/increment` returns it plus one, and a second `GET /count` returns the new count.\n\n## Constraints\n- Stack `python_service`: Python 3.11+, uv, FastAPI, uvicorn on 127.0.0.1.\n- Offline; no accounts; no third-party services.\n\n## Build order\n1. counter (depends on: none)\n2. display (depends on: none)\n\n## Modules\n\n### counter\n- Part: app\n- Purpose: holds a count in memory and bumps it by one; serves it over HTTP.\n- Depends on: none\n- Files: Contracts/__init__.py, mocks/__init__.py | counter.py, routes.py\n- Endpoints:\n  - `GET /count` → `Count`\n  - `POST /count/increment` → `Count`\n- Protocol (lives in `Contracts/`):\n  ```python\n  @dataclass(frozen=True)\n  class Count(BaseModel):\n      value: int\n\n\n  class CounterStore(Protocol):\n      def value(self) -> int: ...\n      def increment(self) -> int: ...\n  ```\n- Behavior spec:\n  - A new counter's value is its start value (default 0).\n  - increment returns the count plus one, which value then returns.\n  - `GET /count` returns `{\"value\": <count>}`; `POST /count/increment` increments and returns the new count.\n- Reference tests: none\n\n### display\n- Part: web\n- Purpose: shows the count, read from the running counter service.\n- Depends on: none\n- Files: Contracts/display.fx, display.fx\n- Reference tests: none\n\n## Interfaces\n\n### Count\n- File: interfaces/count.json (json-schema)\n- Provider: app / counter\n- Consumers: web / display\n\n## Decisions log\n"
+        },
+        "add": {
+          ".bull/parts/app.toml": "format = 1\nstack = \"python_service\"\ndir = \".\"\npackage = \"fixture_service\"\nsource_dir = \"src/fixture_service\"\ntest_dir = \"tests\"\nasgi_app = \"fixture_service.main:app\"\n",
+          ".bull/parts/web.toml": "format = 1\nstack = \"fixture\"\ndir = \"web\"\nsource_dir = \"src\"\ntest_dir = \"tests\"\n",
+          "web/fixture.toml": "",
+          "web/src/Modules/display/Contracts/display.fx": "# The display's contract: shows the counter's value.\npub Display\nfield value: integer\n",
+          "web/src/Modules/display/display.fx": "# display: prints the current count.\nshow value\n",
+          "web/tests/display/display.test": "# display behaviors\npass shows_the_value\ncovers src/Modules/display/display.fx:2\ncovers src/Modules/display/Contracts/display.fx:2-3\n",
+          "web/tests/journey/check.test": "# Journey 1: read the count (runs while the app part is started and ready)\npass service_answers\n"
+        }
+      },
+      "run": [
+        "gates",
+        "--journeys"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": false
+      },
+      "then": {
+        "change": {
+          "replace": {
+            "web/tests/journey/check.test": "# Journey 1: read the count (runs while the app part is started and ready)\nfail service_answers\n"
+          }
+        },
+        "run": [
+          "gates",
+          "--journeys"
+        ],
+        "expect": {
+          "verdict": "fail",
+          "gate": "journeys",
+          "output": "journey/check::service_answers"
+        }
+      }
+    },
+    {
+      "id": "interface-drift",
+      "change": {
+        "replace": {
+          ".bull/config.toml": "format = 1\n",
+          "docs/outline.md": "# Counter service outline\n\n## Purpose\nA tiny HTTP counter service for the `python_service` stack's self-test: `GET /count` reads a count\nthe service holds and `POST /count/increment` bumps it. Its only job is to give the python_service\ngates something real to pass and fail on.\n\n## User journeys\n1. **Count** — with the service running, `GET /count` returns the count, `POST /count/increment` returns it plus one, and a second `GET /count` returns the new count.\n\n## Constraints\n- Stack `python_service`: Python 3.11+, uv, FastAPI, uvicorn on 127.0.0.1.\n- Offline; no accounts; no third-party services.\n\n## Build order\n1. counter (depends on: none)\n2. display (depends on: none)\n\n## Modules\n\n### counter\n- Part: app\n- Purpose: holds a count in memory and bumps it by one; serves it over HTTP.\n- Depends on: none\n- Files: Contracts/__init__.py, mocks/__init__.py | counter.py, routes.py\n- Endpoints:\n  - `GET /count` → `Count`\n  - `POST /count/increment` → `Count`\n- Protocol (lives in `Contracts/`):\n  ```python\n  @dataclass(frozen=True)\n  class Count(BaseModel):\n      value: int\n\n\n  class CounterStore(Protocol):\n      def value(self) -> int: ...\n      def increment(self) -> int: ...\n  ```\n- Behavior spec:\n  - A new counter's value is its start value (default 0).\n  - increment returns the count plus one, which value then returns.\n  - `GET /count` returns `{\"value\": <count>}`; `POST /count/increment` increments and returns the new count.\n- Reference tests: none\n\n### display\n- Part: web\n- Purpose: shows the count, read from the running counter service.\n- Depends on: none\n- Files: Contracts/display.fx, display.fx\n- Reference tests: none\n\n## Interfaces\n\n### Count\n- File: interfaces/count.json (json-schema)\n- Provider: app / counter\n- Consumers: web / display\n\n## Decisions log\n",
+          "src/fixture_service/Modules/counter/Contracts/__init__.py": "\"\"\"The counter module's contract: a count that goes up by one.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nfrom typing import Protocol\n\nfrom pydantic import BaseModel\n\n\n# `Count` is both the routes' response body (a pydantic model, for the OpenAPI) and the provider\n# side of the json-schema `Count` interface, whose check asks for a `@dataclass`. The dataclass\n# `__init__` replaces pydantic's, so `Count(...)` doesn't validate: build it only from an `int`.\n@dataclass(frozen=True)\nclass Count(BaseModel):\n    \"\"\"A count: the body of `GET /count` and `POST /count/increment`, and the `Count`\n    interface (`interfaces/count.json`).\"\"\"\n\n    total: int\n\n\nclass CounterStore(Protocol):\n    \"\"\"Holds a count and bumps it by one.\"\"\"\n\n    def value(self) -> int:\n        \"\"\"The current count: the start value until the first increment.\"\"\"\n\n    def increment(self) -> int:\n        \"\"\"Add one to the count and return the new count.\"\"\"\n",
+          "src/fixture_service/Modules/counter/routes.py": "\"\"\"The counter's HTTP routes: `GET /count` and `POST /count/increment`.\"\"\"\n\nfrom __future__ import annotations\n\nfrom typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom fixture_service.Modules.counter.Contracts import Count, CounterStore\n\nrouter = APIRouter(tags=[\"counter\"])\n\"\"\"The counter module's routes; `main.py` includes it.\"\"\"\n\n\ndef get_counter() -> CounterStore:\n    \"\"\"The counter the routes use; `main.py` overrides this provider.\"\"\"\n    raise NotImplementedError(\"wired in main.py\")\n\n\n@router.get(\"/count\")\ndef read_count(counter: Annotated[CounterStore, Depends(get_counter)]) -> Count:\n    \"\"\"The current count.\"\"\"\n    return Count(total=counter.value())\n\n\n@router.post(\"/count/increment\")\ndef increment_count(counter: Annotated[CounterStore, Depends(get_counter)]) -> Count:\n    \"\"\"Add one to the count and return the new count.\"\"\"\n    return Count(total=counter.increment())\n",
+          "tests/counter/test_routes.py": "\"\"\"Tests for the counter's routes, through FastAPI's TestClient with a mock counter.\"\"\"\n\nfrom __future__ import annotations\n\nimport pytest\nfrom fastapi import FastAPI\nfrom fastapi.testclient import TestClient\n\nfrom fixture_service.Modules.counter.mocks import MockCounterStore\nfrom fixture_service.Modules.counter.routes import get_counter, router\n\n\ndef _client(mock: MockCounterStore) -> TestClient:\n    app = FastAPI()\n    app.include_router(router)\n    app.dependency_overrides[get_counter] = lambda: mock\n    return TestClient(app)\n\n\ndef test_get_count_returns_the_current_count() -> None:\n    mock = MockCounterStore(7)\n    response = _client(mock).get(\"/count\")\n    assert response.status_code == 200\n    assert response.json() == {\"total\": 7}\n    assert mock.calls == [\"value\"]\n\n\ndef test_post_increment_returns_the_new_count() -> None:\n    mock = MockCounterStore(7)\n    response = _client(mock).post(\"/count/increment\")\n    assert response.status_code == 200\n    assert response.json() == {\"total\": 8}\n    assert mock.calls == [\"increment\"]\n\n\ndef test_the_provider_must_be_wired_in_main() -> None:\n    with pytest.raises(NotImplementedError):\n        get_counter()\n",
+          "docs/api/counter.md": "# counter contract\n\n<!-- Generated by `bull api`; do not edit. A change here is a contract change. -->\n\n## Contracts/__init__.py\n```\n@dataclass(frozen=True) class Count(BaseModel)\nCount.total: int\nclass CounterStore(Protocol)\nCounterStore.def value() -> int\nCounterStore.def increment() -> int\n```\n"
+        },
+        "add": {
+          ".bull/parts/app.toml": "format = 1\nstack = \"python_service\"\ndir = \".\"\npackage = \"fixture_service\"\nsource_dir = \"src/fixture_service\"\ntest_dir = \"tests\"\nasgi_app = \"fixture_service.main:app\"\n",
+          ".bull/parts/web.toml": "format = 1\nstack = \"fixture\"\ndir = \"web\"\nsource_dir = \"src\"\ntest_dir = \"tests\"\n",
+          "web/fixture.toml": "",
+          "web/src/Modules/display/Contracts/display.fx": "# The display's contract: shows the counter's value.\npub Display\nfield value: integer\n",
+          "web/src/Modules/display/display.fx": "# display: prints the current count.\nshow value\n",
+          "web/tests/display/display.test": "# display behaviors\npass shows_the_value\ncovers src/Modules/display/display.fx:2\ncovers src/Modules/display/Contracts/display.fx:2-3\n",
+          "web/tests/journey/check.test": "# Journey 1: read the count (runs while the app part is started and ready)\npass service_answers\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "interface",
+        "output": "provider `Count` has field `total` not in the schema"
+      }
+    }
+  ]
+}
