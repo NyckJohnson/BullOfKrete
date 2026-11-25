@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 import pytest
+
 from bull.Modules.stack_react_web.react_web import ts_scan
 
 
@@ -215,3 +216,93 @@ def test_changed_function_signature_changes_the_output(tmp_path: Path) -> None:
 )
 def test_malformed_source_does_not_raise(tmp_path: Path, text: str) -> None:
     assert isinstance(_decls(tmp_path, text), list)
+
+
+def _fragments(lines: list[str]) -> list[str]:
+    return [
+        line for line in lines if re.search(r"^\s*[\w.]*\s*(number|string|U)>", line)
+    ]
+
+
+def test_interface_member_with_generic_commas_is_one_member(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export interface A { m: Record<string, number>; }\n")
+    members = [line for line in out if re.search(r"\bm\b", line)]
+    assert len(members) == 1
+    assert re.search(r"Record<string,\s*number>", members[0])
+    assert not _has(out, r"^number>")
+    assert not _has(out, r"Record<string$")
+    assert not _fragments(out)
+
+
+def test_generic_method_with_two_parameters_is_one_member(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export interface A { f<T, U>(a: T): U; }\n")
+    members = [line for line in out if re.search(r"\bf\b", line)]
+    assert len(members) == 1
+    assert re.search(r"f<T,\s*U>\(a: T\): U", members[0])
+    assert not _has(out, r"f<T$")
+    assert not _has(out, r"^U>")
+
+
+def test_interface_with_several_generic_members_keeps_each_whole(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export interface A { m: Record<string, number>; f<T, U>(a: T): U; n: number }\n",
+    )
+    assert len([line for line in out if re.search(r"\bm\b", line)]) == 1
+    assert len([line for line in out if re.search(r"\bf\b", line)]) == 1
+    assert _has(out, r"\bn: number")
+    assert not _has(out, r"Record<string$")
+    assert not _has(out, r"number>\s*$") or _has(out, r"Record<string,\s*number>")
+    assert not _fragments(out)
+
+
+def test_class_member_with_generic_default_value_keeps_declared_type(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export class C { x: Map<string, number> = new Map(); }\n",
+    )
+    members = [line for line in out if re.search(r"\bx\b", line)]
+    assert len(members) == 1
+    assert re.search(r"Map<string,\s*number>", members[0])
+    assert not _has(out, r"new Map")
+    assert not _fragments(out)
+
+
+def test_generic_default_type_parameter_survives(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export interface A<T = string> { v: T }\n")
+    assert _has(out, r"A<T = string>")
+    assert _has(out, r"\bv: T")
+
+
+def test_interface_header_with_braces_in_generics_still_yields_body_members(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export interface X<T extends { a: 1 }> { b: number; c: string }\n",
+    )
+    assert _has(out, r"\bb: number")
+    assert _has(out, r"\bc: string")
+    assert not _has(out, r"^a: 1")
+
+
+def test_class_header_with_braces_in_generics_still_yields_body_members(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export class A extends B<{ x: number }> { y: string = ''; go(): void {} }\n",
+    )
+    assert _has(out, r"\by: string")
+    assert _has(out, r"go\(\): void")
+    assert not _has(out, r"^x: number")
+
+
+def test_changed_second_type_argument_changes_the_output(tmp_path: Path) -> None:
+    a = _decls(tmp_path, "export interface A { m: Record<string, number> }\n")
+    b = _decls(tmp_path, "export interface A { m: Record<string, string> }\n")
+    assert a != b
