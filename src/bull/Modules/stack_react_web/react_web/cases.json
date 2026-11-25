@@ -1,0 +1,242 @@
+{
+  "format": 1,
+  "layout": {
+    "app/": "."
+  },
+  "settings": {
+    "source_dir": "src",
+    "test_dir": "tests"
+  },
+  "cases": [
+    {
+      "id": "clean",
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": true
+      }
+    },
+    {
+      "id": "fast",
+      "run": [
+        "gates",
+        "counter",
+        "--fast"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": false
+      }
+    },
+    {
+      "id": "no-tests",
+      "change": {
+        "delete": [
+          "tests/counter/memoryCounter.test.ts",
+          "tests/counter/useCounterBoard.test.ts",
+          "tests/counter/CounterBoardView.test.tsx"
+        ]
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "tests",
+        "output": "no tests ran",
+        "recorded": false
+      }
+    },
+    {
+      "id": "failing-test",
+      "change": {
+        "replace": {
+          "tests/counter/memoryCounter.test.ts": "import { expect, it } from \"vitest\";\nimport { MemoryCounter } from \"../../src/Modules/counter/memoryCounter\";\n\nit(\"starts at zero\", () => {\n  expect(new MemoryCounter().value()).toBe(0);\n});\n\nit.each([0, 5, -2])(\"starts at its start value %i\", (start) => {\n  expect(new MemoryCounter(start).value()).toBe(start);\n});\n\nit(\"adds one on increment\", () => {\n  const counter = new MemoryCounter(3);\n  expect(counter.increment()).toBe(5);\n  expect(counter.value()).toBe(4);\n});\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "tests",
+        "output": "tests/counter/memoryCounter.test.ts::adds one on increment"
+      },
+      "then": {
+        "run": [
+          "gates",
+          "--failed"
+        ],
+        "expect": {
+          "verdict": "fail",
+          "gate": "tests",
+          "output": "tests/counter/memoryCounter.test.ts::adds one on increment",
+          "ran": 1
+        }
+      }
+    },
+    {
+      "id": "build-warning",
+      "change": {
+        "replace": {
+          "src/Modules/counter/memoryCounter.ts": "import type { CounterStore } from \"./Contracts\";\n\n/** A `CounterStore` held in memory for as long as the page is open. */\nexport class MemoryCounter implements CounterStore {\n  private count: number;\n\n  constructor(start = 0) {\n    this.count = start;\n  }\n\n  value(): number {\n    return this.count;\n  }\n\n  increment(): number {\n    this.count += 1;\n    const shown: string = this.count;\n    return Number(shown);\n  }\n}\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "build",
+        "output": "tsc src/Modules/counter/memoryCounter.ts:17"
+      }
+    },
+    {
+      "id": "lint",
+      "change": {
+        "replace": {
+          "src/Modules/counter/memoryCounter.ts": "import type { CounterStore } from \"./Contracts\";\n\n/** A `CounterStore` held in memory for as long as the page is open. */\nexport class MemoryCounter implements CounterStore {\n  private count: number;\n\n  constructor(start = 0) {\n    this.count = start;\n  }\n\n  value(): number {\n    return this.count;\n  }\n\n  increment(): number {\n    const previous = this.count;\n    this.count += 1;\n    return this.count;\n  }\n}\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "lint",
+        "output": "lint src/Modules/counter/memoryCounter.ts:16"
+      }
+    },
+    {
+      "id": "contract-change",
+      "change": {
+        "replace": {
+          "src/Modules/counter/Contracts/index.ts": "// The counter module's contract: a count the board shows and bumps by one.\n\n/** A count kept for as long as the page is open; it only goes up, one at a time. */\nexport interface CounterStore {\n  /** The current count. */\n  value(): number;\n  /** Adds one to the count and returns the new count. */\n  increment(): number;\n}\n\n/** How much one click adds to the count. */\nexport type Step = number;\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "api",
+        "output": "contract differs from docs/api/counter.md"
+      }
+    },
+    {
+      "id": "uncovered",
+      "change": {
+        "replace": {
+          "src/Modules/counter/memoryCounter.ts": "import type { CounterStore } from \"./Contracts\";\n\n/** A `CounterStore` held in memory for as long as the page is open. */\nexport class MemoryCounter implements CounterStore {\n  private count: number;\n\n  constructor(start = 0) {\n    this.count = start;\n  }\n\n  value(): number {\n    return this.count;\n  }\n\n  increment(): number {\n    this.count += 1;\n    return this.count;\n  \n  }\n\n  reset(): void {\n    this.count = 0;\n  }\n}\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "coverage",
+        "output": "coverage not clean for counter"
+      }
+    },
+    {
+      "id": "exemption",
+      "change": {
+        "replace": {
+          "src/Modules/counter/memoryCounter.ts": "import type { CounterStore } from \"./Contracts\";\n\n/** A `CounterStore` held in memory for as long as the page is open. */\nexport class MemoryCounter implements CounterStore {\n  private count: number;\n\n  constructor(start = 0) {\n    this.count = start;\n  }\n\n  value(): number {\n    return this.count;\n  }\n\n  increment(): number {\n    this.count += 1;\n    return this.count;\n  \n  }\n\n  // coverage-exempt-begin: reset is only reached by hand\n  reset(): void {\n    this.count = 0;\n  }\n  // coverage-exempt-end\n}\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": true
+      }
+    },
+    {
+      "id": "setup-broken",
+      "change": {
+        "replace": {
+          "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2022\",\n    \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"bundler\",\n    \"jsx\": \"react-jsx\",\n    \"strict\": false,\n    \"noUncheckedIndexedAccess\": true,\n    \"noFallthroughCasesInSwitch\": true,\n    \"isolatedModules\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true\n  },\n  \"include\": [\"src\", \"tests\"]\n}\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "setup",
+        "output": "tsconfig.json not strict"
+      }
+    },
+    {
+      "id": "journey",
+      "run": [
+        "gates",
+        "--journeys"
+      ],
+      "expect": {
+        "verdict": "pass",
+        "recorded": false
+      }
+    },
+    {
+      "id": "journey-failing",
+      "change": {
+        "replace": {
+          "tests/journey/countUp.spec.ts": "import { expect, test } from \"@playwright/test\";\n\ntest(\"clicking Add counts up from zero\", async ({ page }) => {\n  await page.goto(\"/\");\n  await expect(page.getByRole(\"heading\", { name: \"Counter board\" })).toBeVisible();\n  const count = page.getByRole(\"status\", { name: \"Count\" });\n  await expect(count).toHaveText(\"0\");\n  await page.getByRole(\"button\", { name: \"Add\" }).click();\n  await expect(count).toHaveText(\"10\");\n  await page.getByRole(\"button\", { name: \"Add\" }).click();\n  await expect(count).toHaveText(\"2\");\n});\n"
+        }
+      },
+      "run": [
+        "gates",
+        "--journeys"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "journeys",
+        "output": "journeys failed"
+      }
+    },
+    {
+      "id": "interface-drift",
+      "change": {
+        "replace": {
+          ".bull/config.toml": "format = 1\n",
+          "docs/outline.md": "# Counter board outline\n\n## Purpose\nA one-screen counter board for the `react_web` stack's self-test: the page shows a count and an\nAdd button that adds one to it. Its only job is to give the react_web gates something real to pass\nand fail on.\n\n## User journeys\n1. **Count up** — the user opens the app and sees the \"Counter board\" heading with the count at 0; clicking \"Add\" shows 1, and clicking it again shows 2.\n\n## Constraints\n- Stack `react_web`: React, strict TypeScript, Vite, Vitest with React Testing Library, ESLint, Playwright (Chromium).\n- Offline; no accounts; no service: the count lives in the page.\n\n## Build order\n1. counts (depends on: none)\n2. counter (depends on: none)\n\n## Modules\n\n### counts\n- Part: service\n- Purpose: the count service: holds the count and serves it over HTTP.\n- Depends on: none\n- Files: Contracts/__init__.py, mocks/__init__.py | counter.py, routes.py\n- Endpoints:\n  - `GET /count` → `Count`\n  - `POST /count/increment` → `Count`\n- Behavior spec:\n  - `GET /count` returns `{\"value\": <count>}`; `POST /count/increment` adds one and returns the new count.\n- Reference tests: none\n\n### counter\n- Part: app\n- Purpose: keeps a count in memory and shows it on the counter board, with a button adding one; resets the service's count.\n- Depends on: none\n- Files: Contracts/index.ts, Contracts/counts.openapi.ts, mocks/index.ts | memoryCounter.ts, countClient.ts | Views/CounterBoardView.tsx, useCounterBoard.ts\n- Protocol (lives in `Contracts/`):\n  ```ts\n  export interface CounterStore {\n    value(): number;\n    increment(): number;\n  }\n  ```\n- Screens:\n  - Counter board (`Views/CounterBoardView.tsx`, hook `useCounterBoard`): the heading \"Counter board\", the count (a status labelled \"Count\") and an \"Add\" button that adds one.\n- Behavior spec:\n  - A new counter's value is its start value (default 0).\n  - increment returns the count plus one, which value then returns.\n  - The board shows the store's count; clicking \"Add\" increments the store and shows the new count.\n- Reference tests: none\n\n## Interfaces\n\n### Counts\n- File: interfaces/counts.json (openapi)\n- Provider: service / counts\n- Consumers: app / counter\n\n## Decisions log\n",
+          "package.json": "{\n  \"name\": \"counter-board\",\n  \"private\": true,\n  \"version\": \"0.0.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"vite build\",\n    \"preview\": \"vite preview\",\n    \"gen:api\": \"openapi-typescript interfaces/counts.json -o src/Modules/counter/Contracts/counts.openapi.ts\"\n  },\n  \"dependencies\": {\n    \"react\": \"^19.3.1\",\n    \"react-dom\": \"^19.3.1\"\n  },\n  \"devDependencies\": {\n    \"@playwright/test\": \"^1.65.1\",\n    \"@testing-library/react\": \"^16.3.3\",\n    \"@types/react\": \"^19.3.3\",\n    \"@types/react-dom\": \"^19.3.0\",\n    \"@vitejs/plugin-react\": \"^6.3.0\",\n    \"@vitest/coverage-v8\": \"^5.1.2\",\n    \"eslint\": \"^10.15.0\",\n    \"eslint-plugin-react-hooks\": \"^7.1.1\",\n    \"jsdom\": \"^31.0.1\",\n    \"openapi-fetch\": \"^0.17.0\",\n    \"openapi-typescript\": \"^7.13.0\",\n    \"typescript\": \"^5.9.3\",\n    \"typescript-eslint\": \"^8.74.0\",\n    \"vite\": \"^8.3.8\",\n    \"vitest\": \"^5.1.2\"\n  }\n}\n",
+          "docs/api/counter.md": "# counter contract\n\n<!-- Generated by `bull api`; do not edit. A change here is a contract change. -->\n\n## Contracts/counts.openapi.ts\n```\ninterface paths\npaths.\"/count\": { parameters: { query?: never; header?: never; path?: never; cookie?: never; }; get: operations[\"read_count\"]; put?: never; post?: never; delete: operations[\"reset_count\"]; options?: never; head?: never; patch?: never; trace?: never; }\npaths.\"/count/increment\": { parameters: { query?: never; header?: never; path?: never; cookie?: never; }; get?: never; put?: never; post: operations[\"increment_count\"]; delete?: never; options?: never; head?: never; patch?: never; trace?: never; }\ntype webhooks = Record<string, never>\ninterface components\ncomponents.schemas: { Count: { value: number; }; }\ncomponents.responses: never\ncomponents.parameters: never\ncomponents.requestBodies: never\ncomponents.headers: never\ncomponents.pathItems: never\ntype $defs = Record<string, never>\ninterface operations\noperations.read_count: { parameters: { query?: never; header?: never; path?: never; cookie?: never; }; requestBody?: never; responses: { 200: { headers: { [name: string]: unknown; }; content: { \"application/json\": components[\"schemas\"][\"Count\"]; }; }; }; }\noperations.reset_count: { parameters: { query?: never; header?: never; path?: never; cookie?: never; }; requestBody?: never; responses: { 204: { headers: { [name: string]: unknown; }; content?: never; }; }; }\noperations.increment_count: { parameters: { query?: never; header?: never; path?: never; cookie?: never; }; requestBody?: never; responses: { 200: { headers: { [name: string]: unknown; }; content: { \"application/json\": components[\"schemas\"][\"Count\"]; }; }; }; }\n```\n\n## Contracts/index.ts\n```\ninterface CounterStore\nCounterStore.value(): number\nCounterStore.increment(): number\n```\n"
+        },
+        "add": {
+          ".bull/parts/app.toml": "format = 1\nstack = \"react_web\"\ndir = \".\"\nsource_dir = \"src\"\ntest_dir = \"tests\"\n",
+          ".bull/parts/service.toml": "format = 1\nstack = \"python_service\"\ndir = \"service\"\npackage = \"count_service\"\nsource_dir = \"src/count_service\"\ntest_dir = \"tests\"\nasgi_app = \"count_service.main:app\"\n",
+          "interfaces/counts.json": "{\n  \"openapi\": \"3.1.0\",\n  \"info\": {\n    \"title\": \"Count service\",\n    \"version\": \"1.0.0\"\n  },\n  \"paths\": {\n    \"/count\": {\n      \"get\": {\n        \"operationId\": \"read_count\",\n        \"responses\": {\n          \"200\": {\n            \"description\": \"The current count\",\n            \"content\": {\n              \"application/json\": {\n                \"schema\": {\n                  \"$ref\": \"#/components/schemas/Count\"\n                }\n              }\n            }\n          }\n        }\n      }\n    },\n    \"/count/increment\": {\n      \"post\": {\n        \"operationId\": \"increment_count\",\n        \"responses\": {\n          \"200\": {\n            \"description\": \"The new count\",\n            \"content\": {\n              \"application/json\": {\n                \"schema\": {\n                  \"$ref\": \"#/components/schemas/Count\"\n                }\n              }\n            }\n          }\n        }\n      }\n    }\n  },\n  \"components\": {\n    \"schemas\": {\n      \"Count\": {\n        \"title\": \"Count\",\n        \"type\": \"object\",\n        \"properties\": {\n          \"value\": {\n            \"type\": \"integer\"\n          }\n        },\n        \"required\": [\n          \"value\"\n        ]\n      }\n    }\n  }\n}\n",
+          "service/README.md": "The count service part (python_service). The interface-drift case never starts it.\n",
+          "src/Modules/counter/Contracts/counts.openapi.ts": "/**\n * This file was auto-generated by openapi-typescript.\n * Do not make direct changes to the file.\n */\n\nexport interface paths {\n    \"/count\": {\n        parameters: {\n            query?: never;\n            header?: never;\n            path?: never;\n            cookie?: never;\n        };\n        get: operations[\"read_count\"];\n        put?: never;\n        post?: never;\n        delete: operations[\"reset_count\"];\n        options?: never;\n        head?: never;\n        patch?: never;\n        trace?: never;\n    };\n    \"/count/increment\": {\n        parameters: {\n            query?: never;\n            header?: never;\n            path?: never;\n            cookie?: never;\n        };\n        get?: never;\n        put?: never;\n        post: operations[\"increment_count\"];\n        delete?: never;\n        options?: never;\n        head?: never;\n        patch?: never;\n        trace?: never;\n    };\n}\nexport type webhooks = Record<string, never>;\nexport interface components {\n    schemas: {\n        /** Count */\n        Count: {\n            value: number;\n        };\n    };\n    responses: never;\n    parameters: never;\n    requestBodies: never;\n    headers: never;\n    pathItems: never;\n}\nexport type $defs = Record<string, never>;\nexport interface operations {\n    read_count: {\n        parameters: {\n            query?: never;\n            header?: never;\n            path?: never;\n            cookie?: never;\n        };\n        requestBody?: never;\n        responses: {\n            /** @description The current count */\n            200: {\n                headers: {\n                    [name: string]: unknown;\n                };\n                content: {\n                    \"application/json\": components[\"schemas\"][\"Count\"];\n                };\n            };\n        };\n    };\n    reset_count: {\n        parameters: {\n            query?: never;\n            header?: never;\n            path?: never;\n            cookie?: never;\n        };\n        requestBody?: never;\n        responses: {\n            /** @description The count is back to zero */\n            204: {\n                headers: {\n                    [name: string]: unknown;\n                };\n                content?: never;\n            };\n        };\n    };\n    increment_count: {\n        parameters: {\n            query?: never;\n            header?: never;\n            path?: never;\n            cookie?: never;\n        };\n        requestBody?: never;\n        responses: {\n            /** @description The new count */\n            200: {\n                headers: {\n                    [name: string]: unknown;\n                };\n                content: {\n                    \"application/json\": components[\"schemas\"][\"Count\"];\n                };\n            };\n        };\n    };\n}\n",
+          "src/Modules/counter/countClient.ts": "import createClient, { type Client, type ClientOptions } from \"openapi-fetch\";\nimport type { paths } from \"./Contracts/counts.openapi\";\n\n/** A typed client for the count service's interface. */\nexport type CountClient = Client<paths>;\n\n/** Thrown when the count service answers a reset with an error status. */\nexport class CountResetError extends Error {}\n\n/** A client for the count service, reached through the app's `/api` proxy by default. */\nexport function createCountClient(options: ClientOptions = { baseUrl: \"/api\" }): CountClient {\n  return createClient<paths>(options);\n}\n\n/** Sets the service's count back to zero; throws `CountResetError` on an error status. */\nexport async function resetCount(client: CountClient): Promise<void> {\n  const { response } = await client.DELETE(\"/count\");\n  if (!response.ok) {\n    throw new CountResetError(`reset failed with status ${String(response.status)}`);\n  }\n}\n",
+          "tests/counter/countClient.test.ts": "import { expect, it, vi } from \"vitest\";\nimport {\n  CountResetError,\n  createCountClient,\n  resetCount,\n} from \"../../src/Modules/counter/countClient\";\n\nfunction answering(status: number) {\n  return vi.fn((_request: Request) => Promise.resolve(new Response(null, { status })));\n}\n\nit(\"resets the count with DELETE /count\", async () => {\n  const fetch = answering(204);\n  await resetCount(createCountClient({ baseUrl: \"http://localhost/api\", fetch }));\n  const request = fetch.mock.calls[0]?.[0];\n  expect(request?.method).toBe(\"DELETE\");\n  expect(request?.url).toBe(\"http://localhost/api/count\");\n});\n\nit(\"throws CountResetError when the service fails\", async () => {\n  const client = createCountClient({ baseUrl: \"http://localhost/api\", fetch: answering(500) });\n  await expect(resetCount(client)).rejects.toBeInstanceOf(CountResetError);\n});\n\nit(\"reaches the service through the /api proxy by default\", () => {\n  expect(createCountClient()).toBeDefined();\n});\n"
+        }
+      },
+      "run": [
+        "gates",
+        "counter"
+      ],
+      "expect": {
+        "verdict": "fail",
+        "gate": "interface",
+        "output": "module calls `DELETE /count`, which the interface doesn't declare"
+      }
+    }
+  ]
+}
