@@ -1,0 +1,64 @@
+# The `react_web` stack: a browser frontend in React with strict TypeScript, built with Vite,
+# tested with Vitest and React Testing Library (v8 coverage), linted with ESLint, with Playwright
+# journeys. Every gate step runs gates.py, which drives the app's own npm tools. It consumes
+# `openapi` interfaces (openapi_check.py).
+format = 1
+
+[stack]
+name = "react_web"
+title = "React web frontend"
+description = "A React frontend in strict TypeScript: Vite, Vitest with React Testing Library, ESLint, Playwright"
+language = "typescript"
+kind = "app"
+maturity = "experimental"
+source_glob = "*.ts*"
+test_glob = ["*.test.ts", "*.test.tsx", "*.spec.ts"]
+comment = "//"
+scaffold = ["src", "tests"]
+gitignore = ["node_modules/", "dist/", "test-results/", "playwright-report/"]
+agents = [
+    "skeleton-builder",
+    "screen-builder",
+    "test-writer",
+    "code-writer",
+    "reviewer",
+    "coverage-analyst",
+    "journey-test-writer",
+]
+
+[[stack.requires]]
+tool = "node"
+hint = "Install Node.js 20 or later from https://nodejs.org"
+
+[[stack.requires]]
+tool = "npm"
+hint = "npm comes with Node.js: install Node.js 20 or later from https://nodejs.org"
+
+[settings.source_dir]
+type = "str"
+default = "src"
+description = "The app's source folder, relative to the part root; modules live in <source_dir>/Modules/<module>/"
+
+[settings.test_dir]
+type = "str"
+default = "tests"
+description = "Folder (relative to the part root) holding <module>/*.test.ts(x) and journey/*.spec.ts"
+
+[settings."coverage.exclude"]
+default = ["*/mocks/*"]
+description = "Mocks are left out of coverage; views are tested with React Testing Library, so they count"
+
+[gates]
+preflight = ["{python}", "{stack_dir}/gates.py", "preflight"]
+setup = ["{python}", "{stack_dir}/gates.py", "setup"]
+build_test = ["{python}", "{stack_dir}/gates.py", "build-test"]
+build_test_fast = ["{python}", "{stack_dir}/gates.py", "build-test-fast", "{module}"]
+lint = ["{python}", "{stack_dir}/gates.py", "lint", "{module}"]
+rerun_failed = ["{python}", "{stack_dir}/gates.py", "rerun", "{failed_ids}"]
+journeys = ["{python}", "{stack_dir}/gates.py", "journeys"]
+
+[commands]
+dev = ["{python}", "{stack_dir}/gates.py", "dev"]
+
+[interfaces]
+formats = ["openapi"]
