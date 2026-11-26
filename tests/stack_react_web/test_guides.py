@@ -119,6 +119,13 @@ def test_rules_say_wiring_is_the_only_file_importing_implementations() -> None:
     assert "implementation" in text
 
 
+def test_rules_do_not_mark_declaration_only_contracts_coverage_exempt() -> None:
+    for line in _read("rules.md").splitlines():
+        assert not (
+            "coverage-exempt-file" in line and "declarations only" in line.lower()
+        )
+
+
 def test_rules_forbid_hand_written_fetch() -> None:
     text = _flat("rules.md").lower()
     assert "hand-written" in text

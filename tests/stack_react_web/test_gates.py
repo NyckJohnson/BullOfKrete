@@ -626,6 +626,15 @@ def test_rerun_runs_vitest_on_the_failed_files_with_their_names(app: App) -> Non
     assert f"{app.results}/junit.xml" in call.joined
 
 
+def test_rerun_keeps_the_describe_separator_in_the_name_pattern(app: App) -> None:
+    app.project()
+    result = app.run("rerun", "tests/counter/a.test.ts::Counter > adds one")
+    assert result.code == 0
+    call = app.calls("vitest")[0]
+    patterns = [call.argv[i + 1] for i, a in enumerate(call.argv[:-1]) if a == "-t"]
+    assert any("Counter > adds one" in p for p in patterns)
+
+
 def test_rerun_fails_when_vitest_still_fails(app: App) -> None:
     app.project()
     app.canned("vitest", rc=1)
@@ -648,6 +657,69 @@ def test_journeys_build_with_vite_then_run_playwright_on_chromium(app: App) -> N
     assert Path(pw.cwd).resolve() == app.part
     assert "tests/journey" in pw.joined
     assert "chromium" in pw.joined
+
+
+def _ci_calls(app: App) -> list[Call]:
+    return [c for c in app.calls("npm") if c.argv[:1] == ["ci"]]
+
+
+def test_journeys_run_npm_ci_before_the_build_when_node_modules_is_missing(
+    app: App,
+) -> None:
+    app.project()
+    (app.part / "node_modules").rmdir()
+    result = app.run("journeys")
+    assert result.code == 0
+    ci = _ci_calls(app)
+    assert len(ci) == 1
+    assert Path(ci[0].cwd).resolve() == app.part
+    names = [c.name for c in app.calls()]
+    npm_at = max(i for i, n in enumerate(names) if n in ("ci", "npm"))
+    assert npm_at < names.index("vite") < names.index("playwright")
+
+
+def test_journeys_run_npm_ci_when_the_lock_file_is_newer(app: App) -> None:
+    app.project()
+    old = time.time() - 500
+    os.utime(app.part / "node_modules", (old, old))
+    os.utime(app.part / "package-lock.json", None)
+    assert app.run("journeys").code == 0
+    assert len(_ci_calls(app)) == 1
+
+
+def test_journeys_run_npm_ci_when_the_hidden_lock_is_older_than_the_lock(
+    app: App,
+) -> None:
+    app.project()
+    hidden = app.part / "node_modules" / ".package-lock.json"
+    hidden.write_text("{}")
+    older = time.time() - 2000
+    os.utime(hidden, (older, older))
+    os.utime(app.part / "node_modules", None)
+    assert app.run("journeys").code == 0
+    assert len(_ci_calls(app)) == 1
+
+
+def test_journeys_skip_npm_ci_when_node_modules_is_fresh(app: App) -> None:
+    app.project()
+    os.utime(app.part / "node_modules", None)
+    assert app.run("journeys").code == 0
+    assert _ci_calls(app) == []
+    assert app.calls("playwright")
+
+
+def test_journeys_exit_2_with_the_fix_and_run_nothing_when_npm_ci_fails(
+    app: App,
+) -> None:
+    app.project()
+    (app.part / "node_modules").rmdir()
+    app.canned("ci", "npm ERR! lock file out of sync\n", rc=1)
+    app.canned("npm", "npm ERR! lock file out of sync\n", rc=1)
+    result = app.run("journeys")
+    assert result.code == 2
+    assert "npm" in result.text
+    assert app.calls("vite") == []
+    assert app.calls("playwright") == []
 
 
 def test_journeys_keep_traces_only_for_failures_in_results(app: App) -> None:
