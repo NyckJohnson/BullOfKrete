@@ -42,6 +42,9 @@ _CALL_FIX = (
     "call only the interface's operations, or change the interface file "
     "(a contract change that needs approval)"
 )
+_UNREADABLE_SOURCE_FIX = (
+    "check the file's permissions and that it is saved as UTF-8 text"
+)
 _NPX_FIX = (
     "run `npm ci` in the part folder and check `openapi-typescript` is in "
     "package.json's devDependencies"
@@ -75,7 +78,7 @@ def interface_check(
         ]
     module_dir = part_root / _source_dir(settings) / "Modules" / module
     items = [_types_item(part_root, module_dir, interface)]
-    items.extend(_call_items(module_dir, doc, interface.name))
+    items.extend(_call_items(part_root, module_dir, doc, interface.name))
     return items
 
 
@@ -220,20 +223,34 @@ def _declared(doc: dict[str, Any], method: str, path: str) -> bool:
 
 
 def _call_items(
-    module_dir: Path, doc: dict[str, Any], interface_name: str
+    part_root: Path, module_dir: Path, doc: dict[str, Any], interface_name: str
 ) -> list[CheckItem]:
+    """One failing item per undeclared client call, and one per source that can't be read.
+
+    An unreadable source is reported rather than skipped, so it can't hide an undeclared
+    call; the other sources are still scanned.
+    """
+    unreadable: list[CheckItem] = []
     undeclared: set[tuple[str, str]] = set()
     for source in _sources(module_dir):
         try:
-            text = source.read_text()
+            text = source.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            continue  # an unreadable source holds no calls we can check
+            unreadable.append(
+                CheckItem(
+                    ok=False,
+                    item=f"can't read `{_show(part_root, source)}` to check its "
+                    "client calls",
+                    fix=_UNREADABLE_SOURCE_FIX,
+                )
+            )
+            continue
         undeclared.update(
             (method, path)
             for method, path in _calls(text)
             if not _declared(doc, method, path)
         )
-    return [
+    return unreadable + [
         CheckItem(
             ok=False,
             item=f"module calls `{method} {path}`, which the interface doesn't declare "
