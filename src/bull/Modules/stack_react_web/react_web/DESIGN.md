@@ -33,7 +33,7 @@ missing or older than the lock file.
 | Unit tests | Vitest in jsdom, React Testing Library, JUnit into `{results}/junit.xml` |
 | Coverage | Vitest's V8 provider, `coverage-final.json` (istanbul format) into `{results}/coverage/` |
 | Lint | ESLint 9 with typescript-eslint (type-aware, strict) and the React hooks rules, `--max-warnings 0` |
-| Journeys | `vite build`, then Playwright in Chromium against `vite preview` |
+| Journeys | `npm ci` when `node_modules` is missing or stale, then `vite build`, then Playwright in Chromium against `vite preview` |
 | Interface types | `openapi-typescript`; calls through `openapi-fetch` |
 
 Every gate step is `{python} {stack_dir}/gates.py <step>`, a stdlib-only Python script, since it
@@ -51,8 +51,10 @@ runs on bull's interpreter:
   with `createRequire` anchored at the part root, so they come from the app's `node_modules`, not
   from the stack folder.
 - `rerun <ids…>`: Vitest on the failed tests' files, `-t` matching their names.
-- `journeys`: `vite build`, then `playwright test tests/journey --project=chromium`, traces kept
-  only for failures in `{results}/playwright/`. The consumed service part's `BULL_URL_<PART>` is
+- `journeys`: first `npm ci` when `node_modules` is missing or stale (bull runs no preflight
+  before journeys; a failed install exits 2 with the fix), then `vite build`, then
+  `playwright test tests/journey --project=chromium`, traces kept only for failures in
+  `{results}/playwright/`. The consumed service part's `BULL_URL_<PART>` is
   handed to both as `BULL_API_URL`.
 - `bull stack run dev`: `vite` with `VITE_BULL_MOCKS=1`.
 

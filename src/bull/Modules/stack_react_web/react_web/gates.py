@@ -25,8 +25,9 @@ Steps:
 - `rerun <ids…>`: Vitest on the failed ids' files (`<file>::<name>`) with `-t` matching their
   names, JUnit written.
 - `journeys`: `npm ci` first when `node_modules` is missing or stale (bull runs no preflight
-  before journeys; a failed install exits 2 with the fix), then `vite build`, then `playwright test <test_dir>/journey --project=chromium` with
-  traces kept only for failures in `<results>/playwright/`. The consumed service part's URL
+  before journeys; a failed install exits 2 with the fix), then `vite build`, then
+  `playwright test <test_dir>/journey --project=chromium` with traces kept only for failures
+  in `<results>/playwright/`. The consumed service part's URL
   (`BULL_URL_<PART>`) is handed to both as `BULL_API_URL`, which the app's `vite.config.ts`
   reads for its `/api` proxy.
 - `dev`: `vite` with `VITE_BULL_MOCKS=1` (the composition root wires every module's mocks).
@@ -299,20 +300,31 @@ def _preflight(env: _Env, args: list[str]) -> int:
             f"{_MIN_NODE} or later is needed. {_NODE_HINT}"
         )
         return 2
-    if _needs_install(env.root) and _run(env, ["npm", "ci"]).returncode != 0:
-        print(
-            "`npm ci` failed in the part folder: fix package.json / package-lock.json or the "
-            "network, then run `npm ci` there (see `bull stack setup`)."
-        )
-        return 2
-    return 0
+    return 0 if _install_or_fail(env, label=False) else 2
+
+
+def _install_or_fail(env: _Env, label: bool) -> bool:
+    """Run `npm ci` when `_needs_install` says so; False (after printing the fix) if it failed.
+
+    With `label`, the failure is also printed as `bull-fail: npm ci`.
+    """
+    if not _needs_install(env.root) or _run(env, ["npm", "ci"]).returncode == 0:
+        return True
+    if label:
+        _fail("npm ci")
+    print(
+        "`npm ci` failed in the part folder: fix package.json / package-lock.json or the "
+        "network, then run `npm ci` there (see `bull stack setup`)."
+    )
+    return False
 
 
 def _needs_install(root: Path) -> bool:
     """Whether `npm ci` should run: `node_modules` missing or older than the lock file.
 
     Freshness is judged by `node_modules/.package-lock.json` (which npm rewrites on every
-    install) when it exists, else by the `node_modules` directory itself. Without `package.json` there is nothing to install; `setup` reports the missing file.
+    install) when it exists, else by the `node_modules` directory itself. Without
+    `package.json` there is nothing to install; `setup` reports the missing file.
     """
     if not (root / "package.json").is_file():
         return False
@@ -542,12 +554,7 @@ def _api_url(env: _Env) -> dict[str, str]:
 def _journeys(env: _Env, args: list[str]) -> int:
     _no_args("journeys", args)
     # `bull gates --journeys` runs no preflight, so install here as preflight would.
-    if _needs_install(env.root) and _run(env, ["npm", "ci"]).returncode != 0:
-        _fail("npm ci")
-        print(
-            "`npm ci` failed in the part folder: fix package.json / package-lock.json or the "
-            "network, then run `npm ci` there (see `bull stack setup`)."
-        )
+    if not _install_or_fail(env, label=True):
         return 2
     extra = _api_url(env)
     if _npx(env, "vite", ["build"], extra).returncode != 0:
