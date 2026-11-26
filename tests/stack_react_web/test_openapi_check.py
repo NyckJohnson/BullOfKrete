@@ -310,3 +310,129 @@ def test_missing_interface_file_is_exactly_one_failing_item(env: Env) -> None:
     items = env.run(env.part / "interfaces" / "gone.json")
     assert len(items) == 1
     assert not items[0].ok
+
+
+# --- newly specified: an unreadable source is a failing item --------------------------------
+
+
+def test_unreadable_module_source_is_a_failing_item_naming_the_file(env: Env) -> None:
+    env.types()
+    src = env.source("api.ts", 'client.GET("/count");\n')
+    src.chmod(0)
+    try:
+        bad = _bad(env.run())
+    finally:
+        src.chmod(0o644)
+    assert len(bad) == 1
+    assert "can't read" in bad[0]
+    assert "api.ts" in bad[0]
+    assert "to check its client calls" in bad[0]
+
+
+def test_one_unreadable_source_does_not_hide_an_undeclared_call_elsewhere(
+    env: Env,
+) -> None:
+    env.types()
+    broken = env.source("a.ts", 'client.GET("/count");\n')
+    env.source("b.ts", 'client.DELETE("/counts");\n')
+    broken.chmod(0)
+    try:
+        bad = _bad(env.run())
+    finally:
+        broken.chmod(0o644)
+    assert any("can't read" in b for b in bad)
+    assert any("DELETE /counts" in b for b in bad)
+
+
+# --- error handling -------------------------------------------------------------------------
+
+
+def test_committed_types_that_cannot_be_read_give_a_failing_item_with_the_fix(
+    env: Env,
+) -> None:
+    types = env.types()
+    types.chmod(0)
+    try:
+        bad = _bad(env.run())
+    finally:
+        types.chmod(0o644)
+    assert bad
+    assert any("npm run gen:api" in b for b in bad)
+
+
+def test_npx_that_cannot_run_gives_one_failing_item_naming_the_interface(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.types()
+    iface = env.iface()
+
+    def boom(*a: Any, **kw: Any) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(2, "No such file or directory", "npx")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    items = env.run(iface)
+    assert len(items) == 1
+    assert not items[0].ok
+    assert "generate types from" in items[0].item
+    assert iface.name in items[0].item
+
+
+def test_openapi_typescript_failure_shows_the_last_stderr_line(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.types()
+
+    def fail(argv: list[str], *a: Any, **kw: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 1, "", "warning\nboom: bad schema\n")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    items = env.run()
+    assert len(items) == 1
+    assert not items[0].ok
+    assert "generate types from" in items[0].item
+    assert "boom: bad schema" in items[0].item
+    assert "warning" not in items[0].item
+
+
+def test_openapi_typescript_failure_without_stderr_shows_the_exit_code(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.types()
+
+    def fail(argv: list[str], *a: Any, **kw: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 7, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    items = env.run()
+    assert len(items) == 1
+    assert not items[0].ok
+    assert "generate types from" in items[0].item
+    assert "7" in items[0].item
+
+
+def test_openapi_typescript_that_writes_no_output_gives_one_failing_item(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.types()
+
+    def quiet(argv: list[str], *a: Any, **kw: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", quiet)
+    items = env.run()
+    assert len(items) == 1
+    assert not items[0].ok
+    assert "generate types from" in items[0].item
+
+
+def test_a_generated_types_path_outside_the_part_root_is_shown_in_full(
+    env: Env, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    other = tmp_path_factory.mktemp("elsewhere")
+    types = other / "Modules" / "board" / "Contracts" / "tally-api.openapi.ts"
+    types.parent.mkdir(parents=True)
+    types.write_text("export interface paths { '/other': {} }\n")
+    items = env.run(settings={"source_dir": str(other)})
+    differ = [i for i in items if not i.ok]
+    assert differ
+    assert any(str(types) in f"{i.item} {i.fix}" for i in differ)

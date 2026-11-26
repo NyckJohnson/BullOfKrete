@@ -772,3 +772,285 @@ def test_dev_passes_on_vites_exit_code(app: App) -> None:
     app.project()
     app.canned("vite", rc=3)
     assert app.run("dev").code != 0
+
+
+# --- in-process: `gates.main(argv)` with the same fakes ---------------------------------------
+#
+# The same fake `node`/`npm`/`npx` on PATH, but `gates.main` runs inside this process: the
+# `BULL_*` environment and cwd are monkeypatched, and the output comes from `capsys`.
+
+
+class InProc:
+    def __init__(self, app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.app = app
+        self.mp = monkeypatch
+
+    def main(self, *args: str) -> int:
+        from bull.Modules.stack_react_web.react_web import gates
+
+        a = self.app
+        self.mp.setenv("PATH", str(a.bin))
+        self.mp.setenv("FAKE_DIR", str(a.fake))
+        self.mp.setenv("BULL_PART", "web")
+        self.mp.setenv("BULL_PART_ROOT", str(a.part))
+        self.mp.setenv("BULL_APP_ROOT", str(a.part))
+        self.mp.setenv("BULL_RESULTS", str(a.results))
+        self.mp.setenv("BULL_STACK_DIR", str(_STACK_DIR))
+        self.mp.setenv("BULL_ADOPT_MODE", "0")
+        self.mp.setenv("BULL_SCOPE_MODULE", a.scope)
+        self.mp.setenv(
+            "BULL_SETTINGS", json.dumps({"source_dir": "src", "test_dir": "tests"})
+        )
+        self.mp.setenv("HOME", str(a.root))
+        for key, value in a.extra_env.items():
+            self.mp.setenv(key, value)
+        self.mp.chdir(a.part)
+        return gates.main(list(args))
+
+
+@pytest.fixture
+def inproc(app: App, monkeypatch: pytest.MonkeyPatch) -> InProc:
+    return InProc(app, monkeypatch)
+
+
+def _fails(capsys: pytest.CaptureFixture[str]) -> tuple[list[str], str]:
+    captured = capsys.readouterr()
+    fails = [
+        line[len("bull-fail:") :].strip()
+        for line in captured.out.splitlines()
+        if line.startswith("bull-fail:")
+    ]
+    return fails, captured.out + captured.err
+
+
+@pytest.mark.parametrize("argv", [(), ("bogus",)])
+def test_main_prints_usage_and_returns_2_for_no_or_unknown_step(
+    inproc: InProc, capsys: pytest.CaptureFixture[str], argv: tuple[str, ...]
+) -> None:
+    assert inproc.main(*argv) == 2
+    assert "usage" in _fails(capsys)[1].lower()
+
+
+def test_main_preflight_passes_with_a_current_node_and_installed_modules(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    assert inproc.main("preflight") == 0
+    assert app.calls("npm") == []
+
+
+def test_main_preflight_runs_npm_ci_when_node_modules_is_missing(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    (app.part / "node_modules").rmdir()
+    assert inproc.main("preflight") == 0
+    assert any(c.tool == "npm" and "ci" in c.argv for c in app.calls())
+
+
+def test_main_preflight_without_node_returns_2_with_the_fix(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.uninstall("node")
+    assert inproc.main("preflight") == 2
+    assert "nodejs.org" in _fails(capsys)[1]
+
+
+def test_main_preflight_rejects_node_older_than_20(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.fake / "node.version").write_text("v18.19.0\n")
+    assert inproc.main("preflight") == 2
+    assert "20" in _fails(capsys)[1]
+
+
+def test_main_setup_passes_for_a_complete_project(app: App, inproc: InProc) -> None:
+    app.project()
+    assert inproc.main("setup") == 0
+
+
+def test_main_setup_fails_when_tsconfig_is_not_strict(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.write("tsconfig.json", json.dumps({"compilerOptions": {"strict": False}}))
+    assert inproc.main("setup") != 0
+    assert "strict" in _fails(capsys)[1]
+
+
+def test_main_setup_names_a_missing_dev_dependency(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    deps = dict.fromkeys(_DEV_DEPS, "^1.0.0")
+    del deps["openapi-fetch"]
+    app.write("package.json", json.dumps({"name": "d", "devDependencies": deps}))
+    assert inproc.main("setup") != 0
+    assert "openapi-fetch" in _fails(capsys)[1]
+
+
+def test_main_build_test_runs_tsc_then_vitest_with_coverage(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    assert inproc.main("build-test") == 0
+    names = [c.name for c in app.calls()]
+    assert names.index("tsc") < names.index("vitest")
+    assert any("--coverage" in a for a in app.calls("vitest")[0].argv)
+
+
+def test_main_build_test_reports_tsc_errors_as_bull_fail_lines(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.canned("tsc", "src/wiring.ts(10,1): error TS2304: Cannot find name 'x'.\n", 2)
+    assert inproc.main("build-test") != 0
+    assert _fails(capsys)[0] == ["tsc src/wiring.ts:10"]
+
+
+def test_main_build_test_scope_limits_vitest_to_the_module(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    app.scope = "counter"
+    assert inproc.main("build-test") == 0
+    assert "tests/counter" in app.calls("vitest")[0].joined
+
+
+def test_main_build_test_fails_when_vitest_fails(app: App, inproc: InProc) -> None:
+    app.project()
+    app.canned("vitest", "1 failed\n", rc=1)
+    assert inproc.main("build-test") != 0
+
+
+def test_main_build_test_fast_runs_the_modules_tests_without_coverage(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    assert inproc.main("build-test-fast", "counter") == 0
+    call = app.calls("vitest")[0]
+    assert "tests/counter" in call.joined
+    assert not any("--coverage" in a for a in call.argv)
+
+
+def test_main_build_test_fast_without_a_module_returns_2(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    assert inproc.main("build-test-fast") == 2
+    assert "usage" in _fails(capsys)[1].lower()
+
+
+def test_main_lint_turns_findings_into_bull_fail_lines(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.canned("eslint", _eslint_json(app, ("src/Modules/counter/a.ts", [4, 9])), rc=1)
+    assert inproc.main("lint", "counter") != 0
+    assert _fails(capsys)[0] == [
+        "lint src/Modules/counter/a.ts:4",
+        "lint src/Modules/counter/a.ts:9",
+    ]
+
+
+def test_main_lint_passes_on_a_clean_module_with_no_warnings_allowed(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    app.canned("eslint", "[]")
+    assert inproc.main("lint", "counter") == 0
+    assert _has_flag(app.calls("eslint")[0], "--max-warnings", "0")
+
+
+def test_main_lint_prefers_the_apps_eslint_config(app: App, inproc: InProc) -> None:
+    app.project()
+    app.write("eslint.config.js", "export default [];\n")
+    app.canned("eslint", "[]")
+    assert inproc.main("lint", "counter") == 0
+    assert "eslint.config.js" in app.calls("eslint")[0].joined
+
+
+def test_main_rerun_runs_vitest_on_the_failed_files_and_names(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    assert inproc.main("rerun", "tests/counter/a.test.ts::suite > adds one") == 0
+    call = app.calls("vitest")[0]
+    assert "tests/counter/a.test.ts" in call.argv
+    assert "suite > adds one" in call.joined
+
+
+def test_main_rerun_fails_when_vitest_still_fails(app: App, inproc: InProc) -> None:
+    app.project()
+    app.canned("vitest", "1 failed\n", rc=1)
+    assert inproc.main("rerun", "tests/counter/a.test.ts::adds one") != 0
+
+
+def test_main_journeys_build_then_run_playwright_with_the_service_url(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    app.extra_env["BULL_URL_API"] = "http://127.0.0.1:8123"
+    assert inproc.main("journeys") == 0
+    names = [c.name for c in app.calls()]
+    assert names.index("vite") < names.index("playwright")
+    assert app.calls("playwright")[0].env.get("BULL_API_URL") == "http://127.0.0.1:8123"
+
+
+def test_main_journeys_run_npm_ci_when_node_modules_is_missing(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    (app.part / "node_modules").rmdir()
+    assert inproc.main("journeys") == 0
+    calls = app.calls()
+    ci = [i for i, c in enumerate(calls) if c.tool == "npm" and "ci" in c.argv]
+    vite = [i for i, c in enumerate(calls) if c.name == "vite"]
+    assert ci and vite and ci[0] < vite[0]
+
+
+def test_main_journeys_return_2_with_the_fix_when_npm_ci_fails(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    (app.part / "node_modules").rmdir()
+    app.canned("npm", "boom\n", rc=1)
+    assert inproc.main("journeys") == 2
+    assert app.calls("vite") == []
+
+
+def test_main_journeys_fail_when_playwright_fails(app: App, inproc: InProc) -> None:
+    app.project()
+    app.canned("playwright", "1 failed\n", rc=1)
+    assert inproc.main("journeys") != 0
+
+
+def test_main_journeys_stop_when_the_vite_build_fails(app: App, inproc: InProc) -> None:
+    app.project()
+    app.canned("vite", "build failed\n", rc=1)
+    assert inproc.main("journeys") != 0
+    assert app.calls("playwright") == []
+
+
+def test_main_dev_runs_vite_with_mocks_on(app: App, inproc: InProc) -> None:
+    app.project()
+    assert inproc.main("dev") == 0
+    assert app.calls("vite")[0].env.get("VITE_BULL_MOCKS") == "1"
+
+
+def test_main_dev_passes_on_vites_exit_code(app: App, inproc: InProc) -> None:
+    app.project()
+    app.canned("vite", rc=3)
+    assert inproc.main("dev") != 0
+
+
+def test_main_returns_2_when_the_tools_cannot_be_started(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.bin / "npx").write_text("not a runnable file")
+    (app.bin / "npx").chmod(0o755)
+    assert inproc.main("build-test") == 2
+    assert "npx" in _fails(capsys)[1]

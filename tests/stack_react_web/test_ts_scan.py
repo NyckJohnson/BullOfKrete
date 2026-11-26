@@ -306,3 +306,397 @@ def test_changed_second_type_argument_changes_the_output(tmp_path: Path) -> None
     a = _decls(tmp_path, "export interface A { m: Record<string, number> }\n")
     b = _decls(tmp_path, "export interface A { m: Record<string, string> }\n")
     assert a != b
+
+
+# --- escapes in strings ---------------------------------------------------------------------
+
+
+def test_backslash_escapes_in_strings_do_not_change_the_output(tmp_path: Path) -> None:
+    plain = _decls(
+        tmp_path,
+        "export const A: string = 'x';\nexport interface After { a: number }\n",
+    )
+    escaped = _decls(
+        tmp_path,
+        "export const A: string = 'it\\'s // not a comment }';\n"
+        "export interface After { a: number }\n",
+    )
+    assert escaped == plain
+
+
+def test_backslash_escapes_in_template_literals_do_not_change_the_output(
+    tmp_path: Path,
+) -> None:
+    plain = _decls(
+        tmp_path,
+        "export const T: string = `x`;\nexport interface After { a: number }\n",
+    )
+    escaped = _decls(
+        tmp_path,
+        "export const T: string = `a \\` b \\\\ export interface Fake {}`;\n"
+        "export interface After { a: number }\n",
+    )
+    assert escaped == plain
+    assert not _has(escaped, r"Fake")
+
+
+def test_an_escaped_quote_does_not_end_a_double_quoted_string(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        'export const S: string = "say \\"export interface Fake {}\\"";\n'
+        "export const AFTER: number = 1;\n",
+    )
+    assert not _has(out, r"Fake")
+    assert _has(out, r"AFTER")
+
+
+# --- a stray `<` is not generics ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1 < 2",
+        "1 << 2",
+        "a <\n  b",
+        "x < y; ",
+        "a < b ? 1 : 2",
+    ],
+)
+def test_a_stray_less_than_does_not_swallow_later_declarations(
+    tmp_path: Path, value: str
+) -> None:
+    out = _decls(
+        tmp_path,
+        f"export const X: boolean = {value};\n"
+        "export interface After {\n  a: number;\n}\n"
+        "export type Last = string;\n",
+    )
+    assert _has(out, r"\bX\b")
+    assert _has(out, r"interface After")
+    assert _has(out, r"a: number")
+    assert _has(out, r"type Last = string")
+
+
+# --- statements ending without `;` ----------------------------------------------------------
+
+
+def test_types_and_consts_ending_at_a_line_break_are_each_listed(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export type A = string\n"
+        "export type B = number\n"
+        "export const C: number = 1\n"
+        "export const D: string = 'd'\n"
+        "export interface After { z: number }\n",
+    )
+    assert _has(out, r"type A = string$")
+    assert _has(out, r"type B = number$")
+    assert _has(out, r"\bC: number$")
+    assert _has(out, r"\bD: string$")
+    assert _has(out, r"interface After")
+
+
+def test_types_and_consts_ending_at_a_semicolon_on_one_line_are_each_listed(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export type A = string; export type B = number; export const C: number = 1;\n",
+    )
+    assert _has(out, r"type A = string$")
+    assert _has(out, r"type B = number$")
+    assert _has(out, r"\bC: number$")
+
+
+def test_a_type_ending_at_a_closer_is_listed_and_the_next_one_too(
+    tmp_path: Path,
+) -> None:
+    out = _decls(tmp_path, "export type A = string }\nexport type B = number\n")
+    assert _has(out, r"type A = string$")
+    assert _has(out, r"type B = number")
+
+
+def test_bracketed_values_do_not_end_a_statement_early(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        "export const X: Record<string, number[]> = { a: [1, 2], b: [3] }\n"
+        "export type T = { a: number; b: [string, number] }\n"
+        "export type U = string\n",
+    )
+    assert _has(out, r"\bX: Record<string, number\[\]>$")
+    assert not _has(out, r"\[1, 2\]")
+    assert _has(out, r"type T = \{.*a: number.*b: \[string, number\].*\}")
+    assert _has(out, r"type U = string")
+
+
+def test_generics_in_a_value_do_not_end_a_statement_early(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        "export type G = Map<string, Array<number>>\n"
+        "export type H = string\n"
+        "export const K: Map<string, number> = new Map<string, number>()\n"
+        "export const L: number = 1\n",
+    )
+    assert _has(out, r"type G = Map<string, Array<number>>$")
+    assert _has(out, r"type H = string")
+    assert _has(out, r"\bK: Map<string, number>$")
+    assert _has(out, r"\bL: number$")
+
+
+# --- members separated by line breaks only --------------------------------------------------
+
+
+def test_interface_members_separated_by_line_breaks_only_are_each_listed(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export interface A {\n  a: number\n  b: string\n  c(): void\n  d?: boolean\n}\n",
+    )
+    for member in (r"a: number$", r"b: string$", r"c\(\): void$", r"d\??: boolean$"):
+        assert len([line for line in out if re.search(member, line)]) == 1
+
+
+def test_class_members_separated_by_line_breaks_only_are_each_listed(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export class A {\n  a: number\n  b: string\n  private c: number\n"
+        "  d(): void {}\n}\n",
+    )
+    assert _has(out, r"a: number$")
+    assert _has(out, r"b: string$")
+    assert _has(out, r"d\(\): void")
+    assert not _has(out, r"\bc\b")
+
+
+# --- functions, namespaces and modules ------------------------------------------------------
+
+
+def test_function_signatures_ending_at_a_line_break_are_each_listed(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export declare function f(a: number): string\n"
+        "export declare function g(): void\n"
+        "export interface After { a: number }\n",
+    )
+    assert _has(out, r"function f\(a: number\): string$")
+    assert _has(out, r"function g\(\): void$")
+    assert _has(out, r"interface After")
+
+
+def test_function_signatures_ending_at_a_semicolon_or_closer_are_listed(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export function f(): void; export function g(): number }\n"
+        "export function h(): string\n",
+    )
+    assert _has(out, r"function f\(\): void$")
+    assert _has(out, r"function g\(\): number$")
+    assert _has(out, r"function h\(\): string")
+
+
+def test_generics_in_a_function_header_stay_whole_and_the_body_is_left_out(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export function pick<T extends Record<string, number>, K extends keyof T>"
+        "(o: T, k: K): T[K] {\n  return o[k];\n}\n"
+        "export type After = string\n",
+    )
+    assert _has(out, r"pick<T extends Record<string, number>, K extends keyof T>\(")
+    assert _has(out, r"T\[K\]$")
+    assert not _has(out, r"return")
+    assert _has(out, r"type After")
+
+
+def test_namespaces_and_modules_list_their_header_only(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        "export declare namespace NS {\n  function inner(): void\n}\n"
+        'export declare module "pkg" {\n  const x: number\n}\n'
+        "export const AFTER: number = 1\n",
+    )
+    assert _has(out, r"namespace NS$")
+    assert _has(out, r"module \"pkg\"$|module 'pkg'$|module \"pkg\"")
+    assert not _has(out, r"inner")
+    assert _has(out, r"\bAFTER\b")
+
+
+def test_a_namespace_header_ending_at_a_line_break_is_listed(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export declare namespace NS\nexport type After = string\n")
+    assert _has(out, r"namespace NS$")
+    assert _has(out, r"type After")
+
+
+# --- container headers ----------------------------------------------------------------------
+
+
+def test_parentheses_in_a_class_header_do_not_hide_the_body(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        "export class A extends mixin(B) {\n  x: number;\n  private y: number;\n}\n",
+    )
+    assert _has(out, r"class A extends mixin\(B\)$")
+    assert _has(out, r"x: number")
+    assert not _has(out, r"\by\b")
+
+
+def test_brackets_in_a_class_header_do_not_hide_the_body(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        "export class A extends mixin([B, C]) {\n  x: number;\n}\n",
+    )
+    assert _has(out, r"class A extends mixin\(\[B, C\]\)$")
+    assert _has(out, r"x: number")
+
+
+def test_container_header_cut_by_a_line_break_gives_its_header_line_only(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export interface Broken\nexport const AFTER: number = 1\n",
+    )
+    assert _has(out, r"interface Broken$")
+    assert _has(out, r"\bAFTER\b")
+    assert len(out) == 2
+
+
+def test_container_header_cut_by_a_semicolon_gives_its_header_line_only(
+    tmp_path: Path,
+) -> None:
+    out = _decls(tmp_path, "export class Broken; export const AFTER: number = 1;\n")
+    assert _has(out, r"class Broken$")
+    assert _has(out, r"\bAFTER\b")
+    assert len(out) == 2
+
+
+def test_container_without_a_body_gives_its_header_line_only(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export interface Broken extends Base")
+    assert out == ["interface Broken extends Base"]
+
+
+def test_a_member_with_nothing_but_an_initial_value_emits_no_fragment_line(
+    tmp_path: Path,
+) -> None:
+    out = _decls(tmp_path, "export class A {\n  = 5;\n  x: number;\n}\n")
+    assert out == ["class A", "A.x: number"]
+
+
+def test_a_lone_modifier_word_is_a_member_name(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export class A {\n  public static;\n  x: number;\n}\n")
+    assert _has(out, r"A\.static$")
+    assert _has(out, r"x: number")
+
+
+def test_an_unterminated_string_ends_at_the_line_break(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        "export const A: string = 'oops\nexport interface After {\n  a: number;\n}\n",
+    )
+    assert _has(out, r"\bA\b")
+    assert _has(out, r"interface After")
+    assert _has(out, r"a: number")
+
+
+def test_an_unterminated_string_ends_at_the_end_of_input(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export const A: string = 'oops")
+    assert len(out) == 1
+    assert _has(out, r"\bA\b")
+
+
+# --- `export declare`, `export abstract`, `export const enum` -------------------------------
+
+
+def test_export_declare_declarations_are_still_listed(tmp_path: Path) -> None:
+    out = _decls(
+        tmp_path,
+        "export declare const X: number;\n"
+        "export declare interface I { a: number }\n"
+        "export declare class C { m(): void }\n"
+        "export declare type T = string;\n",
+    )
+    assert _has(out, r"\bX: number")
+    assert _has(out, r"interface I")
+    assert _has(out, r"a: number")
+    assert _has(out, r"class C")
+    assert _has(out, r"m\(\): void")
+    assert _has(out, r"type T = string")
+
+
+def test_export_abstract_class_is_listed_with_its_public_members(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        "export abstract class Shape {\n  abstract area(): number;\n"
+        "  private secret: number;\n}\n",
+    )
+    assert _has(out, r"abstract class Shape")
+    assert _has(out, r"area\(\): number")
+    assert not _has(out, r"secret")
+
+
+def test_export_const_enum_is_listed_as_an_enum_with_members(tmp_path: Path) -> None:
+    out = _decls(tmp_path, "export const enum E {\n  A,\n  B = 2,\n}\n")
+    assert _has(out, r"enum E")
+    assert _has(out, r"\bA\b")
+    assert _has(out, r"\bB\b")
+    assert len(out) == 3
+    assert not _has(out, r"^const [A-Z]\b")
+
+
+# --- other `export` statements --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "needle"),
+    [
+        ("export { a };\n", r"\ba\b"),
+        ("export { a, b as c };\n", r"\bb\b.*\bc\b"),
+        ('export * from "./x";\n', r"\./x"),
+        ("export default foo;\n", r"default.*foo"),
+    ],
+)
+def test_other_export_statements_each_give_a_line(
+    tmp_path: Path, text: str, needle: str
+) -> None:
+    out = _decls(tmp_path, text + "export const AFTER: number = 1;\n")
+    assert len(out) == 2
+    assert re.search(needle, out[0])
+    assert _has(out, r"\bAFTER\b")
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("export { a };\n", "export { b };\n"),
+        ('export * from "./x";\n', 'export * from "./y";\n'),
+        ("export default foo;\n", "export default bar;\n"),
+    ],
+)
+def test_changing_another_export_statement_changes_the_output(
+    tmp_path: Path, one: str, other: str
+) -> None:
+    assert _decls(tmp_path, one) != _decls(tmp_path, other)
+
+
+def test_other_export_statements_without_a_semicolon_do_not_swallow_the_next(
+    tmp_path: Path,
+) -> None:
+    out = _decls(
+        tmp_path,
+        'export { a }\nexport * from "./x"\nexport interface After { z: number }\n',
+    )
+    assert len(out) == 4
+    assert _has(out, r"interface After")

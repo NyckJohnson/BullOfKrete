@@ -281,3 +281,51 @@ def test_readers_uncovered_passes_through(root: Path, folder: Path) -> None:
     src = root / "src" / "a.ts"
     _write_coverage(folder, {str(src): _entry(src, [(_stmt(9), 0)])})
     assert dict(readers.uncovered(root, [src], folder).uncovered) == {src: (9,)}
+
+
+# --- damaged input never raises ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["<testsuites><testcase", "not xml at all", ""])
+def test_malformed_junit_gives_none(folder: Path, text: str) -> None:
+    (folder / "junit.xml").write_text(text)
+    assert results.test_results(folder) is None
+
+
+def test_unreadable_junit_gives_none(folder: Path) -> None:
+    (folder / "junit.xml").mkdir()
+    assert results.test_results(folder) is None
+
+
+@pytest.mark.parametrize("payload", [[], [1, 2], "text", 7, None])
+def test_coverage_json_that_is_not_an_object_makes_every_source_no_data(
+    root: Path, folder: Path, payload: object
+) -> None:
+    a = root / "src" / "a.ts"
+    b = root / "src" / "b.ts"
+    _write_coverage(folder, payload)  # type: ignore[arg-type]
+    data = results.uncovered(root, [a, b], folder)
+    assert dict(data.uncovered) == {}
+    assert set(data.no_data) == {a, b}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"end": {"line": 3, "column": 1}},
+        {"start": None, "end": {"line": 3}},
+        {"start": "oops", "end": {"line": 3}},
+        {"start": [1], "end": {"line": 3}},
+        {"start": {"column": 0}, "end": {"line": 3}},
+    ],
+)
+def test_statement_without_a_start_line_or_with_a_bad_position_is_skipped(
+    root: Path, folder: Path, bad: dict[str, Any]
+) -> None:
+    src = root / "src" / "a.ts"
+    entry = _entry(src, [(_stmt(1), 0), (_stmt(9), 0)])
+    entry["statementMap"]["0"] = bad
+    _write_coverage(folder, {str(src): entry})
+    data = results.uncovered(root, [src], folder)
+    assert dict(data.uncovered) == {src: (9,)}
+    assert data.no_data == ()

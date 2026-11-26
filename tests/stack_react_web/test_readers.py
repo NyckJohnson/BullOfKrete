@@ -345,3 +345,225 @@ def test_check_gives_the_same_requirements_while_adopting(
     _env(tmp_path, monkeypatch, chromium=False)
     part = _part(tmp_path)
     assert [i.item for i in _run(part, True)] == [i.item for i in _run(part, False)]
+
+
+# --- the wrappers run their own bodies (only the scanners behind them are faked) ----------------
+
+
+def test_contract_declarations_wrapper_passes_the_path_to_ts_scan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from bull.Modules.stack_react_web.react_web import ts_scan
+
+    seen: list[Path] = []
+
+    def fake(path: Path) -> list[str]:
+        seen.append(path)
+        return ["interface Faked"]
+
+    monkeypatch.setattr(ts_scan, "contract_declarations", fake)
+    f = tmp_path / "index.ts"
+    assert _readers().contract_declarations(f) == ["interface Faked"]
+    assert seen == [f]
+
+
+def test_contract_declarations_wrapper_reads_a_real_file(tmp_path: Path) -> None:
+    f = tmp_path / "index.ts"
+    f.write_text("export interface Counter { id: string }\n")
+    out = _readers().contract_declarations(f)
+    assert any("Counter" in line for line in out)
+
+
+def test_interface_check_consumer_wrapper_calls_openapi_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from bull.Modules.stack_react_web.react_web import openapi_check
+
+    sentinel = [CheckItem(False, "from openapi_check", "fix it")]
+    seen: list[tuple[Any, ...]] = []
+
+    def fake(*args: Any, **kwargs: Any) -> list[CheckItem]:
+        seen.append((*args, *kwargs.values()))
+        return sentinel
+
+    monkeypatch.setattr(openapi_check, "interface_check", fake)
+    iface = tmp_path / "counts.json"
+    out = _readers().interface_check(
+        tmp_path, _SETTINGS, iface, "openapi", Role.CONSUMER, "board"
+    )
+    assert out == sentinel
+    assert len(seen) == 1 and iface in seen[0] and "board" in seen[0]
+
+
+@pytest.mark.parametrize("fmt", ["json-schema", "graphql", ""])
+def test_interface_check_with_another_format_is_one_failing_item(
+    tmp_path: Path, fmt: str
+) -> None:
+    for role in (Role.CONSUMER, Role.PROVIDER):
+        out = _readers().interface_check(
+            tmp_path, _SETTINGS, tmp_path / "x.json", fmt, role, "board"
+        )
+        assert len(out) == 1
+        assert not out[0].ok
+
+
+# --- Node version probe ---------------------------------------------------------------------
+
+
+def test_check_gives_a_failing_node_item_when_node_version_hangs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    _env(tmp_path, monkeypatch)
+    _script(tmp_path / "bin" / "node", "exec sleep 30\n")
+    monkeypatch.setattr(_readers(), "_VERSION_TIMEOUT", 0.5, raising=False)
+    start = time.monotonic()
+    items = _run(_part(tmp_path))
+    assert time.monotonic() - start < 15
+    bad = [
+        i
+        for i in items
+        if not i.ok and "node" in i.item.lower() and "node_modules" not in i.item
+    ]
+    assert bad
+    assert all(i.fix.strip() for i in bad)
+
+
+@pytest.mark.parametrize("output", ["hello world", "", "node"])
+def test_check_gives_a_failing_node_item_when_the_version_is_unparseable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str
+) -> None:
+    _env(tmp_path, monkeypatch, node_version=output)
+    items = _run(_part(tmp_path))
+    assert [
+        i
+        for i in items
+        if not i.ok and "node" in i.item.lower() and "node_modules" not in i.item
+    ]
+
+
+def test_check_gives_a_failing_node_item_when_node_cannot_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env(tmp_path, monkeypatch)
+    node = tmp_path / "bin" / "node"
+    node.write_text("#!/nonexistent/interpreter\n")
+    node.chmod(0o755)
+    items = _run(_part(tmp_path))
+    assert [
+        i
+        for i in items
+        if not i.ok and "node" in i.item.lower() and "node_modules" not in i.item
+    ]
+
+
+# --- Playwright's browser folder -----------------------------------------------------------
+
+
+def _set_platform(monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
+    """Pretend to be on `platform`; `shutil.which` keeps seeing the real one."""
+    import shutil
+
+    real_platform = sys.platform
+    real_which = shutil.which
+
+    def which(*args: Any, **kwargs: Any) -> str | None:
+        sys.platform = real_platform
+        try:
+            return real_which(*args, **kwargs)
+        finally:
+            sys.platform = platform
+
+    monkeypatch.setattr(shutil, "which", which)
+    monkeypatch.setattr(sys, "platform", platform)
+
+
+def _chromium_item(items: list[CheckItem]) -> CheckItem:
+    found = _about(items, "playwright", "chromium")
+    assert len(found) == 1
+    return found[0]
+
+
+def _browser_dirs(tmp_path: Path, part: Path) -> dict[str, Path]:
+    home = tmp_path / "home"
+    local = tmp_path / "localappdata"
+    return {
+        "zero": part / "node_modules" / "playwright-core" / ".local-browsers",
+        "darwin": home / "Library" / "Caches" / "ms-playwright",
+        "win": local / "ms-playwright",
+        "winhome": home / "AppData" / "Local" / "ms-playwright",
+        "linux": home / ".cache" / "ms-playwright",
+    }
+
+
+@pytest.mark.parametrize(
+    ("platform", "configured", "expected"),
+    [
+        ("darwin", "0", "zero"),
+        ("linux", "0", "zero"),
+        ("darwin", None, "darwin"),
+        ("win32", None, "win"),
+        ("linux", None, "linux"),
+        ("freebsd13", None, "linux"),
+    ],
+)
+def test_check_looks_for_chromium_where_playwright_keeps_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    configured: str | None,
+    expected: str,
+) -> None:
+    _env(tmp_path, monkeypatch, chromium=False)
+    part = _part(tmp_path)
+    dirs = _browser_dirs(tmp_path, part)
+    if configured is None:
+        monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH")
+    else:
+        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", configured)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    _set_platform(monkeypatch, platform)
+    # chromium in every other place: still not found
+    for name, folder in dirs.items():
+        if name != expected:
+            (folder / "chromium-1140").mkdir(parents=True)
+    assert not _chromium_item(_run(part)).ok
+    (dirs[expected] / "chromium-1140").mkdir(parents=True)
+    assert _chromium_item(_run(part)).ok
+
+
+def test_check_on_windows_falls_back_to_appdata_local_without_localappdata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env(tmp_path, monkeypatch, chromium=False)
+    part = _part(tmp_path)
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH")
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    _set_platform(monkeypatch, "win32")
+    assert not _chromium_item(_run(part)).ok
+    folder = _browser_dirs(tmp_path, part)["winhome"]
+    (folder / "chromium-1140").mkdir(parents=True)
+    assert _chromium_item(_run(part)).ok
+
+
+def test_check_counts_only_chromium_folders_not_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env(tmp_path, monkeypatch, chromium=False)
+    (tmp_path / "browsers" / "chromium-1140").write_text("a file, not a folder")
+    assert not _chromium_item(_run(_part(tmp_path))).ok
+
+
+def test_check_treats_an_unreadable_browsers_folder_as_chromium_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _env(tmp_path, monkeypatch)
+    browsers = tmp_path / "browsers"
+    browsers.chmod(0)
+    try:
+        item = _chromium_item(_run(_part(tmp_path)))
+    finally:
+        browsers.chmod(0o755)
+    assert not item.ok
+    assert item.fix.strip()
