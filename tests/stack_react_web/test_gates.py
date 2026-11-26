@@ -1054,3 +1054,436 @@ def test_main_returns_2_when_the_tools_cannot_be_started(
     (app.bin / "npx").chmod(0o755)
     assert inproc.main("build-test") == 2
     assert "npx" in _fails(capsys)[1]
+
+
+# --- in-process: result files, project checks and defensive cases ------------------------------
+
+_JUNIT_TWO_BAD = """<?xml version="1.0"?>
+<testsuites><testsuite name="a">
+<testcase classname="tests/counter/a.test.ts" name="suite &gt; passes"/>
+<testcase classname="tests/counter/a.test.ts" name="suite &gt; fails"><failure message="x"/></testcase>
+<testcase classname="tests/counter/b.test.ts" name="throws"><error message="boom"/></testcase>
+</testsuite></testsuites>
+"""
+
+
+def _vitest_writes(
+    monkeypatch: pytest.MonkeyPatch, content: str, *, unreadable: bool = False
+) -> None:
+    """Make the (fake) vitest write `content` as its JUnit file, as the real one would."""
+    from bull.Modules.stack_react_web.react_web import gates
+
+    real = gates._npx
+
+    def wrapped(env: Any, tool: str, args: Any, *rest: Any, **kw: Any) -> Any:
+        if tool == "vitest":
+            env.junit.parent.mkdir(parents=True, exist_ok=True)
+            env.junit.write_text(content)
+            if unreadable:
+                env.junit.chmod(0)
+        return real(env, tool, args, *rest, **kw)
+
+    monkeypatch.setattr(gates, "_npx", wrapped)
+
+
+_BAD_IDS = [
+    "test tests/counter/a.test.ts::suite > fails",
+    "test tests/counter/b.test.ts::throws",
+]
+
+
+def test_main_build_test_names_each_failed_and_errored_test(
+    app: App,
+    inproc: InProc,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app.project()
+    app.canned("vitest", "", rc=1)
+    _vitest_writes(monkeypatch, _JUNIT_TWO_BAD)
+    assert inproc.main("build-test") != 0
+    assert _fails(capsys)[0] == _BAD_IDS
+
+
+def test_main_build_test_fast_names_each_failed_and_errored_test(
+    app: App,
+    inproc: InProc,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app.project()
+    app.canned("vitest", "", rc=1)
+    _vitest_writes(monkeypatch, _JUNIT_TWO_BAD)
+    assert inproc.main("build-test-fast", "counter") != 0
+    assert _fails(capsys)[0] == _BAD_IDS
+
+
+def test_main_rerun_names_each_failed_and_errored_test(
+    app: App,
+    inproc: InProc,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app.project()
+    app.canned("vitest", "", rc=1)
+    _vitest_writes(monkeypatch, _JUNIT_TWO_BAD)
+    assert inproc.main("rerun", "tests/counter/a.test.ts::suite > fails") != 0
+    assert _fails(capsys)[0] == _BAD_IDS
+
+
+@pytest.mark.parametrize("content", ["<testsuites><oops", ""])
+def test_main_build_test_gives_no_test_labels_for_a_malformed_junit_file(
+    app: App,
+    inproc: InProc,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    content: str,
+) -> None:
+    app.project()
+    app.canned("vitest", "", rc=1)
+    _vitest_writes(monkeypatch, content)
+    assert inproc.main("build-test") == 1
+    assert _fails(capsys)[0] == []
+
+
+def test_main_build_test_gives_no_test_labels_for_an_unreadable_junit_file(
+    app: App,
+    inproc: InProc,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app.project()
+    app.canned("vitest", "", rc=1)
+    _vitest_writes(monkeypatch, _JUNIT_TWO_BAD, unreadable=True)
+    try:
+        assert inproc.main("build-test") == 1
+    finally:
+        (app.results / "junit.xml").chmod(0o644)
+    assert _fails(capsys)[0] == []
+
+
+def test_main_build_test_gives_no_test_labels_when_vitest_wrote_no_junit(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.canned("vitest", "", rc=1)
+    assert inproc.main("build-test") == 1
+    assert _fails(capsys)[0] == []
+
+
+def test_main_build_test_clears_stale_junit_and_coverage_before_running(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.results / "junit.xml").write_text(_JUNIT_TWO_BAD)
+    (app.results / "coverage").mkdir()
+    (app.results / "coverage" / "coverage-final.json").write_text("{}")
+    app.canned("vitest", "", rc=1)
+    assert inproc.main("build-test") == 1
+    assert not (app.results / "junit.xml").exists()
+    assert not (app.results / "coverage").exists()
+    assert _fails(capsys)[0] == []
+
+
+@pytest.mark.parametrize(
+    "args", [("build-test-fast", "counter"), ("rerun", "tests/counter/a.test.ts::x")]
+)
+def test_main_fast_and_rerun_clear_a_stale_junit_file(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    app.project()
+    (app.results / "junit.xml").write_text(_JUNIT_TWO_BAD)
+    app.canned("vitest", "", rc=1)
+    assert inproc.main(*args) == 1
+    assert not (app.results / "junit.xml").exists()
+    assert _fails(capsys)[0] == []
+
+
+# --- setup ---------------------------------------------------------------------------------
+
+
+def test_main_setup_reads_tsconfig_with_comments_and_trailing_commas(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    app.write(
+        "tsconfig.json",
+        """{
+  // the compiler options
+  "compilerOptions": {
+    /* strict mode */
+    "strict": true,
+    "paths": { "@/*": ["http://not-a-comment/*"] },
+  },
+}
+""",
+    )
+    assert inproc.main("setup") == 0
+
+
+def test_main_setup_does_not_count_a_commented_out_strict(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.write(
+        "tsconfig.json",
+        '{\n  "compilerOptions": {\n    // "strict": true,\n    "target": "es2022",\n  }\n}\n',
+    )
+    assert inproc.main("setup") == 1
+    fails, text = _fails(capsys)
+    assert fails == ["tsconfig.json not strict"]
+    assert "strict" in text
+
+
+def test_main_setup_without_package_json_reports_the_missing_file_and_its_fix(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.part / "package.json").unlink()
+    assert inproc.main("setup") == 1
+    fails, text = _fails(capsys)
+    assert fails == ["package.json missing"]
+    assert "npm create vite" in text
+
+
+def test_main_setup_without_vite_config_reports_it(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.part / "vite.config.ts").unlink()
+    assert inproc.main("setup") == 1
+    fails, text = _fails(capsys)
+    assert fails == ["vite.config.ts missing"]
+    assert "vite.config.ts" in text
+
+
+def test_main_setup_without_tsconfig_reports_it_with_the_fix(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.part / "tsconfig.json").unlink()
+    assert inproc.main("setup") == 1
+    fails, text = _fails(capsys)
+    assert fails == ["tsconfig.json missing"]
+    assert '"strict": true' in text
+
+
+def test_main_setup_reports_an_unparseable_package_json(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.write("package.json", "{ not json")
+    assert inproc.main("setup") == 1
+    assert _fails(capsys)[0] == ["package.json unreadable"]
+
+
+def test_main_setup_reports_a_package_json_that_is_not_text(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.part / "package.json").write_bytes(b"\xff\xfe\x00{")
+    assert inproc.main("setup") == 1
+    assert _fails(capsys)[0] == ["package.json unreadable"]
+
+
+def test_main_setup_reports_an_unparseable_tsconfig(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.write("tsconfig.json", "{ nope")
+    assert inproc.main("setup") == 1
+    fails, text = _fails(capsys)
+    assert fails == ["tsconfig.json unreadable"]
+    assert "strict" in text
+
+
+# --- preflight and journeys: npm and node_modules ------------------------------------------
+
+
+def test_main_preflight_without_npm_returns_2_with_the_fix(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.uninstall("npm")
+    assert inproc.main("preflight") == 2
+    text = _fails(capsys)[1]
+    assert "npm" in text
+    assert "nodejs.org" in text
+
+
+def test_main_preflight_skips_npm_ci_when_there_is_no_lock_file(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    (app.part / "package-lock.json").unlink()
+    assert inproc.main("preflight") == 0
+    assert app.calls("npm") == []
+
+
+def test_main_preflight_skips_npm_ci_without_package_json(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    (app.part / "package.json").unlink()
+    (app.part / "node_modules").rmdir()
+    assert inproc.main("preflight") == 0
+    assert app.calls("npm") == []
+
+
+def test_main_journeys_skip_npm_ci_without_package_json(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    (app.part / "package.json").unlink()
+    (app.part / "node_modules").rmdir()
+    assert inproc.main("journeys") == 0
+    assert app.calls("npm") == []
+    assert app.calls("vite")
+
+
+# --- dev -----------------------------------------------------------------------------------
+
+
+def test_main_dev_stopped_with_ctrl_c_exits_130_without_a_traceback(
+    app: App,
+    inproc: InProc,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from bull.Modules.stack_react_web.react_web import gates
+
+    app.project()
+
+    def interrupted(*_a: Any, **_k: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(gates.subprocess, "run", interrupted)
+    assert inproc.main("dev") == 130
+    assert "Traceback" not in _fails(capsys)[1]
+
+
+def test_main_dev_returns_2_with_the_node_fix_when_npx_cannot_be_started(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    (app.bin / "npx").write_text("not a runnable file")
+    (app.bin / "npx").chmod(0o755)
+    assert inproc.main("dev") == 2
+    text = _fails(capsys)[1]
+    assert "npx" in text
+    assert "nodejs.org" in text
+
+
+# --- bad arguments and bad settings --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("preflight", "x"),
+        ("setup", "x"),
+        ("build-test", "x"),
+        ("journeys", "x"),
+        ("dev", "x"),
+    ],
+)
+def test_main_a_step_that_takes_no_arguments_rejects_some_with_a_usage_error(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    app.project()
+    assert inproc.main(*args) == 2
+    text = _fails(capsys)[1]
+    assert "takes no arguments" in text
+    assert "usage" in text.lower()
+
+
+def test_main_rerun_without_test_ids_is_a_usage_error(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    assert inproc.main("rerun") == 2
+    assert "usage" in _fails(capsys)[1].lower()
+    assert app.calls("vitest") == []
+
+
+def test_main_settings_that_are_not_json_are_a_usage_error(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.extra_env["BULL_SETTINGS"] = "not json"
+    assert inproc.main("build-test") == 2
+    text = _fails(capsys)[1]
+    assert "BULL_SETTINGS" in text
+    assert "usage" in text.lower()
+    assert app.calls() == []
+
+
+def test_main_settings_that_are_not_an_object_fall_back_to_the_defaults(
+    app: App, inproc: InProc
+) -> None:
+    app.project()
+    app.extra_env["BULL_SETTINGS"] = "[1, 2]"
+    assert inproc.main("build-test-fast", "counter") == 0
+    assert "tests/counter" in app.calls("vitest")[0].joined
+
+
+# --- lint output ---------------------------------------------------------------------------
+
+
+def test_main_lint_echoes_output_that_is_not_eslint_json_and_fails_on_a_bad_exit(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.canned("eslint", "Oops: config is broken\n", rc=2)
+    assert inproc.main("lint", "counter") == 1
+    fails, text = _fails(capsys)
+    assert "Oops: config is broken" in text
+    assert fails == ["lint"]
+
+
+@pytest.mark.parametrize("output", ["Oops: not json\n", "{}", '"text"'])
+def test_main_lint_passes_when_the_output_is_not_a_findings_list_and_eslint_exits_0(
+    app: App, inproc: InProc, output: str
+) -> None:
+    app.project()
+    app.canned("eslint", output, rc=0)
+    assert inproc.main("lint", "counter") == 0
+
+
+def test_main_lint_skips_malformed_results_and_messages_and_reads_a_non_int_line_as_0(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    path = str(app.part / "src" / "Modules" / "counter" / "a.ts")
+    payload = [
+        "not a result",
+        7,
+        {"filePath": path, "messages": "not a list"},
+        {
+            "filePath": path,
+            "messages": [
+                "not a message",
+                {"line": "3", "message": "bad line", "ruleId": "r1"},
+                {"line": 5, "message": "good"},
+            ],
+        },
+    ]
+    app.canned("eslint", json.dumps(payload), rc=1)
+    assert inproc.main("lint", "counter") == 1
+    fails, text = _fails(capsys)
+    assert fails == [
+        "lint src/Modules/counter/a.ts:0",
+        "lint src/Modules/counter/a.ts:5",
+    ]
+    assert "bad line (r1)" in text
+
+
+def test_main_lint_shows_a_path_outside_the_part_root_in_full(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    outside = str(app.root / "elsewhere" / "other.ts")
+    payload = [{"filePath": outside, "messages": [{"line": 2, "message": "m"}]}]
+    app.canned("eslint", json.dumps(payload), rc=1)
+    assert inproc.main("lint", "counter") == 1
+    assert _fails(capsys)[0] == [f"lint {outside}:2"]

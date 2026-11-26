@@ -700,3 +700,21 @@ def test_other_export_statements_without_a_semicolon_do_not_swallow_the_next(
     )
     assert len(out) == 4
     assert _has(out, r"interface After")
+
+
+def test_comparison_in_a_const_initializer_is_not_read_as_generics(
+    tmp_path: Path,
+) -> None:
+    lines = _decls(
+        tmp_path,
+        "export const X: boolean = a < b\nexport interface After {\n  id: string;\n}\n",
+    )
+    assert _has(lines, r"\bX\b")
+    assert _has(lines, r"\bAfter\b")
+
+
+def test_file_ending_in_an_unclosed_comparison_without_a_newline_is_read(
+    tmp_path: Path,
+) -> None:
+    lines = _decls(tmp_path, "export const X: boolean = a < b")
+    assert _has(lines, r"\bX\b")

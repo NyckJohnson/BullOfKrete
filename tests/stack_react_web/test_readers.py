@@ -416,7 +416,7 @@ def test_check_gives_a_failing_node_item_when_node_version_hangs(
     import time
 
     _env(tmp_path, monkeypatch)
-    _script(tmp_path / "bin" / "node", "exec sleep 30\n")
+    _script(tmp_path / "bin" / "node", "exec /bin/sleep 30\n")
     monkeypatch.setattr(_readers(), "_VERSION_TIMEOUT", 0.5, raising=False)
     start = time.monotonic()
     items = _run(_part(tmp_path))
@@ -559,11 +559,14 @@ def test_check_treats_an_unreadable_browsers_folder_as_chromium_not_found(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _env(tmp_path, monkeypatch)
-    browsers = tmp_path / "browsers"
-    browsers.chmod(0)
-    try:
-        item = _chromium_item(_run(_part(tmp_path)))
-    finally:
-        browsers.chmod(0o755)
+    real_glob = Path.glob
+
+    def deny(self: Path, pattern: str, *args: object, **kwargs: object) -> object:
+        if pattern.startswith("chromium"):
+            raise PermissionError(13, "Permission denied")
+        return real_glob(self, pattern, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "glob", deny)
+    item = _chromium_item(_run(_part(tmp_path)))
     assert not item.ok
     assert item.fix.strip()
