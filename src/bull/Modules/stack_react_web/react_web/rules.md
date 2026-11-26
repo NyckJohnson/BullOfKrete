@@ -208,9 +208,8 @@ prints `## outline` only.
     },
   });
   ```
-- A declaration-only file (only interfaces, types and type-only exports) compiles to nothing, so
-  coverage may list it without data. Give such a `Contracts/index.ts` the marker
-  `// coverage-exempt-file: declarations only` in its first 10 lines. Never mark a generated
+- Don't put coverage markers in `Contracts/index.ts`: V8 coverage reports a declaration-only file
+  as covered, and the coverage gate rejects a marker that isn't needed. Never mark a generated
   `.openapi.ts` file.
 - If `node`, `npm`, `node_modules` or Playwright's Chromium is missing (the preflight gate or
   `bull stack check` says so), don't repair the environment. List the `bull stack setup` steps
@@ -296,8 +295,10 @@ prints `## outline` only.
   `// coverage-exempt-begin: <reason>` … `// coverage-exempt-end` around a block.
 - Coverage is V8's, measured while Vitest runs the unit tests; views count, mocks don't.
 - A file under "Files without coverage data" never ran under test, or compiles to nothing.
-  Classify it `missed` unless it holds only declarations (interfaces and types); then add
-  `// coverage-exempt-file: <reason>` in its first 10 lines.
+  Classify it `missed` unless it truly cannot run under test; then add
+  `// coverage-exempt-file: <reason>` in its first 10 lines. A declaration-only file
+  (interfaces and types) is reported as covered, so it never needs a marker: the coverage gate
+  rejects an unnecessary one.
 - Never add a marker to a generated `.openapi.ts` file (the interface gate would see the
   change). If one is reported, say the part's `coverage.exclude` setting needs
   `*/Contracts/*.openapi.ts`, which the human sets with `bull config set`.

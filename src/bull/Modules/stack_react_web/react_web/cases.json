@@ -55,7 +55,7 @@
       "id": "failing-test",
       "change": {
         "replace": {
-          "tests/counter/memoryCounter.test.ts": "import { expect, it } from \"vitest\";\nimport { MemoryCounter } from \"../../src/Modules/counter/memoryCounter\";\n\nit(\"starts at zero\", () => {\n  expect(new MemoryCounter().value()).toBe(0);\n});\n\nit.each([0, 5, -2])(\"starts at its start value %i\", (start) => {\n  expect(new MemoryCounter(start).value()).toBe(start);\n});\n\nit(\"adds one on increment\", () => {\n  const counter = new MemoryCounter(3);\n  expect(counter.increment()).toBe(5);\n  expect(counter.value()).toBe(4);\n});\n"
+          "tests/counter/memoryCounter.test.ts": "import { describe, expect, it } from \"vitest\";\nimport { MemoryCounter } from \"../../src/Modules/counter/memoryCounter\";\n\ndescribe(\"MemoryCounter\", () => {\n  it(\"starts at zero\", () => {\n    expect(new MemoryCounter().value()).toBe(0);\n  });\n\n  it.each([0, 5, -2])(\"starts at its start value %i\", (start) => {\n    expect(new MemoryCounter(start).value()).toBe(start);\n  });\n\n  it(\"adds one on increment\", () => {\n    const counter = new MemoryCounter(3);\n    expect(counter.increment()).toBe(5);\n    expect(counter.value()).toBe(4);\n  });\n});\n"
         }
       },
       "run": [
@@ -65,7 +65,7 @@
       "expect": {
         "verdict": "fail",
         "gate": "tests",
-        "output": "tests/counter/memoryCounter.test.ts::adds one on increment"
+        "output": "tests/counter/memoryCounter.test.ts::MemoryCounter > adds one on increment"
       },
       "then": {
         "run": [
@@ -75,7 +75,7 @@
         "expect": {
           "verdict": "fail",
           "gate": "tests",
-          "output": "tests/counter/memoryCounter.test.ts::adds one on increment",
+          "output": "tests/counter/memoryCounter.test.ts::MemoryCounter > adds one on increment",
           "ran": 1
         }
       }

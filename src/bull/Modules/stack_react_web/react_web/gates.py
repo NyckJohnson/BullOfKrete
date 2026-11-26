@@ -24,7 +24,8 @@ Steps:
   file; each finding → `bull-fail: lint <file>:<line>`.
 - `rerun <ids…>`: Vitest on the failed ids' files (`<file>::<name>`) with `-t` matching their
   names, JUnit written.
-- `journeys`: `vite build`, then `playwright test <test_dir>/journey --project=chromium` with
+- `journeys`: `npm ci` first when `node_modules` is missing or stale (bull runs no preflight
+  before journeys; a failed install exits 2 with the fix), then `vite build`, then `playwright test <test_dir>/journey --project=chromium` with
   traces kept only for failures in `<results>/playwright/`. The consumed service part's URL
   (`BULL_URL_<PART>`) is handed to both as `BULL_API_URL`, which the app's `vite.config.ts`
   reads for its `/api` proxy.
@@ -515,14 +516,12 @@ def _rerun(env: _Env, args: list[str]) -> int:
 def _name_pattern(names: Sequence[str]) -> str:
     """A `-t` regex matching any of the JUnit test names.
 
-    JUnit joins describe blocks with ` > `; Vitest matches `-t` against the names joined with
-    a space, so the separator is turned into a space before escaping. Only JavaScript's regex
+    JUnit joins describe blocks with ` > `, and Vitest 5 matches `-t` against the full name
+    joined the same way, so the names are kept as they are. Only JavaScript's regex
     metacharacters are escaped (Python's `re.escape` also escapes spaces, which a `u`-flag
     JavaScript regex rejects).
     """
-    return "|".join(
-        _JS_REGEX_SPECIAL.sub(r"\\\g<0>", name.replace(" > ", " ")) for name in names
-    )
+    return "|".join(_JS_REGEX_SPECIAL.sub(r"\\\g<0>", name) for name in names)
 
 
 def _api_url(env: _Env) -> dict[str, str]:
@@ -542,6 +541,14 @@ def _api_url(env: _Env) -> dict[str, str]:
 
 def _journeys(env: _Env, args: list[str]) -> int:
     _no_args("journeys", args)
+    # `bull gates --journeys` runs no preflight, so install here as preflight would.
+    if _needs_install(env.root) and _run(env, ["npm", "ci"]).returncode != 0:
+        _fail("npm ci")
+        print(
+            "`npm ci` failed in the part folder: fix package.json / package-lock.json or the "
+            "network, then run `npm ci` there (see `bull stack setup`)."
+        )
+        return 2
     extra = _api_url(env)
     if _npx(env, "vite", ["build"], extra).returncode != 0:
         _fail("vite build")
