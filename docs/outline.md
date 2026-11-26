@@ -2674,7 +2674,21 @@ the `python_service` stack.)
     `openapi-typescript` non-zero (its last stderr line or exit code) or no output file → one
     failing item "generate types from <interface>: <error>". ts_scan: an unterminated string ends at
     the line break or end of input; a member of modifiers only is skipped; a container header cut by
-    a line break or `;`, or without a `{` body, gives its header line only.
+    a line break or `;`, or without a `{` body, gives its header line only. gates.py (round 2):
+    build-test, build-test-fast and rerun print `bull-fail: test <file>::<name>` for each failed or
+    errored test in Vitest's JUnit file, so `bull gates --failed` can rerun them; before a run the
+    step clears its stale results (the JUnit file, and `coverage/` when it collects coverage), so a
+    crashed run is never read as the current one; setup reads `tsconfig.json` as JSONC (comments
+    and trailing commas, as `npm create vite` writes them; `//` inside a string is kept; a
+    commented-out `strict` doesn't count); preflight and journeys skip `npm ci` when there is no
+    `package.json` (setup reports it with its fix); `bull stack run dev` stopped with Ctrl-C exits
+    130 quietly. Error handling: `BULL_SETTINGS` not JSON → usage error (exit 2), not an object →
+    empty settings; a JUnit file missing, malformed or unreadable → no test labels;
+    `package.json` or `tsconfig.json` unreadable or not parseable → failing setup item with its
+    fix; lint output that isn't ESLint JSON is echoed as is, and non-object results or messages
+    are skipped; a file path outside the part root is shown in full; rerun with no ids, and a step
+    that takes no arguments given some → usage error (exit 2); `npx` not runnable for dev → exit
+    2 with the Node fix.
 - Reference tests: none (new in stack-for-the-gui).
 - Contract: see `docs/api/stack_react_web.md` (generated; do not edit by hand)
 
@@ -2836,3 +2850,5 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-25: stack-for-the-gui, stack_react_web unit 6 — `bull gates --journeys` runs no preflight, so in a fresh checkout react_web's journeys step failed on missing npm packages. Decided: react_web's journeys step runs `npm ci` itself when `node_modules` is missing or stale (as preflight does; failure → exit 2 with the fix). Fixed in the same pass: `--failed` keeps Vitest's ` > ` separator in `-t` names (tests inside `describe` were skipped); rules.md no longer tells the skeleton-builder to mark declarations-only contracts `coverage-exempt-file` (the coverage gate rejects the marker as unnecessary). Done as a re-run of unit 6 whose briefs also name gates.py and rules.md. (Options weighed: bull's core running each part's preflight before journeys — outside the feature's scope.) No contract change — approved by Nicholas Johnson
 - 2026-11-26: stack-for-the-gui, stack_react_web coverage triage — the Node version probe keeps its 10-second timeout; ts_scan keeps a line per other `export` statement (re-exports and default exports, so changing one is a contract change); openapi_check reports an unreadable module source as a failing item instead of skipping it (a skip let the check pass unchecked). All specified and tested — approved by Nicholas Johnson
 - 2026-11-26: stack-for-the-gui, stack_react_web coverage triage — auto-approved (defensive): readers interface format other than openapi → one failing item; `node --version` unparseable / `node` not runnable → failing Node item; Chromium folder unreadable → not found. results JUnit malformed/unreadable → None; coverage JSON not an object → all no_data; statement without start line or with non-object position → skipped. openapi_check path outside the part root shown in full; committed types unreadable → failing item; npx not runnable / openapi-typescript non-zero / no output file → failing item. ts_scan unterminated string ends at line break or end of input; modifiers-only member skipped; container header cut short or without a body → header line only.
+- 2026-11-26: stack-for-the-gui, stack_react_web coverage triage round 2 — gates.py keeps skipping `npm ci` without a `package.json` (setup reports it) and keeps the quiet exit 130 on Ctrl-C in dev; the spec now states the `bull-fail: test <file>::<name>` labels, stale-results clearing and JSONC `tsconfig.json`. All specified and tested — approved by Nicholas Johnson
+- 2026-11-26: stack-for-the-gui, stack_react_web coverage triage round 2 — auto-approved (defensive): gates.py `BULL_SETTINGS` not JSON → usage error, not an object → empty settings; JUnit missing/malformed/unreadable → no test labels; package.json / tsconfig.json unreadable → failing setup item; lint output not ESLint JSON echoed, non-object results/messages skipped; path outside the part root shown in full; rerun without ids / extra arguments → usage error; `npx` not runnable for dev → exit 2 with the Node fix.
