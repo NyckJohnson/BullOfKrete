@@ -1356,11 +1356,11 @@
         "name": "journey-13"
       },
       {
-        "done": false,
+        "done": true,
         "name": "app-review"
       },
       {
-        "done": false,
+        "done": true,
         "name": "fixes"
       },
       {
