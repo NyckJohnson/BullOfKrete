@@ -17,7 +17,7 @@
       "ui-approved"
     ],
     "slug": "stack-for-the-gui",
-    "stage": 5
+    "stage": 6
   },
   "format": 1,
   "kind": "app",
@@ -1345,7 +1345,31 @@
     }
   ],
   "pause": null,
-  "plan": null,
+  "plan": {
+    "items": [
+      {
+        "done": true,
+        "name": "mocks-check"
+      },
+      {
+        "done": false,
+        "name": "journey-13"
+      },
+      {
+        "done": false,
+        "name": "app-review"
+      },
+      {
+        "done": false,
+        "name": "fixes"
+      },
+      {
+        "done": false,
+        "name": "hands-on"
+      }
+    ],
+    "label": "verify"
+  },
   "stage": 6,
   "waiting": null
 }
