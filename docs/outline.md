@@ -2661,6 +2661,20 @@ the `python_service` stack.)
     interface's provider part on the `python_service` stack, never started) pass `bull stack test
     react_web` (tests run it when `node`, `npm` and Playwright's Chromium are available, else skip;
     it runs `npm install`, so it needs the network).
+  - Found in coverage triage (stack-for-the-gui): readers.check bounds `node --version` to 10
+    seconds (killed → version unknown → failing Node item); ts_scan also emits one line for each
+    other `export` statement (`export { a }`, `export * from "./x"`, `export default …`);
+    openapi_check reports a module source it can't read as a failing item "can't read `<file>` to
+    check its client calls". Error handling: readers.interface_check with a format other than
+    `openapi` → one failing item; `node --version` unparseable or `node` not runnable → failing Node
+    item; Chromium folder unreadable → not found. results: JUnit malformed or unreadable → None;
+    `coverage-final.json` not an object → every source no_data; a statement without a start line or
+    with a non-object position is skipped. openapi_check: a path outside the part root is shown in
+    full; committed types unreadable → failing item with the regenerate fix; `npx` not runnable,
+    `openapi-typescript` non-zero (its last stderr line or exit code) or no output file → one
+    failing item "generate types from <interface>: <error>". ts_scan: an unterminated string ends at
+    the line break or end of input; a member of modifiers only is skipped; a container header cut by
+    a line break or `;`, or without a `{` body, gives its header line only.
 - Reference tests: none (new in stack-for-the-gui).
 - Contract: see `docs/api/stack_react_web.md` (generated; do not edit by hand)
 
@@ -2820,3 +2834,5 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-25: stack-for-the-gui, stack_python_cli coverage triage — auto-approved (defensive): openapi_check `uv` not runnable / export not JSON / not an OpenAPI object → one failing item; non-object `paths`, path item, `responses`, body holder, `content`, `application/json` → skipped; cyclic or non-local `$ref`, non-object schema → `{}`. readers.check no `.venv` or its python not launchable → failing items with the `uv sync` fix. serve.py bad argv/step/port, `BULL_PART_ROOT`/`BULL_RESULTS` unset, `BULL_SETTINGS` not JSON → exit 2; `uv` not launchable on start → exit 1; unreadable pid file → exit 1, file kept; group gone before SIGKILL → ignored. serve.py's `__main__` guard is coverage-exempt.
 - 2026-11-25: stack-for-the-gui, stack_react_web unit 3 — spec gaps filled by the tests: react_web's gates.py hands the consumed service part's `BULL_URL_<PART>` to `vite build` and `playwright test` as `BULL_API_URL`, which the app's `vite.config.ts` reads for its `/api` proxy (the fixture and rules.md follow); tsc's default `file(line,col): error` format is parsed; ESLint runs with `--format json`; setup checks the twelve dev dependencies setup.md names. No contract change.
 - 2026-11-25: stack-for-the-gui, stack_react_web unit 6 — `bull gates --journeys` runs no preflight, so in a fresh checkout react_web's journeys step failed on missing npm packages. Decided: react_web's journeys step runs `npm ci` itself when `node_modules` is missing or stale (as preflight does; failure → exit 2 with the fix). Fixed in the same pass: `--failed` keeps Vitest's ` > ` separator in `-t` names (tests inside `describe` were skipped); rules.md no longer tells the skeleton-builder to mark declarations-only contracts `coverage-exempt-file` (the coverage gate rejects the marker as unnecessary). Done as a re-run of unit 6 whose briefs also name gates.py and rules.md. (Options weighed: bull's core running each part's preflight before journeys — outside the feature's scope.) No contract change — approved by Nicholas Johnson
+- 2026-11-26: stack-for-the-gui, stack_react_web coverage triage — the Node version probe keeps its 10-second timeout; ts_scan keeps a line per other `export` statement (re-exports and default exports, so changing one is a contract change); openapi_check reports an unreadable module source as a failing item instead of skipping it (a skip let the check pass unchecked). All specified and tested — approved by Nicholas Johnson
+- 2026-11-26: stack-for-the-gui, stack_react_web coverage triage — auto-approved (defensive): readers interface format other than openapi → one failing item; `node --version` unparseable / `node` not runnable → failing Node item; Chromium folder unreadable → not found. results JUnit malformed/unreadable → None; coverage JSON not an object → all no_data; statement without start line or with non-object position → skipped. openapi_check path outside the part root shown in full; committed types unreadable → failing item; npx not runnable / openapi-typescript non-zero / no output file → failing item. ts_scan unterminated string ends at line break or end of input; modifiers-only member skipped; container header cut short or without a body → header line only.
