@@ -200,6 +200,14 @@
       "slug": "journey-gate-test-count",
       "state": "queued",
       "title": "Journey gate test count"
+    },
+    {
+      "added": "2026-11-27T05:06:27Z",
+      "brief": "docs/features/example-apps.md",
+      "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
+      "slug": "example-apps",
+      "state": "queued",
+      "title": "Example apps"
     }
   ]
 }
