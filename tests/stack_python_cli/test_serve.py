@@ -71,6 +71,49 @@ def popen(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], dict[str, An
     return calls
 
 
+class _Ps:
+    """What the faked `ps` prints (bytes), or the OSError raised when launching it."""
+
+    def __init__(self, text: bytes, workdir: Path) -> None:
+        self.text = text
+        self.error: OSError | None = None
+        self.exit_code = 0
+        self.argvs: list[list[str]] = []
+        self.workdir = workdir
+
+
+_UVICORN_IN_424242 = (
+    b"    1 /sbin/launchd\n"
+    b"  501 /usr/sbin/cfprefsd agent\n"
+    b"424242 /repo/.venv/bin/python /repo/.venv/bin/uvicorn svc.web:app --host 127.0.0.1 --port 8123\n"
+)
+
+
+@pytest.fixture(autouse=True)
+def ps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Ps:
+    """Fakes `ps -A -o pgid= -o args=` at the subprocess level; other commands run for real.
+
+    By default a uvicorn process runs in process group 424242 (the group the faked-signal
+    tests use); tests of real throwaway groups set `ps.text` for their own group.
+    """
+    fake = _Ps(_UVICORN_IN_424242, tmp_path)
+    real_popen = subprocess.Popen
+
+    def popen_or_ps(argv: Any, *a: Any, **kw: Any) -> Any:
+        if isinstance(argv, (list, tuple)) and argv and Path(str(argv[0])).name == "ps":
+            fake.argvs.append([str(x) for x in argv])
+            if fake.error is not None:
+                raise fake.error
+            out = fake.workdir / "fake_ps_out"
+            out.write_bytes(fake.text)
+            code = f"import sys; sys.stdout.buffer.write(open({str(out)!r},'rb').read()); sys.exit({fake.exit_code})"
+            return real_popen([sys.executable, "-c", code], *a, **kw)
+        return real_popen(argv, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", popen_or_ps)
+    return fake
+
+
 # --- start -----------------------------------------------------------------------------
 
 
@@ -198,13 +241,16 @@ def _group_gone(pgid: int) -> bool:
     return False
 
 
-def test_stop_terminates_the_process_group_and_removes_the_pid_file(env: Path) -> None:
+def test_stop_terminates_the_process_group_and_removes_the_pid_file(
+    env: Path, ps: _Ps
+) -> None:
     # a shell and its background child, in their own session (as start launches the server)
     proc = subprocess.Popen(
         ["sh", "-c", f"{sys.executable} -c 'import time; time.sleep(60)' & wait"],
         start_new_session=True,
     )
     try:
+        ps.text = f"{proc.pid:>7} sh -c uvicorn svc.web:app\n".encode()
         env.mkdir(parents=True, exist_ok=True)
         (env / "service.pid").write_text(f"{proc.pid}\n")
         assert serve.main(["stop", "8123"]) == 0
@@ -359,7 +405,7 @@ def test_stop_not_allowed_to_signal_removes_the_file_and_exits_1(
 
 
 def test_stop_kills_a_server_that_ignores_sigterm_after_the_grace_period(
-    env: Path, monkeypatch: pytest.MonkeyPatch
+    env: Path, monkeypatch: pytest.MonkeyPatch, ps: _Ps
 ) -> None:
     monkeypatch.setattr(serve, "_STOP_GRACE", 0.3)
     monkeypatch.setattr(serve, "_POLL", 0.05)
@@ -370,6 +416,7 @@ def test_stop_kills_a_server_that_ignores_sigterm_after_the_grace_period(
     try:
         assert proc.stdout is not None
         assert proc.stdout.readline().strip() == b"up"  # handler installed
+        ps.text = f"{proc.pid:>7} python -m uvicorn svc.web:app\n".encode()
         pid_file = _write_pid(env, f"{proc.pid}\n")
         assert serve.main(["stop", "8123"]) == 0
         assert proc.wait(timeout=10) == -signal.SIGKILL
@@ -419,3 +466,179 @@ def test_stop_counts_a_zombie_only_group_as_gone(
     assert serve.main(["stop", "8123"]) == 0
     assert signal.SIGKILL not in sent
     assert not pid_file.exists()
+
+
+# --- stop: a stale pid file (the group no longer runs the server) -----------------------
+
+
+def _no_signals(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    sent: list[tuple[int, int]] = []
+
+    def fake(pgid: int, sig: int) -> None:
+        sent.append((pgid, sig))
+        raise AssertionError("must not signal")
+
+    monkeypatch.setattr(os, "killpg", fake)
+    monkeypatch.setattr(os, "kill", lambda *a: sent.append((-1, -1)))
+    return sent
+
+
+def test_stop_asks_ps_for_every_process_group_and_its_command_line(
+    env: Path, monkeypatch: pytest.MonkeyPatch, ps: _Ps
+) -> None:
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: None)
+    monkeypatch.setattr(serve, "_STOP_GRACE", 0.0)
+    _write_pid(env, "424242\n")
+    serve.main(["stop", "8123"])
+    assert ps.argvs
+    assert ps.argvs[0][1:] == ["-A", "-o", "pgid=", "-o", "args="]
+
+
+def test_stop_signals_the_group_when_a_uvicorn_process_runs_in_it(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(serve, "_STOP_GRACE", 0.0)
+    monkeypatch.setattr(serve, "_POLL", 0.01)
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: sent.append((pgid, sig)))
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 0
+    assert (424242, signal.SIGTERM) in sent
+    assert not pid_file.exists()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # the group exists but runs something else (the pid was reused)
+        b"    1 /sbin/launchd\n424242 /usr/bin/vim notes.txt\n",
+        # uvicorn runs, but in another group
+        b"    1 /sbin/launchd\n  9001 /repo/.venv/bin/uvicorn other:app --port 9000\n",
+        # a group number that only starts with the pid's digits
+        b" 4242421 /repo/.venv/bin/uvicorn svc.web:app\n",
+        # the group is gone altogether
+        b"    1 /sbin/launchd\n  501 /usr/sbin/cfprefsd agent\n",
+        b"",
+    ],
+)
+def test_stop_with_a_stale_pid_file_signals_nothing_says_so_and_removes_it(
+    env: Path,
+    ps: _Ps,
+    text: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ps.text = text
+    sent = _no_signals(monkeypatch)
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 0
+    assert sent == []
+    assert not pid_file.exists()
+    captured = capsys.readouterr()
+    assert "stale" in (captured.out + captured.err).lower()
+
+
+def test_stop_with_a_stale_pid_file_leaves_a_live_unrelated_process_alone(
+    env: Path, ps: _Ps
+) -> None:
+    other = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
+    )
+    try:
+        ps.text = (
+            f"{other.pid:>7} /usr/bin/python3 -c import time; time.sleep(60)\n".encode()
+        )
+        pid_file = _write_pid(env, f"{other.pid}\n")
+        assert serve.main(["stop", "8123"]) == 0
+        assert other.poll() is None
+        assert not pid_file.exists()
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_stop_exits_1_and_signals_nothing_when_ps_cannot_be_run(
+    env: Path,
+    ps: _Ps,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ps.error = FileNotFoundError(2, "No such file or directory", "ps")
+    sent = _no_signals(monkeypatch)
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 1
+    assert sent == []
+    assert pid_file.exists()
+    assert capsys.readouterr().err.strip() != ""
+
+
+@pytest.mark.parametrize(
+    ("text", "exit_code"),
+    [(b"\xff\xfe\x00 not text \x80\n", 0), (b"", 1)],
+    ids=["undecodable-output", "ps-fails"],
+)
+def test_stop_exits_1_and_signals_nothing_when_ps_output_cannot_be_read(
+    env: Path,
+    ps: _Ps,
+    text: bytes,
+    exit_code: int,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ps.text = text
+    ps.exit_code = exit_code
+    sent = _no_signals(monkeypatch)
+    pid_file = _write_pid(env, "424242\n")
+    assert serve.main(["stop", "8123"]) == 1
+    assert sent == []
+    assert pid_file.exists()
+    assert capsys.readouterr().err.strip() != ""
+
+
+def test_stop_exits_1_and_signals_nothing_when_ps_does_not_finish_in_time(
+    env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hung: list[subprocess.Popen[bytes]] = []
+    real_popen = subprocess.Popen
+
+    def hanging_ps(argv: Any, *a: Any, **kw: Any) -> Any:
+        if isinstance(argv, (list, tuple)) and argv and Path(str(argv[0])).name == "ps":
+            proc = real_popen(
+                [sys.executable, "-c", "import time; time.sleep(60)"], *a, **kw
+            )
+            hung.append(proc)
+            return proc
+        return real_popen(argv, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", hanging_ps)
+    monkeypatch.setattr(serve, "_PS_TIMEOUT", 0.2)
+    sent: list[tuple[int, int]] = []
+    real_kill = os.kill
+
+    def fake_killpg(pgid: int, sig: int) -> None:
+        sent.append((pgid, sig))
+        raise AssertionError("must not signal a process group")
+
+    def kill_only_the_hung_ps(pid: int, sig: int) -> None:
+        if pid not in {proc.pid for proc in hung}:
+            sent.append((pid, sig))
+            raise AssertionError("must not signal the server")
+        real_kill(pid, sig)
+
+    monkeypatch.setattr(os, "killpg", fake_killpg)
+    monkeypatch.setattr(os, "kill", kill_only_the_hung_ps)
+    pid_file = _write_pid(env, "424242\n")
+    try:
+        assert serve.main(["stop", "8123"]) == 1
+        assert sent == []
+        assert pid_file.exists()
+        assert capsys.readouterr().err.strip() != ""
+        assert len(hung) == 1
+        assert hung[0].poll() is not None
+    finally:
+        for proc in hung:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()

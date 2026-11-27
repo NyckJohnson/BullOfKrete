@@ -13,7 +13,10 @@ Steps:
   retries until the stack's `ready_timeout`.
 - `stop <port>`: SIGTERM to the process group in the pid file, SIGKILL if it outlives a grace
   period, then the pid file is removed. No pid file → exit 0. A server ended by `stop` is a normal
-  stop, not a failure.
+  stop, not a failure. Before signalling, `ps -A -o pgid= -o args=` must show a `uvicorn` process
+  in that group; otherwise the pid file is stale (its pid may have been reused), so nothing is
+  signalled and the file is removed (exit 0). `ps` that fails → nothing signalled, file kept,
+  exit 1.
 
 Exit codes: 0 success, 1 the step failed, 2 bad arguments or environment.
 """
@@ -39,10 +42,16 @@ _USAGE = "usage: serve.py <start|ready|stop> <port>"
 _READY_TIMEOUT = 2.0
 _STOP_GRACE = 5.0
 _POLL = 0.1
+_PS_TIMEOUT = 10.0
+_PS_ARGV = ["ps", "-A", "-o", "pgid=", "-o", "args="]
 
 
 class _UsageError(Exception):
     """Wrong arguments or a missing `BULL_*` variable."""
+
+
+class _PsError(Exception):
+    """`ps` couldn't be run, failed, or printed something that isn't text."""
 
 
 def main(argv: Sequence[str]) -> int:
@@ -166,6 +175,23 @@ def _stop() -> int:
         print(f"serve.py: {pid_path} held pid {pgid}; removed it.", file=sys.stderr)
         return 1
     try:
+        running = _group_runs_uvicorn(pgid)
+    except _PsError as exc:
+        print(
+            f"serve.py: can't tell whether process group {pgid} is still the server ({exc}); "
+            f"signalled nothing and kept {pid_path}.",
+            file=sys.stderr,
+        )
+        return 1
+    if not running:
+        pid_path.unlink(missing_ok=True)
+        print(
+            f"serve.py: {pid_path} was stale (no uvicorn runs in process group {pgid}); "
+            "signalled nothing and removed it.",
+            file=sys.stderr,
+        )
+        return 0
+    try:
         os.killpg(pgid, signal.SIGTERM)
     except ProcessLookupError:
         pid_path.unlink(missing_ok=True)
@@ -185,6 +211,40 @@ def _stop() -> int:
             pass  # exited between the check and the kill
     pid_path.unlink(missing_ok=True)
     return 0
+
+
+def _group_runs_uvicorn(pgid: int) -> bool:
+    """Whether some process in group `pgid` has `uvicorn` in its command line.
+
+    Raises `_PsError` when `ps` can't be launched, exits non-zero, times out, or prints bytes
+    that aren't UTF-8.
+    """
+    try:
+        with subprocess.Popen(
+            _PS_ARGV,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        ) as proc:
+            try:
+                out, _ = proc.communicate(timeout=_PS_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise _PsError("`ps` timed out") from None
+    except OSError as exc:
+        raise _PsError(f"can't run `ps`: {exc.strerror or exc}") from None
+    if proc.returncode != 0:
+        raise _PsError(f"`ps` exited with {proc.returncode}")
+    try:
+        text = out.decode("utf-8")
+    except UnicodeDecodeError:
+        raise _PsError("`ps` output isn't text") from None
+    for line in text.splitlines():
+        group, _, args = line.strip().partition(" ")
+        if group == str(pgid) and "uvicorn" in args:
+            return True
+    return False
 
 
 def _wait_gone(pgid: int, seconds: float) -> bool:
