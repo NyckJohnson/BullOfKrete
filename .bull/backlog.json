@@ -206,8 +206,16 @@
       "brief": "docs/features/example-apps.md",
       "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
       "slug": "example-apps",
-      "state": "queued",
+      "state": "dropped",
       "title": "Example apps"
+    },
+    {
+      "added": "2026-11-27T05:08:11Z",
+      "brief": "docs/features/example-app-library.md",
+      "description": "short example-app descriptions, not tied to any stack, that can be built hands-on through the pipeline to try out a new or changed stack (or set of stacks)",
+      "slug": "example-app-library",
+      "state": "queued",
+      "title": "Example app library"
     }
   ]
 }
