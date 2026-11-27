@@ -8,12 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [],
-    "checkpoints": [],
-    "slug": "stack-for-the-gui",
-    "stage": 1
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
@@ -1121,7 +1116,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "python_cli/stack.toml",
             "python_cli/readers.py",
@@ -1152,6 +1147,39 @@
           ],
           "kind": "code",
           "number": 4,
+          "state": "done"
+        },
+        {
+          "attempts": 2,
+          "files": [
+            "python_service/stack.toml",
+            "python_service/readers.py",
+            "python_service/openapi_check.py",
+            "python_service/serve.py"
+          ],
+          "kind": "code",
+          "number": 5,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "python_service/rules.md",
+            "python_service/setup.md",
+            "python_service/DESIGN.md"
+          ],
+          "kind": "code",
+          "number": 6,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "python_service/cases.json",
+            "python_service/fixture/"
+          ],
+          "kind": "code",
+          "number": 7,
           "state": "done"
         }
       ]
@@ -1225,6 +1253,79 @@
           "files": [
             "ios/cases.json",
             "ios/fixture/"
+          ],
+          "kind": "code",
+          "number": 6,
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "stacks"
+      ],
+      "name": "stack_react_web",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "done",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "done"
+        },
+        {
+          "attempts": 2,
+          "files": [
+            "react_web/stack.toml",
+            "react_web/readers.py",
+            "react_web/ts_scan.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "react_web/gates.py",
+            "react_web/results.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "react_web/openapi_check.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "react_web/rules.md",
+            "react_web/setup.md",
+            "react_web/DESIGN.md",
+            "react_web/lint/eslint.config.js"
+          ],
+          "kind": "code",
+          "number": 5,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "react_web/cases.json",
+            "react_web/fixture/"
           ],
           "kind": "code",
           "number": 6,

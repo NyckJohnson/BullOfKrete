@@ -10,6 +10,10 @@ A property not listed in `required` must be declared `X | None` (or `Optional[X]
 one must not. The contract file is read with `ast`, never imported, so formatting and comments
 don't matter and nothing in the app runs.
 
+With `accept_base_model=True` (the python_service stack's opt-in), a class that subclasses
+pydantic's `BaseModel` (`BaseModel` or `pydantic.BaseModel`, read from its bases) is accepted
+as well, and its annotated fields are compared the same way. python_cli itself never opts in.
+
 Bad input never raises: a missing or unparsable file, a schema that isn't a JSON object with a
 `title` and a `properties` object, or an unsupported format each give one failing `Finding`.
 """
@@ -295,12 +299,26 @@ def _compare(
     return out
 
 
-def check(contract: Path, schema: Path, format: str, role: str) -> list[Finding]:
+def _is_base_model(cls: ast.ClassDef) -> bool:
+    """True when the class lists pydantic's `BaseModel` (bare or dotted) among its bases."""
+    return any(_last_name(b) == "BaseModel" for b in cls.bases)
+
+
+def check(
+    contract: Path,
+    schema: Path,
+    format: str,
+    role: str,
+    *,
+    accept_base_model: bool = False,
+) -> list[Finding]:
     """Check one side's contract file against an interface file.
 
     `role` is the side's lowercase role name (`provider` or `consumer`); every failing item
     names it, and names the field when one is at fault. Returns one passing item when the
     dataclass matches, else one failing item per problem. Never raises for bad input.
+    `accept_base_model` also accepts a plain pydantic `BaseModel` subclass (python_service);
+    its field mismatches give exactly the items a dataclass's would.
     """
     if format != FORMAT:
         return [
@@ -310,27 +328,35 @@ def check(contract: Path, schema: Path, format: str, role: str) -> list[Finding]
                 fix=f"the python_cli stack checks `{FORMAT}` interfaces only",
             )
         ]
+    kind = "dataclass or pydantic BaseModel" if accept_base_model else "dataclass"
     try:
         title, props = _load_schema(schema)
         cls = _find_class(contract, title)
     except _BadInput as bad:
         return [Finding(ok=False, item=f"{role}: {bad.item}", fix=bad.fix)]
     if cls is None:
+        fix = f"add `@dataclass class {title}` to {contract.name} in Contracts/"
+        if accept_base_model:
+            fix = (
+                f"add `@dataclass class {title}` or `class {title}(BaseModel)` "
+                f"to {contract.name} in Contracts/"
+            )
         return [
             Finding(
                 ok=False,
-                item=f"{role} contract declares a dataclass `{title}`",
-                fix=f"add `@dataclass class {title}` to {contract.name} in Contracts/",
+                item=f"{role} contract declares a {kind} `{title}`",
+                fix=fix,
             )
         ]
-    if not any(_last_name(d) == "dataclass" for d in cls.decorator_list):
-        return [
-            Finding(
-                ok=False,
-                item=f"{role} `{title}` is a dataclass",
-                fix=f"decorate `{title}` with `@dataclass` (or `@dataclass(frozen=True)`)",
+    is_dataclass = any(_last_name(d) == "dataclass" for d in cls.decorator_list)
+    if not is_dataclass and not (accept_base_model and _is_base_model(cls)):
+        fix = f"decorate `{title}` with `@dataclass` (or `@dataclass(frozen=True)`)"
+        if accept_base_model:
+            fix = (
+                f"decorate `{title}` with `@dataclass`, or make it a plain "
+                f"`class {title}(BaseModel)`"
             )
-        ]
+        return [Finding(ok=False, item=f"{role} `{title}` is a {kind}", fix=fix)]
     problems = _compare(role, title, props, _fields(cls))
     if problems:
         return problems

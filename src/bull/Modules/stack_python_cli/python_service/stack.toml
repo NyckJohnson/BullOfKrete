@@ -1,0 +1,71 @@
+# The `python_service` stack: a Python 3.11+ FastAPI service built with uv, pytest, ruff and mypy.
+# It reuses python_cli's gates.py for every gate step, adds `[run]` (serve.py starts uvicorn on
+# 127.0.0.1:{port}) and provides `openapi` interfaces (openapi_check.py).
+format = 1
+
+[stack]
+name = "python_service"
+title = "Python service"
+description = "A Python 3.11+ FastAPI service: uv, uvicorn, pytest with coverage.py, ruff, mypy --strict"
+language = "python"
+kind = "service"
+maturity = "experimental"
+source_glob = "*.py"
+test_glob = ["test_*.py", "*_test.py"]
+comment = "#"
+scaffold = ["src", "tests"]
+gitignore = [".venv/", "__pycache__/"]
+agents = [
+    "skeleton-builder",
+    "test-writer",
+    "code-writer",
+    "reviewer",
+    "coverage-analyst",
+    "journey-test-writer",
+]
+
+[[stack.requires]]
+tool = "uv"
+hint = "https://docs.astral.sh/uv/getting-started/installation/"
+
+[settings.source_dir]
+type = "str"
+default = "src/myapp"
+description = "The app's package folder, relative to the part root (src/<package>); modules live in <source_dir>/Modules/<module>/"
+
+[settings.test_dir]
+type = "str"
+default = "tests"
+description = "Folder (relative to the part root) holding <module>/test_<file>.py and journey/test_<command>.py"
+
+[settings.package]
+type = "str"
+default = "myapp"
+description = "The importable package name (the folder under src/)"
+
+[settings.asgi_app]
+type = "str"
+default = "myapp.main:app"
+description = "Import path (module:attribute) of the app's FastAPI object, built in the app shell src/<package>/main.py"
+
+[settings."coverage.exclude"]
+default = ["*/mocks/*", "*/Views/*"]
+description = "Mocks and views are left out of coverage"
+
+[gates]
+preflight = ["{python}", "{stack_dir}/../python_cli/gates.py", "preflight"]
+setup = ["{python}", "{stack_dir}/../python_cli/gates.py", "setup"]
+build_test = ["{python}", "{stack_dir}/../python_cli/gates.py", "build-test"]
+build_test_fast = ["{python}", "{stack_dir}/../python_cli/gates.py", "build-test-fast", "{module}"]
+lint = ["{python}", "{stack_dir}/../python_cli/gates.py", "lint", "{module}"]
+rerun_failed = ["{python}", "{stack_dir}/../python_cli/gates.py", "rerun", "{failed_ids}"]
+journeys = ["{python}", "{stack_dir}/../python_cli/gates.py", "journeys"]
+
+[run]
+start = ["{python}", "{stack_dir}/serve.py", "start", "{port}"]
+ready = ["{python}", "{stack_dir}/serve.py", "ready", "{port}"]
+stop = ["{python}", "{stack_dir}/serve.py", "stop", "{port}"]
+ready_timeout = 30
+
+[interfaces]
+formats = ["json-schema", "openapi"]
