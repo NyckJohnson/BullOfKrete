@@ -224,6 +224,30 @@
       "slug": "orchestrator-does-setup",
       "state": "queued",
       "title": "Orchestrator does setup"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/pending-edits-queue.md",
+      "description": "change sets for app docs, queued outside the tree and applied by the orchestrator at step boundaries (bull edits list|check|done|reject; auto-apply vs raise rules from docs/gui.md)",
+      "slug": "pending-edits-queue",
+      "state": "queued",
+      "title": "Pending edits queue"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/gui-app.md",
+      "description": "local web GUI across registered apps (server, tmux-backed console in xterm.js, progress panel, alerts) reading bull apps/status --json; first decide whether it is its own app or parts inside bull (see gui brief)",
+      "slug": "gui-app",
+      "state": "queued",
+      "title": "GUI app"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/gui-docs-mode.md",
+      "description": "document reader and doc-feedback agent that drafts change sets for the pending edits queue, with its write-scope hook (docs/gui.md)",
+      "slug": "gui-docs-mode",
+      "state": "queued",
+      "title": "GUI docs mode"
     }
   ]
 }
