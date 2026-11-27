@@ -593,3 +593,52 @@ def test_stop_exits_1_and_signals_nothing_when_ps_output_cannot_be_read(
     assert sent == []
     assert pid_file.exists()
     assert capsys.readouterr().err.strip() != ""
+
+
+def test_stop_exits_1_and_signals_nothing_when_ps_does_not_finish_in_time(
+    env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hung: list[subprocess.Popen[bytes]] = []
+    real_popen = subprocess.Popen
+
+    def hanging_ps(argv: Any, *a: Any, **kw: Any) -> Any:
+        if isinstance(argv, (list, tuple)) and argv and Path(str(argv[0])).name == "ps":
+            proc = real_popen(
+                [sys.executable, "-c", "import time; time.sleep(60)"], *a, **kw
+            )
+            hung.append(proc)
+            return proc
+        return real_popen(argv, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", hanging_ps)
+    monkeypatch.setattr(serve, "_PS_TIMEOUT", 0.2)
+    sent: list[tuple[int, int]] = []
+    real_kill = os.kill
+
+    def fake_killpg(pgid: int, sig: int) -> None:
+        sent.append((pgid, sig))
+        raise AssertionError("must not signal a process group")
+
+    def kill_only_the_hung_ps(pid: int, sig: int) -> None:
+        if pid not in {proc.pid for proc in hung}:
+            sent.append((pid, sig))
+            raise AssertionError("must not signal the server")
+        real_kill(pid, sig)
+
+    monkeypatch.setattr(os, "killpg", fake_killpg)
+    monkeypatch.setattr(os, "kill", kill_only_the_hung_ps)
+    pid_file = _write_pid(env, "424242\n")
+    try:
+        assert serve.main(["stop", "8123"]) == 1
+        assert sent == []
+        assert pid_file.exists()
+        assert capsys.readouterr().err.strip() != ""
+        assert len(hung) == 1
+        assert hung[0].poll() is not None
+    finally:
+        for proc in hung:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
