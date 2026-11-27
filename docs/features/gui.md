@@ -17,5 +17,9 @@ the GUI itself is built (see "Stack for the GUI").
 - 2026-11-20: the GUI should give each session a "Clear and resume" button that sends `/clear` and
   then `/bull:resume` to the tmux-backed session (the follow-on feature
   `clear-and-resume-in-one-command` builds it). Keep the session-input path general enough to allow it.
+- 2026-11-27: decided: split. This feature covers the prerequisites only (app registry,
+  `status --json` with `schema_version` and a waiting state, sessions in tmux via `bull open --tmux`);
+  the pending-edits queue, the GUI's console and progress panel, and docs mode become follow-on
+  features. Open: whether the GUI app lives in its own repo or as parts inside bull.
 
 ## Agreed scope
