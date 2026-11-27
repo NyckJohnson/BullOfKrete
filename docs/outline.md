@@ -283,6 +283,13 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   `bull status tags` lists `done/*`. The merge guard and `bull gates --after-merge` refuse a name
   that is both a branch and a tag and accept `refs/heads/<name>`. Existing `module/<M>` tags are
   left alone.
+- stack-for-the-gui (accepted 2026-11-27): two new built-in stacks, both `experimental`.
+  `react_web` (module `stack_react_web`; kind `app`): npm, strict TypeScript, Vite, Vitest with
+  React Testing Library and v8 coverage, ESLint, Playwright journeys; prototype screens on mocks
+  with `bull stack run dev`; calls APIs through `openapi-typescript` types and an `openapi-fetch`
+  client. `python_service` (module `stack_python_cli`, sharing python_cli's gates; kind
+  `service`): FastAPI, `[run]` start/ready/stop, HTTP journeys, provides the `openapi` interface
+  format. Journey 13: a two-part app joined by an OpenAPI interface, run across both parts.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
