@@ -216,6 +216,14 @@
       "slug": "example-app-library",
       "state": "queued",
       "title": "Example app library"
+    },
+    {
+      "added": "2026-11-27T05:25:20Z",
+      "brief": "docs/features/orchestrator-does-setup.md",
+      "description": "during setup the orchestrator runs each manual step itself (installs, config, checks) and asks the human only for steps it cannot do, such as Xcode or signing setup that needs a GUI or an account",
+      "slug": "orchestrator-does-setup",
+      "state": "queued",
+      "title": "Orchestrator does setup"
     }
   ]
 }
