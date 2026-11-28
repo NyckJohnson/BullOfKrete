@@ -663,6 +663,15 @@ def test_relink_records_the_root_as_an_app(env: Env) -> None:
     assert env.recorded() == [(env.root.resolve(), AppKind.APP)]
 
 
+def test_relink_of_a_stack_repo_records_the_root_as_a_stack(env: Env) -> None:
+    _existing_app(env)
+    status = env.root / ".bull" / "status.json"
+    status.parent.mkdir(exist_ok=True)
+    status.write_text(json.dumps({"format": 1, "kind": "stack", "name": "go_cli"}))
+    env.make().init(env.root)
+    assert env.recorded() == [(env.root.resolve(), AppKind.STACK)]
+
+
 def test_adoption_start_records_the_root_as_an_app(env: Env) -> None:
     _legacy_repo(env)
     env.make().init(env.root, adopt=True)
@@ -788,6 +797,14 @@ def test_open_argv_tmux_missing_refuses_before_rendering_the_plugin(env: Env) ->
     with pytest.raises(BullError):
         env.make().open_argv(env.root, [], tmux=True)
     assert "render_plugin" not in env.names(env.provider.calls)
+
+
+def test_open_argv_refused_for_missing_tmux_records_nothing(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.is_available = False
+    with pytest.raises(BullError):
+        env.make().open_argv(env.root, [], tmux=True)
+    assert env.recorded() == []
 
 
 def test_open_argv_tmux_attaches_to_a_running_session(env: Env) -> None:

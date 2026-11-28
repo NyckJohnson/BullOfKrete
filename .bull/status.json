@@ -986,7 +986,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "init.py",
             "doctor.py",
