@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from bull.Modules.foundation.Contracts import BullError, FileFormatError
 from bull.Modules.foundation.mocks import sample_layout
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
 from bull.Modules.hooks.session import SessionStart
@@ -15,6 +16,7 @@ from bull.Modules.status.Contracts import (
     Mode,
     NextStep,
     Pause,
+    SessionState,
     Track,
     Waiting,
 )
@@ -134,3 +136,55 @@ def test_session_start_message_is_unchanged_by_recording_the_session(
     lines = decision.message.splitlines()
     assert lines[0] == "bull: stage 5, mode app"
     assert lines[-1] == "Next step: Counter unit 2: reviewer"
+
+
+class _OSErrorSession(MockSessionStore):
+    def set_activity(
+        self, activity: Activity, clear_asking: bool = False
+    ) -> SessionState:
+        raise OSError("disk full")
+
+
+def _full_message(tmp_path: Path) -> str:
+    progress = MockProgress()
+    progress.step = NextStep("Counter unit 2: reviewer", Mode.APP)
+    return _start(MockStatusStore(sample_status()), progress, tmp_path).message
+
+
+def test_a_session_file_bull_error_is_skipped_and_the_message_is_full(
+    tmp_path: Path,
+) -> None:
+    session = MockSessionStore()
+    session.error = FileFormatError("session.json: invalid JSON", "delete it")
+    progress = MockProgress()
+    progress.step = NextStep("Counter unit 2: reviewer", Mode.APP)
+    decision = _start(MockStatusStore(sample_status()), progress, tmp_path, session)
+    assert decision.allow
+    assert decision.message == _full_message(tmp_path)
+    assert decision.message.splitlines()[0] == "bull: stage 5, mode app"
+    assert "Next step: Counter unit 2: reviewer" in decision.message
+    assert "could not run" not in decision.message
+
+
+def test_a_session_file_generic_bull_error_is_skipped(tmp_path: Path) -> None:
+    session = MockSessionStore()
+    session.error = BullError("boom")
+    decision = _start(
+        MockStatusStore(sample_status()), MockProgress(), tmp_path, session
+    )
+    assert decision.allow
+    assert "could not run" not in decision.message
+    assert decision.message.startswith("bull: stage 5")
+
+
+def test_a_session_file_os_error_is_skipped_and_the_message_is_full(
+    tmp_path: Path,
+) -> None:
+    progress = MockProgress()
+    progress.step = NextStep("Counter unit 2: reviewer", Mode.APP)
+    decision = _start(
+        MockStatusStore(sample_status()), progress, tmp_path, _OSErrorSession()
+    )
+    assert decision.allow
+    assert decision.message == _full_message(tmp_path)
+    assert "could not run" not in decision.message
