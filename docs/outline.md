@@ -312,6 +312,14 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   client. `python_service` (module `stack_python_cli`, sharing python_cli's gates; kind
   `service`): FastAPI, `[run]` start/ready/stop, HTTP journeys, provides the `openapi` interface
   format. Journey 13: a two-part app joined by an OpenAPI interface, run across both parts.
+- gui (accepted 2026-11-28): the prerequisites for a local GUI (the GUI app itself is a follow-on
+  feature). A per-user app registry (`apps.json` in the user config folder): `bull init` and `bull
+  open` record the app, `bull apps [--json]` lists each with its tmux session and whether it runs,
+  `bull apps forget <path>` removes one. Machine-local session state in `.bull/run/session.json`:
+  the open question from `bull status asking`, cleared by the `human-reply` hook, and activity
+  idle/working from the `stop` and `human-reply` hooks. `bull status --json` and `bull apps --json`
+  are public formats with `schema_version` 1. `bull open --tmux` runs the session in tmux
+  `bull-<folder>-<hash>` (attaches if running; tmux optional, listed by `doctor`). Journey 14.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the

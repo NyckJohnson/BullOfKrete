@@ -8,21 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [
-      "status",
-      "hooks",
-      "appinit"
-    ],
-    "checkpoints": [
-      "outline-approved",
-      "setup",
-      "skeleton",
-      "ui-approved"
-    ],
-    "slug": "gui",
-    "stage": 6
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
@@ -1374,31 +1360,7 @@
     }
   ],
   "pause": null,
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "mocks-check"
-      },
-      {
-        "done": true,
-        "name": "journey-14"
-      },
-      {
-        "done": true,
-        "name": "app-review"
-      },
-      {
-        "done": true,
-        "name": "fixes"
-      },
-      {
-        "done": false,
-        "name": "hands-on"
-      }
-    ],
-    "label": "verify"
-  },
+  "plan": null,
   "stage": 6,
   "waiting": null
 }
