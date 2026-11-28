@@ -379,6 +379,31 @@ def test_forget_unlisted_symlinked_path_names_the_path_as_given(s: Setup) -> Non
     assert len(s.registry.entries()) == 1
 
 
+@pytest.mark.parametrize("failure", [OSError("loop"), RuntimeError("loop")])
+def test_forget_an_unresolvable_unlisted_path_counts_as_not_listed(
+    s: Setup, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    before = s.file.read_text(encoding="utf-8")
+    writes = s.files.writes
+    bad = s.base / "code" / "loopy"
+    real_resolve = Path.resolve
+
+    def resolve(self: Path, strict: bool = False) -> Path:
+        if self.name == "loopy":
+            raise failure
+        return real_resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    with pytest.raises(BullError) as caught:
+        s.registry.forget(bad)
+    assert caught.value.message == f"{bad} is not registered"
+    assert caught.value.fix == "see `bull apps`"
+    assert s.file.read_text(encoding="utf-8") == before
+    assert s.files.writes == writes
+    assert len(apps_of(s)) == 1
+
+
 def test_forget_with_no_registry_file_is_not_registered(s: Setup) -> None:
     other = s.base / "nope"
     with pytest.raises(BullError) as caught:
