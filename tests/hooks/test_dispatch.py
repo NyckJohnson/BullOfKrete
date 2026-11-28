@@ -372,7 +372,7 @@ def test_a_failing_session_store_allows_reply_and_stop_with_the_message(
     assert "delete it" in decision.message
 
 
-def test_a_failing_session_store_allows_session_start_with_the_message(
+def test_a_failing_session_store_still_sends_the_full_session_start_message(
     tmp_path: Path,
 ) -> None:
     rig = _Rig(tmp_path)
@@ -391,6 +391,5 @@ def test_a_failing_session_store_allows_session_start_with_the_message(
     )
     decision = hooks.handle(rig.event(HookKind.SESSION_START))
     assert decision.allow
-    assert decision.message.startswith("bull safeguard could not run:")
-    assert "session.json: invalid JSON" in decision.message
-    assert "delete it" in decision.message
+    assert "could not run" not in decision.message
+    assert decision.message.startswith("bull: stage 5")
