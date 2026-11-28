@@ -50,6 +50,22 @@
       "title": "Faster gates for low-risk changes"
     },
     {
+      "added": "2026-11-28T22:00:05Z",
+      "brief": "docs/features/gui-packaging.md",
+      "description": "ship the GUI with bull \u2014 an optional extra (bullofkrete[gui]) that adds the backend's dependencies (FastAPI, uvicorn), and a build step that runs the react_web frontend's build and copies its static files into the wheel; settles how parts outside src/bull are packaged and released before gui-app depends on it",
+      "slug": "gui-packaging",
+      "state": "queued",
+      "title": "GUI packaging"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/gui-app.md",
+      "description": "local web GUI across registered apps (server, tmux-backed console in xterm.js, progress panel, alerts) reading bull apps/status --json; first decide whether it is its own app or parts inside bull (see gui brief)",
+      "slug": "gui-app",
+      "state": "queued",
+      "title": "GUI app"
+    },
+    {
       "added": "2026-11-20T05:17:17Z",
       "brief": "docs/features/clear-and-resume-in-one-command.md",
       "description": "A single command that does `/clear` and then `/bull:resume`, so starting a fresh session at a\nhandoff point is one step. The lightweight forerunner of \"Automatic orchestrator restarts\".\nOpen: whether a plugin command can clear the conversation itself, or this needs bull to restart the\nsession from outside.",
@@ -186,6 +202,14 @@
       "title": "bash_shell stack"
     },
     {
+      "added": "2026-11-27T05:06:27Z",
+      "brief": "docs/features/example-apps.md",
+      "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
+      "slug": "example-apps",
+      "state": "dropped",
+      "title": "Example apps"
+    },
+    {
       "added": "2026-11-20T05:17:17Z",
       "brief": "docs/features/quieter-ios-test-runs.md",
       "description": "In limbo: the simulator audio crackling went away before the planned experiments ran. Remaining\nexperiments: shut down simulators after every run (conflicts with reusing one booted simulator),\nreport orphaned simulators at the start of a run, keep screenshots out of Photos and Spotlight\n(Spotlight Privacy as a manual setup step), `XCTAttachment.lifetime = .deleteOnSuccess` in the UI\ntest rules. Open: whether reusing one booted simulator conflicts with clean-state launches; the\nspeed cost of no parallel testing for large suites.",
@@ -200,14 +224,6 @@
       "slug": "journey-gate-test-count",
       "state": "queued",
       "title": "Journey gate test count"
-    },
-    {
-      "added": "2026-11-27T05:06:27Z",
-      "brief": "docs/features/example-apps.md",
-      "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
-      "slug": "example-apps",
-      "state": "dropped",
-      "title": "Example apps"
     },
     {
       "added": "2026-11-27T05:08:11Z",
@@ -234,12 +250,12 @@
       "title": "Pending edits queue"
     },
     {
-      "added": "2026-11-27T11:12:26Z",
-      "brief": "docs/features/gui-app.md",
-      "description": "local web GUI across registered apps (server, tmux-backed console in xterm.js, progress panel, alerts) reading bull apps/status --json; first decide whether it is its own app or parts inside bull (see gui brief)",
-      "slug": "gui-app",
-      "state": "queued",
-      "title": "GUI app"
+      "added": "2026-11-28T18:06:36Z",
+      "brief": "docs/features/windows-support-2.md",
+      "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
+      "slug": "windows-support-2",
+      "state": "dropped",
+      "title": "Windows support"
     },
     {
       "added": "2026-11-27T11:12:26Z",
@@ -248,14 +264,6 @@
       "slug": "gui-docs-mode",
       "state": "queued",
       "title": "GUI docs mode"
-    },
-    {
-      "added": "2026-11-28T18:06:36Z",
-      "brief": "docs/features/windows-support-2.md",
-      "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
-      "slug": "windows-support-2",
-      "state": "dropped",
-      "title": "Windows support"
     }
   ]
 }
