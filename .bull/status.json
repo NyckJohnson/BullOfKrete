@@ -338,7 +338,13 @@
       "name": "status",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-11-28T02:14:55.211878Z"
+      },
       "state": "in_progress",
       "units": [
         {
