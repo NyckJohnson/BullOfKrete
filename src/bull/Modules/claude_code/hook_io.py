@@ -13,13 +13,17 @@ from bull.Modules.usage.Contracts import UsageSample
 
 _PATH_FIELDS = ("file_path", "path", "notebook_path")
 _BLOCK_EXIT = 2
+# Kinds that never block: on UserPromptSubmit stdout would join the conversation, and on
+# Stop exit 2 would keep the session working, so both print only to stderr and exit 0.
+_NEVER_BLOCK = frozenset({HookKind.HUMAN_REPLY, HookKind.STOP})
 
 
 def parse_hook(kind: HookKind, raw: str) -> HookEvent:
     """Claude Code's hook JSON as a `HookEvent` of `kind`.
 
     Unreadable input (malformed JSON, or not a JSON object) gives an event with cwd `.`
-    and no other fields, which the hooks module allows.
+    and no other fields, which the hooks module allows. HUMAN_REPLY and STOP read only the
+    cwd and the top-level `prompt` (UserPromptSubmit's submitted text).
     """
     data = _object(raw)
     if data is None:
@@ -32,6 +36,17 @@ def parse_hook(kind: HookKind, raw: str) -> HookEvent:
             command=None,
             paths=(),
         )
+    cwd = Path(_string(data.get("cwd")) or ".")
+    if kind in _NEVER_BLOCK:
+        return HookEvent(
+            kind=kind,
+            cwd=cwd,
+            agent=None,
+            target_agent=None,
+            prompt=_string(data.get("prompt")),
+            command=None,
+            paths=(),
+        )
     tool_input = data.get("tool_input")
     fields = tool_input if isinstance(tool_input, dict) else {}
     paths = tuple(
@@ -41,7 +56,7 @@ def parse_hook(kind: HookKind, raw: str) -> HookEvent:
     )
     return HookEvent(
         kind=kind,
-        cwd=Path(_string(data.get("cwd")) or "."),
+        cwd=cwd,
         agent=_string(data.get("agent_type")),
         target_agent=_string(fields.get("subagent_type")),
         prompt=_string(fields.get("prompt")),
@@ -56,7 +71,10 @@ def hook_output(kind: HookKind, decision: HookDecision) -> HookOutput:
     Block → exit 2 with the message on stderr (Claude Code shows it to the model);
     allow → exit 0; session start prints the message on stdout (added to the model's
     context), every other kind prints it on stderr (a warning such as unknown usage).
+    HUMAN_REPLY and STOP never block: exit 0 with any message on stderr, whatever the decision.
     """
+    if kind in _NEVER_BLOCK:
+        return HookOutput(stdout="", stderr=decision.message, exit_code=0)
     if not decision.allow:
         return HookOutput(stdout="", stderr=decision.message, exit_code=_BLOCK_EXIT)
     if kind is HookKind.SESSION_START:

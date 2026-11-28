@@ -149,7 +149,11 @@ def test_hook_output_block_exits_2_with_message_on_stderr() -> None:
     assert out == HookOutput(stdout="", stderr="no merging", exit_code=2)
 
 
-@pytest.mark.parametrize("kind", list(HookKind))
+_NEVER_EXIT_2 = [HookKind.HUMAN_REPLY, HookKind.STOP]
+_BLOCKABLE_KINDS = [k for k in HookKind if k not in _NEVER_EXIT_2]
+
+
+@pytest.mark.parametrize("kind", _BLOCKABLE_KINDS)
 def test_hook_output_block_exits_2_for_every_kind(kind: HookKind) -> None:
     out = _provider().hook_output(kind, HookDecision(allow=False, message="stop"))
     assert out.exit_code == 2
@@ -195,4 +199,75 @@ def test_hook_output_session_start_with_empty_message_prints_nothing() -> None:
     out = _provider().hook_output(
         HookKind.SESSION_START, HookDecision(allow=True, message="")
     )
+    assert out == HookOutput(stdout="", stderr="", exit_code=0)
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_parse_hook_reply_and_stop_read_cwd(kind: HookKind) -> None:
+    event = _provider().parse_hook(kind, _raw(cwd="/work/app"))
+    assert event.cwd == Path("/work/app")
+    assert event.kind is kind
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_parse_hook_reply_and_stop_read_the_submitted_prompt(kind: HookKind) -> None:
+    event = _provider().parse_hook(kind, _raw(cwd="/work/app", prompt="go ahead"))
+    assert event.prompt == "go ahead"
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_parse_hook_reply_and_stop_without_prompt_have_none(kind: HookKind) -> None:
+    event = _provider().parse_hook(kind, _raw(cwd="/work/app"))
+    assert event.prompt is None
+    assert event.agent is None
+    assert event.target_agent is None
+    assert event.command is None
+    assert event.paths == ()
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_parse_hook_reply_and_stop_malformed_json_allow_everything(
+    kind: HookKind,
+) -> None:
+    event = _provider().parse_hook(kind, "{")
+    assert event == HookEvent(
+        kind=kind,
+        cwd=Path("."),
+        agent=None,
+        target_agent=None,
+        prompt=None,
+        command=None,
+        paths=(),
+    )
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_hook_output_reply_and_stop_with_message_use_stderr_only(
+    kind: HookKind,
+) -> None:
+    out = _provider().hook_output(kind, HookDecision(allow=True, message="note"))
+    assert out == HookOutput(stdout="", stderr="note", exit_code=0)
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_hook_output_reply_and_stop_without_message_print_nothing(
+    kind: HookKind,
+) -> None:
+    out = _provider().hook_output(kind, HookDecision(allow=True, message=""))
+    assert out == HookOutput(stdout="", stderr="", exit_code=0)
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_hook_output_reply_and_stop_block_decision_still_exits_0(
+    kind: HookKind,
+) -> None:
+    out = _provider().hook_output(kind, HookDecision(allow=False, message="nope"))
+    assert out == HookOutput(stdout="", stderr="nope", exit_code=0)
+
+
+@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+def test_hook_output_reply_and_stop_block_without_message_is_silent(
+    kind: HookKind,
+) -> None:
+    out = _provider().hook_output(kind, HookDecision(allow=False, message=""))
     assert out == HookOutput(stdout="", stderr="", exit_code=0)

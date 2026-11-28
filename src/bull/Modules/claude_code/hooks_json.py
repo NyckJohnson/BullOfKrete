@@ -27,5 +27,12 @@ def hooks_json() -> str:
             for tools, kind in _PRE_TOOL_USE
         ],
         "SubagentStop": [{"hooks": [_command("agent-end")]}],
+        # An answer to a question prompt never passes through UserPromptSubmit, so the
+        # AskUserQuestion tool's completion also counts as the human replying.
+        "UserPromptSubmit": [{"hooks": [_command("human-reply")]}],
+        "PostToolUse": [
+            {"matcher": "AskUserQuestion", "hooks": [_command("human-reply")]}
+        ],
+        "Stop": [{"hooks": [_command("stop")]}],
     }
     return json.dumps({"hooks": table}, indent=2) + "\n"
