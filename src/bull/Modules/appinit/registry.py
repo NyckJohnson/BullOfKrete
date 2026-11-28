@@ -83,13 +83,21 @@ class LiveAppRegistry(AppRegistry):
         return result
 
     def forget(self, path: Path) -> None:
-        """Remove `path`'s entry (never the folder); `BullError` when it isn't registered."""
+        """Remove `path`'s entry (never the folder); `BullError` when it isn't registered.
+
+        The normalized absolute path is tried first; when it isn't listed, its symlink-resolved
+        form (as `record` stores paths) is tried too, so `/tmp/x` finds `/private/tmp/x`.
+        """
         normalized = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
         stored = self._load()
-        kept = [entry for entry in stored if entry.path != normalized]
-        if len(kept) == len(stored):
-            raise BullError(f"{normalized} is not registered", "see `bull apps`")
-        self._save(kept)
+        listed = {entry.path for entry in stored}
+        target = normalized
+        if target not in listed:
+            resolved = _resolved(normalized)
+            if resolved is None or resolved not in listed:
+                raise BullError(f"{normalized} is not registered", "see `bull apps`")
+            target = resolved
+        self._save([entry for entry in stored if entry.path != target])
 
     @property
     def _file(self) -> Path:
@@ -142,3 +150,15 @@ def _parse_entry(file: Path, item: object) -> _Stored:
 def _time_text(time: datetime) -> str:
     """ISO 8601 in UTC with a `Z` suffix, as bull's other state files store times."""
     return time.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _resolved(path: str) -> str | None:
+    """`path` with symlinks followed as far as they exist; `None` when resolving fails.
+
+    A failure (`OSError`, or `RuntimeError` for a symlink loop on older Pythons) means the
+    resolved form can't be listed, so the caller treats it as "not registered".
+    """
+    try:
+        return str(Path(path).resolve())
+    except (OSError, RuntimeError):
+        return None

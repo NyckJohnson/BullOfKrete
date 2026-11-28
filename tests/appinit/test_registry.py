@@ -348,7 +348,7 @@ def test_forget_by_a_symlinked_path_works_when_the_folder_is_gone(s: Setup) -> N
 
 
 def test_forget_matches_a_path_listed_as_given_before_resolving(s: Setup) -> None:
-    real_app, linked_app = _linked(s)
+    _, linked_app = _linked(s)
     s.config.mkdir()
     s.file.write_text(
         json.dumps(
