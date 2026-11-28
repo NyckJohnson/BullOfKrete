@@ -342,6 +342,9 @@ def test_forget_with_no_registry_file_is_not_registered(s: Setup) -> None:
         '{"format": 1, "apps": [{"kind": "app", "added": "2026-01-01T00:00:00Z"}]}',
         '{"format": 1, "apps": ["x"]}',
         '{"apps": []}',
+        '{"format": 1, "apps": [{"path": "/x", "kind": "widget", "added": "2026-01-01T00:00:00Z"}]}',
+        '{"format": 1, "apps": [{"path": "/x", "added": "2026-01-01T00:00:00Z"}]}',
+        '{"format": 1, "apps": [{"path": "/x", "kind": null, "added": "2026-01-01T00:00:00Z"}]}',
     ],
 )
 def test_an_invalid_file_raises_a_file_format_error_naming_it(
