@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TextIO
 
 from bull.Modules.adoption.Contracts import Adoption, DetectionReport
-from bull.Modules.appinit.Contracts import AppInit, InitResult
+from bull.Modules.appinit.Contracts import (
+    AppInit,
+    AppKind,
+    AppRegistry,
+    InitResult,
+    Tmux,
+)
 from bull.Modules.claude_code.Contracts import Provider
 from bull.Modules.formats.Contracts import Formats
 from bull.Modules.foundation.Contracts import AppLayout, BullError, Files, Layouts
@@ -22,13 +28,23 @@ _ADOPT_COMMIT = "chore: bull init --adopt stack settings"
 _STACK_COMMIT = "chore: bull init --stack provider files"
 _CONFIG_TEXT = "format = 1\n"
 _EMPTY_BACKLOG: dict[str, object] = {"format": 1, "items": []}
+_REGISTRY_WARNING = "warning: could not record this app in the app registry: {reason}\n"
+_TMUX_MISSING = "tmux is not installed"
+_TMUX_FIX = (
+    "install tmux (for example `brew install tmux` or `apt install tmux`), "
+    "or run `bull open` without `--tmux`"
+)
+_TMUX_SEMICOLON = "{arg} ends with `;`, which tmux reads as a command separator"
+_TMUX_SEMICOLON_FIX = "drop the trailing `;`, or run `bull open` without `--tmux`"
 
 
 class LiveAppInit(AppInit):
     """Sets up app folders and stack repos, and builds the `bull open` command line.
 
     `status` and `settings` build the status store and the settings for a given app.
-    `out` receives the adoption detection report.
+    `out` receives the adoption detection report. Every successful init and open records the
+    root in `registry`; a registry failure only prints a warning on `err`. `tmux` and `env`
+    (the process environment, for `TMUX`) serve `bull open --tmux`.
     """
 
     def __init__(
@@ -45,6 +61,10 @@ class LiveAppInit(AppInit):
         settings: Callable[[AppLayout], Settings],
         version: str,
         out: TextIO,
+        registry: AppRegistry,
+        tmux: Tmux,
+        env: Mapping[str, str],
+        err: TextIO,
     ) -> None:
         self._layouts = layouts
         self._git = git
@@ -57,6 +77,10 @@ class LiveAppInit(AppInit):
         self._settings = settings
         self._version = version
         self._out = out
+        self._registry = registry
+        self._tmux = tmux
+        self._env = env
+        self._err = err
 
     # --- bull init
 
@@ -68,7 +92,23 @@ class LiveAppInit(AppInit):
                 not a bull app (without `adopt`); with `adopt`, it is not a git repo root on a
                 clean tree, or detection reports a blocking issue (after printing the report).
         """
-        root = path.absolute()
+        result = self._init(path.absolute(), adopt)
+        self._record(result.root, self._init_kind(result.root))
+        return result
+
+    def _init_kind(self, root: Path) -> AppKind:
+        """The registry kind for an initialized root: `stack` for a stack repo, else `app`.
+
+        Relink never reads or validates the state files, so an unreadable status file
+        counts as an app rather than failing the init.
+        """
+        try:
+            stack_repo = self._is_stack_repo(self._layouts.at(root))
+        except (BullError, ValueError):
+            return AppKind.APP
+        return AppKind.STACK if stack_repo else AppKind.APP
+
+    def _init(self, root: Path, adopt: bool) -> InitResult:
         found = self._layouts.find(root)
         if found is not None:
             if _same(found.root, root):
@@ -96,6 +136,7 @@ class LiveAppInit(AppInit):
         self._stackflow.init(root)
         self._write_provider_files(self._layouts.at(root))
         self._git.commit_all(root, _STACK_COMMIT)
+        self._record(root, AppKind.STACK)
         return InitResult(root=root, created=True, relinked=False, adopting=False)
 
     def _is_empty_git_repo(self, root: Path) -> bool:
@@ -191,12 +232,17 @@ class LiveAppInit(AppInit):
 
     # --- bull open
 
-    def open_argv(self, path: Path, extra: Sequence[str]) -> list[str]:
+    def open_argv(
+        self, path: Path, extra: Sequence[str], tmux: bool = False
+    ) -> list[str]:
         """Render the plugin for the app or stack repo at `path` and return the launch argv.
+
+        With `tmux`, return the tmux argv that attaches to the app's session or starts it.
 
         Raises:
             BullError: `path` is not in a bull app or stack repo; an app's file formats are
-                not current (`formats` errors).
+                not current (`formats` errors); with `tmux`, tmux is not installed, or
+                an element of the launch argv or the app's root path ends with `;`.
         """
         root = path.absolute()
         app = self._layouts.find(root)
@@ -205,14 +251,87 @@ class LiveAppInit(AppInit):
                 f"{root} is not a bull app or stack repo",
                 "run `bull init` to make it one",
             )
-        if not self._is_stack_repo(app):
+        stack_repo = self._is_stack_repo(app)
+        if not stack_repo:
             self._formats.check(app)
+        if tmux and not self._tmux.available():
+            raise BullError(_TMUX_MISSING, _TMUX_FIX)
+        if not tmux:
+            self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
+            return self._launch_argv(app, extra)
+        # The launch argv is built without rendering, so the `;` check runs before
+        # anything is rendered or recorded.
+        launch = self._provider.launch_argv(app, extra)
+        _refuse_trailing_semicolon([*launch, str(app.root)])
+        self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
+        return self._tmux_argv(app, launch)
+
+    def _render(self, app: AppLayout) -> None:
+        """Render the app's plugin folder."""
         self._provider.render_plugin(app.plugin_dir, self._settings(app), self._version)
+
+    def _launch_argv(self, app: AppLayout, extra: Sequence[str]) -> list[str]:
+        """Render the plugin, then return the provider's launch argv."""
+        self._render(app)
         return self._provider.launch_argv(app, extra)
+
+    def _tmux_argv(self, app: AppLayout, launch: list[str]) -> list[str]:
+        """Attach to the app's tmux session, or start it around the launch argv.
+
+        A running session keeps the plugin it started with, so attaching renders nothing.
+        Inside tmux (`TMUX` set), attaching becomes `switch-client`, and a new session starts
+        detached and is switched to in the same tmux command.
+        `launch` is the provider's launch argv; the plugin is rendered only when a new
+        session starts. Callers check `tmux.available()` and trailing `;` first.
+        """
+        name = self._tmux.session_name(app.root)
+        inside = bool(self._env.get("TMUX"))
+        if self._tmux.running(name):
+            verb = "switch-client" if inside else "attach-session"
+            return ["tmux", verb, "-t", f"={name}"]
+        self._render(app)
+        session = ["-s", name, "-c", str(app.root), *launch]
+        if inside:
+            return [
+                "tmux",
+                "new-session",
+                "-d",
+                *session,
+                ";",
+                "switch-client",
+                "-t",
+                f"={name}",
+            ]
+        return ["tmux", "new-session", *session]
+
+    def _record(self, root: Path, kind: AppKind) -> None:
+        """Record `root` in the app registry; a failure only prints a warning on `err`.
+
+        The live registry reports read and write failures as `BullError` or `OSError`;
+        the registry must never fail init or open.
+        """
+        try:
+            self._registry.record(root, kind)
+        except (BullError, OSError) as error:
+            reason = error.message if isinstance(error, BullError) else str(error)
+            self._err.write(
+                _REGISTRY_WARNING.format(reason=reason or type(error).__name__)
+            )
 
     def _is_stack_repo(self, app: AppLayout) -> bool:
         data = self._files.read_json(app.status_file)
         return isinstance(data, dict) and data.get("kind") == "stack"
+
+
+def _refuse_trailing_semicolon(args: Sequence[str]) -> None:
+    """Raise `BullError` for the first of `args` ending in `;`.
+
+    tmux splits its own argv into separate commands at an argument ending in `;`, so such an
+    argument would silently cut the launch command short.
+    """
+    for arg in args:
+        if arg.endswith(";"):
+            raise BullError(_TMUX_SEMICOLON.format(arg=arg), _TMUX_SEMICOLON_FIX)
 
 
 def _same(a: Path, b: Path) -> bool:

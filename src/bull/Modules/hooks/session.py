@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from bull.Modules.foundation.Contracts import AppLayout
+from bull.Modules.foundation.Contracts import AppLayout, BullError
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent
-from bull.Modules.status.Contracts import Progress, Status, StatusStore
+from bull.Modules.status.Contracts import (
+    Activity,
+    Progress,
+    SessionStore,
+    Status,
+    StatusStore,
+)
 
 
 def _active_stage(status: Status) -> int:
@@ -20,12 +26,17 @@ class SessionStart:
     """Builds the context text a new session starts with; always allows.
 
     Lines: stage and mode, the pause (unit, reason, resume command) if paused, the
-    contract change waiting for approval if any, and the next step.
+    contract change waiting for approval if any, and the next step. It also records the
+    session as idle with no open question (feature gui); that write is best effort:
+    a `BullError` or `OSError` from it is skipped and the message still goes out in full.
     """
 
-    def __init__(self, status: StatusStore, progress: Progress) -> None:
+    def __init__(
+        self, status: StatusStore, progress: Progress, session: SessionStore
+    ) -> None:
         self._status = status
         self._progress = progress
+        self._session = session
 
     def check(self, app: AppLayout, event: HookEvent) -> HookDecision:
         status = self._status.load()
@@ -44,4 +55,10 @@ class SessionStart:
                 f"contract change: {status.waiting.what}"
             )
         lines.append(f"Next step: {self._progress.next_step().text}")
+        # Best effort (gui verify fix): a session file that cannot be written must not
+        # cost the session its start-up context, so only that write's failure is skipped.
+        try:
+            self._session.set_activity(Activity.IDLE, clear_asking=True)
+        except (BullError, OSError):
+            pass
         return HookDecision(True, "\n".join(lines))

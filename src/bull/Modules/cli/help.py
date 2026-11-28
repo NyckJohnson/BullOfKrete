@@ -13,6 +13,10 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
         ("bull open [path] [--print-command] [-- <provider args>]",),
         "Render the plugin and launch the coding agent",
     ),
+    (
+        ("bull apps [--json]", "bull apps forget <path>"),
+        "The registry of apps on this machine",
+    ),
     (("bull doctor [--json]",), "Check the install and the toolchains"),
     (
         (
@@ -86,6 +90,7 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
         (
             "bull hook session-start|before-agent|before-shell|before-edit|before-read|agent-end",
+            "bull hook human-reply|stop",
         ),
         "Hook entry points (input on stdin from the provider)",
     ),

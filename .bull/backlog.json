@@ -38,7 +38,7 @@
       "brief": "docs/features/gui.md",
       "description": "A local GUI across all registered apps: the real coding-agent session in a terminal, each app's\nprogress at a glance, and doc review where feedback becomes change sets the orchestrator applies.\nNo approvals in the GUI. Design: `docs/gui.md` (agreed 2026-10-24/27 for v1; restate in bull terms).\nIt settles the memo's open question as a local web app (Python backend, plain HTML/JS, 127.0.0.1,\ntoken and Origin checks, tmux-backed sessions, xterm.js). Prerequisites from gui.md not yet in bull:\nan app registry (`bull apps`), a general \"waiting for the human\" state (today `status wait` covers\ncontract changes only), context use in `usage.json`, and the pending-edits queue with its\nstep-boundary check. gui.md plans six PRs; discuss may split this into several features. Open: how\nthe GUI itself is built (see \"Stack for the GUI\").",
       "slug": "gui",
-      "state": "active",
+      "state": "accepted",
       "title": "GUI"
     },
     {
@@ -224,6 +224,38 @@
       "slug": "orchestrator-does-setup",
       "state": "queued",
       "title": "Orchestrator does setup"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/pending-edits-queue.md",
+      "description": "change sets for app docs, queued outside the tree and applied by the orchestrator at step boundaries (bull edits list|check|done|reject; auto-apply vs raise rules from docs/gui.md)",
+      "slug": "pending-edits-queue",
+      "state": "queued",
+      "title": "Pending edits queue"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/gui-app.md",
+      "description": "local web GUI across registered apps (server, tmux-backed console in xterm.js, progress panel, alerts) reading bull apps/status --json; first decide whether it is its own app or parts inside bull (see gui brief)",
+      "slug": "gui-app",
+      "state": "queued",
+      "title": "GUI app"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/gui-docs-mode.md",
+      "description": "document reader and doc-feedback agent that drafts change sets for the pending edits queue, with its write-scope hook (docs/gui.md)",
+      "slug": "gui-docs-mode",
+      "state": "queued",
+      "title": "GUI docs mode"
+    },
+    {
+      "added": "2026-11-28T18:06:36Z",
+      "brief": "docs/features/windows-support-2.md",
+      "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
+      "slug": "windows-support-2",
+      "state": "dropped",
+      "title": "Windows support"
     }
   ]
 }

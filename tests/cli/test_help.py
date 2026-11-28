@@ -10,6 +10,7 @@ from bull.Modules.cli.help import render_help
 _TABLE_ORDER = [
     "init",
     "open",
+    "apps",
     "doctor",
     "status",
     "feature",
@@ -63,7 +64,7 @@ def test_help_lists_commands_in_the_order_of_the_commands_table() -> None:
 
 @pytest.mark.parametrize(
     "fragment",
-    ["--version", "--json", "--print-command", "usage-check", "init-modules"],
+    ["--version", "--json", "--print-command", "usage-check", "init-modules", "forget"],
 )
 def test_help_mentions_the_options_and_subcommands_of_the_table(fragment: str) -> None:
     assert fragment in render_help()
@@ -78,3 +79,9 @@ def test_help_mentions_the_stack_subcommands() -> None:
 
 def test_help_is_the_same_every_time() -> None:
     assert render_help() == render_help()
+
+
+def test_help_groups_apps_between_open_and_doctor() -> None:
+    tokens = _first_tokens(render_help())
+
+    assert tokens.index("open") < tokens.index("apps") < tokens.index("doctor")

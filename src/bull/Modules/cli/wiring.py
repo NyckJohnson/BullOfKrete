@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -23,9 +24,11 @@ from bull.Modules.api import cli as api_cli
 from bull.Modules.api.Contracts import ApiSnapshots
 from bull.Modules.api.snapshots import LiveApiSnapshots
 from bull.Modules.appinit import cli as appinit_cli
-from bull.Modules.appinit.Contracts import Doctor, InitResult
+from bull.Modules.appinit.Contracts import AppRegistry, Doctor, InitResult, Tmux
 from bull.Modules.appinit.doctor import LiveDoctor
 from bull.Modules.appinit.init import LiveAppInit
+from bull.Modules.appinit.registry import LiveAppRegistry
+from bull.Modules.appinit.tmux import LiveTmux
 from bull.Modules.claude_code.Contracts import Provider
 from bull.Modules.claude_code.plugin import LiveProvider
 from bull.Modules.cli.statusline import run_statusline
@@ -99,6 +102,7 @@ from bull.Modules.stacktest.runner import LiveStackTester
 from bull.Modules.status import cli as status_cli
 from bull.Modules.status.Contracts import Progress, Refs, StatusStore
 from bull.Modules.status.refs import LiveRefs
+from bull.Modules.status.session import LiveSessionStore
 from bull.Modules.status.store import LiveStatusStore
 from bull.Modules.status.summary import LiveProgress
 from bull.Modules.usage.Contracts import Usage
@@ -118,6 +122,8 @@ _HOOK_KINDS: dict[str, HookKind] = {
     "before-edit": HookKind.BEFORE_EDIT,
     "before-read": HookKind.BEFORE_READ,
     "agent-end": HookKind.AGENT_END,
+    "human-reply": HookKind.HUMAN_REPLY,
+    "stop": HookKind.STOP,
 }
 
 _STACK_REPO_FIX = "use the stack commands here, not the app's"
@@ -247,6 +253,7 @@ class _LiveWiring:
             commands,
             app_init=self._app_init,
             doctor=self._doctor,
+            registry=self._app_registry,
             stack_init=self._stack_init,
         )
         repo = self._stack_repo(Path.cwd())
@@ -258,6 +265,7 @@ class _LiveWiring:
                 progress=lambda: self._progress(self._app()),
                 usage=lambda: self._usage(self._app()),
                 memo=lambda: self._memo(self._app()),
+                session=lambda: LiveSessionStore(self._app(), self.files, self.clock),
             )
         else:
             stackflow_cli.register_status(
@@ -403,7 +411,14 @@ class _LiveWiring:
 
     def _progress(self, app: AppLayout) -> Progress:
         store = self._store(app)
-        return LiveProgress(app, store, LiveRefs(self._settings(app), store), self.git)
+        return LiveProgress(
+            app,
+            store,
+            LiveRefs(self._settings(app), store),
+            self.git,
+            self._usage(app),
+            LiveSessionStore(app, self.files, self.clock),
+        )
 
     def _usage(self, app: AppLayout) -> Usage:
         return LiveUsage(app, self.files, self._settings(app), self.clock)
@@ -433,6 +448,18 @@ class _LiveWiring:
             settings=self._settings,
             version=__version__,
             out=sys.stdout,
+            registry=self._app_registry(),
+            tmux=self._tmux(),
+            env=os.environ,
+            err=sys.stderr,
+        )
+
+    def _tmux(self) -> Tmux:
+        return LiveTmux(runner=self.runner, env=os.environ)
+
+    def _app_registry(self) -> AppRegistry:
+        return LiveAppRegistry(
+            layouts=self.layouts, files=self.files, clock=self.clock, tmux=self._tmux()
         )
 
     def _doctor(self) -> Doctor:
@@ -536,11 +563,12 @@ class _LiveWiring:
             self.memo_reader,
         )
         refs = LiveRefs(settings, store)
-        progress = LiveProgress(app, store, refs, self.git)
         usage = LiveUsage(app, self.files, settings, self.clock)
+        sessions = LiveSessionStore(app, self.files, self.clock)
+        progress = LiveProgress(app, store, refs, self.git, usage, sessions)
         return LiveHooks(
             self.layouts,
-            SessionStart(store, progress),
+            SessionStart(store, progress, sessions),
             UsageGuard(usage, store, settings, events),
             MergeGuard(
                 self.git, LivePassRecords(self.files, self.clock), refs, store, events
@@ -548,6 +576,7 @@ class _LiveWiring:
             Protection(self.parts, settings),
             events,
             self.files,
+            sessions,
         )
 
 

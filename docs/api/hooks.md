@@ -11,6 +11,8 @@ HookKind.BEFORE_SHELL
 HookKind.BEFORE_EDIT
 HookKind.BEFORE_READ
 HookKind.AGENT_END
+HookKind.HUMAN_REPLY
+HookKind.STOP
 @dataclass(frozen=True) class HookEvent
 HookEvent.kind: HookKind
 HookEvent.cwd: Path

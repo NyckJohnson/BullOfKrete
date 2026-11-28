@@ -120,4 +120,19 @@ Progress.def next_step() -> NextStep
 Progress.def summary() -> str
 Progress.def as_json() -> dict[str, object]
 Progress.def tags() -> list[str]
+class Activity(Enum)
+Activity.IDLE
+Activity.WORKING
+@dataclass(frozen=True) class Asking
+Asking.what: str
+Asking.since: datetime
+@dataclass(frozen=True) class SessionState
+SessionState.asking: Asking | None
+SessionState.activity: Activity | None
+SessionState.activity_since: datetime | None
+class SessionStore(Protocol)
+SessionStore.def load() -> SessionState
+SessionStore.def ask(what: str) -> SessionState
+SessionStore.def clear_asking() -> SessionState
+SessionStore.def set_activity(activity: Activity, clear_asking: bool=False) -> SessionState
 ```

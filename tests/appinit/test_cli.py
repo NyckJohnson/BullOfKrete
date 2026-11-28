@@ -2,7 +2,8 @@
 
 Providers assumed (keyword): `app_init`, `doctor` (zero-argument, typed by protocol) and
 `stack_init` (zero-argument provider of a `Callable[[Path], InitResult]`, i.e. the live
-`LiveAppInit.init_stack`).
+`LiveAppInit.init_stack`) and, feature gui, `registry` (zero-argument provider of an
+`AppRegistry`; the spec left the name open).
 """
 
 from __future__ import annotations
@@ -18,7 +19,11 @@ import pytest
 
 from bull.Modules.appinit.cli import register
 from bull.Modules.appinit.Contracts import DoctorReport, InitResult
-from bull.Modules.appinit.mocks import MockAppInit, MockDoctor
+from bull.Modules.appinit.mocks import (
+    MockAppInit,
+    MockAppRegistry,
+    MockDoctor,
+)
 from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.stacks.Contracts import CheckItem
 
@@ -27,6 +32,7 @@ class Harness:
     def __init__(self) -> None:
         self.app_init = MockAppInit()
         self.doctor = MockDoctor()
+        self.registry = MockAppRegistry()
         self.stack_calls: list[Path] = []
         self.parser = argparse.ArgumentParser(prog="bull")
         commands = self.parser.add_subparsers(dest="command")
@@ -34,6 +40,7 @@ class Harness:
             commands,
             app_init=lambda: self.app_init,
             doctor=lambda: self.doctor,
+            registry=lambda: self.registry,
             stack_init=lambda: self._stack_init,
         )
 
@@ -165,7 +172,7 @@ def test_open_lets_a_bull_error_propagate_without_exec(
     h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Refusing(MockAppInit):
-        def open_argv(self, path: Path, extra: object) -> list[str]:
+        def open_argv(self, path: Path, extra: object, tmux: bool = False) -> list[str]:
             raise BullError("not a bull app", "run bull init")
 
     execs: list[object] = []
@@ -276,3 +283,246 @@ def test_init_on_an_existing_app_prints_the_relinked_message(
     code, out = h.run("init", str(tmp_path))
     assert code == 0
     assert f"relinked the bull app at {tmp_path}" in out
+
+
+# --- open --tmux (feature gui) ---------------------------------------------------------
+
+TMUX_ARGV = [
+    "tmux",
+    "new-session",
+    "-s",
+    "bull-app-9e8d7c",
+    "-c",
+]
+
+
+def test_plain_open_passes_tmux_false(h: Harness, tmp_path: Path) -> None:
+    h.run("open", str(tmp_path), "--print-command")
+    assert h.app_init.tmux_flags == [False]
+
+
+def test_open_tmux_passes_tmux_true(h: Harness, tmp_path: Path) -> None:
+    h.run("open", str(tmp_path), "--tmux", "--print-command")
+    assert h.app_init.tmux_flags == [True]
+
+
+def test_open_tmux_print_command_prints_the_tmux_argv_as_one_quoted_line(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execs: list[object] = []
+    monkeypatch.setattr(os, "execvp", lambda *a: execs.append(a))
+    code, out = h.run("open", str(tmp_path), "--tmux", "--print-command")
+    assert code == 0
+    assert out.count("\n") == 1
+    argv = shlex.split(out)
+    assert argv[:2] == ["tmux", "new-session"]
+    assert str(tmp_path) in argv
+    assert execs == []
+
+
+def test_open_tmux_passes_the_claude_args_through(h: Harness, tmp_path: Path) -> None:
+    _, out = h.run("open", str(tmp_path), "--tmux", "--print-command", "--", "-p", "x")
+    assert h.app_init.calls == [("open_argv", (tmp_path, ("-p", "x")))]
+    assert shlex.split(out)[-2:] == ["-p", "x"]
+
+
+def test_open_tmux_replaces_the_process_with_the_tmux_argv(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execs: list[tuple[object, ...]] = []
+    monkeypatch.setattr(os, "execvp", lambda *a: execs.append(a))
+    h.run("open", str(tmp_path), "--tmux")
+    ((program, argv),) = execs
+    assert program == "tmux"
+    assert isinstance(argv, list)
+    assert argv[:2] == ["tmux", "new-session"]
+
+
+def test_open_tmux_lets_a_bull_error_propagate_without_exec(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class NoTmux(MockAppInit):
+        def open_argv(self, path: Path, extra: object, tmux: bool = False) -> list[str]:
+            raise BullError("tmux is not installed", "install tmux")
+
+    execs: list[object] = []
+    monkeypatch.setattr(os, "execvp", lambda *a: execs.append(a))
+    h.app_init = NoTmux()
+    with pytest.raises(BullError) as raised:
+        h.run("open", str(tmp_path), "--tmux")
+    assert raised.value.message == "tmux is not installed"
+    assert execs == []
+
+
+# --- doctor: optional items (feature gui) ----------------------------------------------
+
+
+def test_doctor_prints_the_optional_items_under_an_optional_heading(
+    h: Harness,
+) -> None:
+    code, out = h.run("doctor")
+    assert code == 0
+    assert "Optional:" in out
+    assert out.index("Optional:") < out.index("tmux 3.5a")
+
+
+def test_doctor_prints_a_missing_optional_tool_with_its_fix_and_exits_zero(
+    h: Harness,
+) -> None:
+    h.doctor.report = DoctorReport(
+        items=(CheckItem(True, "python 3.12.4", ""),),
+        stacks=(),
+        optional=(
+            CheckItem(False, "tmux not found", "install tmux: brew install tmux"),
+        ),
+    )
+    code, out = h.run("doctor")
+    assert code == 0
+    assert "tmux not found" in out
+    assert "install tmux: brew install tmux" in out
+
+
+def test_doctor_json_adds_optional_items_like_items(h: Harness) -> None:
+    _, out = h.run("doctor", "--json")
+    data = json.loads(out)
+    assert data["optional"] == [{"item": "tmux 3.5a", "ok": True, "fix": ""}]
+    assert data["ok"] is True
+
+
+def test_doctor_json_optional_is_empty_when_there_are_none(h: Harness) -> None:
+    h.doctor.report = DoctorReport(
+        items=(CheckItem(True, "python 3.12.4", ""),), stacks=()
+    )
+    _, out = h.run("doctor", "--json")
+    assert json.loads(out)["optional"] == []
+
+
+def test_doctor_json_exit_code_ignores_a_failing_optional_item(h: Harness) -> None:
+    h.doctor.report = DoctorReport(
+        items=(CheckItem(True, "python 3.12.4", ""),),
+        stacks=(),
+        optional=(CheckItem(False, "tmux not found", "install tmux"),),
+    )
+    code, out = h.run("doctor", "--json")
+    assert code == 0
+    assert json.loads(out)["optional"][0]["ok"] is False
+
+
+# --- apps (feature gui) ----------------------------------------------------------------
+
+TALLY = "/Users/sam/code/tally"
+RECIPES = "/Users/sam/code/recipes"
+STACKS = "/Users/sam/code/python_cli_stacks"
+
+
+def _line(out: str, path: str) -> str:
+    lines = [ln for ln in out.splitlines() if path in ln]
+    assert len(lines) == 1, out
+    return lines[0]
+
+
+def test_apps_prints_one_line_per_entry_sorted_by_name(h: Harness) -> None:
+    code, out = h.run("apps")
+    assert code == 0
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    assert len(lines) == 3
+    assert [STACKS in lines[0], RECIPES in lines[1], TALLY in lines[2]] == [True] * 3
+
+
+def test_apps_line_names_the_app_its_kind_path_and_tmux_session(h: Harness) -> None:
+    _, out = h.run("apps")
+    tally = _line(out, TALLY)
+    assert tally.split()[0] == "tally"
+    assert "app" in tally.split()
+    assert "bull-tally-3f9a2c" in tally
+    stacks = _line(out, STACKS)
+    assert "stack" in stacks.split()
+    assert "bull-python_cli_stacks-0c5d9b" in stacks
+
+
+def test_apps_marks_a_missing_folder(h: Harness) -> None:
+    _, out = h.run("apps")
+    assert "missing" in _line(out, RECIPES)
+    assert "missing" not in _line(out, TALLY)
+    assert "missing" not in _line(out, STACKS)
+
+
+def test_apps_marks_a_running_session(h: Harness) -> None:
+    _, out = h.run("apps")
+    assert "running" in _line(out, TALLY)
+    assert "running" not in _line(out, RECIPES)
+    assert "running" not in _line(out, STACKS)
+
+
+def test_apps_with_nothing_registered_says_so(h: Harness) -> None:
+    h.registry.kinds.clear()
+    code, out = h.run("apps")
+    assert code == 0
+    assert out.strip() == "no apps registered"
+
+
+def test_apps_json_has_the_public_shape(h: Harness) -> None:
+    code, out = h.run("apps", "--json")
+    assert code == 0
+    data = json.loads(out)
+    assert set(data) == {"schema_version", "apps"}
+    assert data["schema_version"] == 1
+    assert data["apps"] == [
+        {
+            "name": "python_cli_stacks",
+            "path": STACKS,
+            "kind": "stack",
+            "exists": True,
+            "tmux_session": "bull-python_cli_stacks-0c5d9b",
+            "running": False,
+        },
+        {
+            "name": "recipes",
+            "path": RECIPES,
+            "kind": "app",
+            "exists": False,
+            "tmux_session": "bull-recipes-a71e04",
+            "running": False,
+        },
+        {
+            "name": "tally",
+            "path": TALLY,
+            "kind": "app",
+            "exists": True,
+            "tmux_session": "bull-tally-3f9a2c",
+            "running": True,
+        },
+    ]
+
+
+def test_apps_json_with_nothing_registered_is_an_empty_list(h: Harness) -> None:
+    h.registry.kinds.clear()
+    _, out = h.run("apps", "--json")
+    assert json.loads(out) == {"schema_version": 1, "apps": []}
+
+
+def test_apps_json_writes_only_json_to_stdout(h: Harness) -> None:
+    _, out = h.run("apps", "--json")
+    json.loads(out)
+
+
+def test_apps_forget_removes_the_entry_and_prints_forgot(h: Harness) -> None:
+    code, out = h.run("apps", "forget", TALLY)
+    assert code == 0
+    assert out.strip() == f"forgot {TALLY}"
+    assert Path(TALLY) not in h.registry.kinds
+    assert ("forget", (Path(TALLY),)) in h.registry.calls
+
+
+def test_apps_forget_of_an_unregistered_path_raises_the_bull_error(
+    h: Harness,
+) -> None:
+    with pytest.raises(BullError) as raised:
+        h.run("apps", "forget", "/nowhere/else")
+    assert "is not registered" in raised.value.message
+    assert raised.value.fix == "see `bull apps`"
+
+
+def test_apps_forget_leaves_the_other_entries(h: Harness) -> None:
+    h.run("apps", "forget", RECIPES)
+    assert set(h.registry.kinds) == {Path(TALLY), Path(STACKS)}

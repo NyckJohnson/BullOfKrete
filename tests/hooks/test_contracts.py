@@ -24,7 +24,7 @@ def _event(**overrides: object) -> HookEvent:
     return HookEvent(**fields)  # type: ignore[arg-type]  # overrides are dynamic test kwargs
 
 
-def test_hook_kind_values_are_the_six_hook_names() -> None:
+def test_hook_kind_values_are_the_hook_names() -> None:
     assert {k.name: k.value for k in HookKind} == {
         "SESSION_START": "session-start",
         "BEFORE_AGENT": "before-agent",
@@ -32,6 +32,8 @@ def test_hook_kind_values_are_the_six_hook_names() -> None:
         "BEFORE_EDIT": "before-edit",
         "BEFORE_READ": "before-read",
         "AGENT_END": "agent-end",
+        "HUMAN_REPLY": "human-reply",
+        "STOP": "stop",
     }
 
 

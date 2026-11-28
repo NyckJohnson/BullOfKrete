@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from bull.Modules.appinit.Contracts import Doctor, DoctorReport
 from bull.Modules.claude_code.Contracts import Provider
 from bull.Modules.foundation.Contracts import Runner
@@ -13,10 +15,16 @@ _CORE_TOOLS = (
     Requirement("uv", "install uv: https://docs.astral.sh/uv/"),
     Requirement("git", "install git: https://git-scm.com/downloads"),
 )
+_TMUX_FIX = (
+    "install tmux (for example `brew install tmux` or `apt install tmux`), "
+    "or run `bull open` without `--tmux`"
+)
 
 
 class LiveDoctor(Doctor):
     """Checks python, uv, git and the provider's tool; lists each stack's required tools.
+
+    tmux is an optional item: reported, but it never makes the report fail.
 
     `python_version` is the running interpreter's (major, minor, micro).
     """
@@ -47,7 +55,7 @@ class LiveDoctor(Doctor):
             )
             for stack in self._registry.all(False)
         )
-        return DoctorReport(items=items, stacks=stacks)
+        return DoctorReport(items=items, stacks=stacks, optional=(self._tmux_item(),))
 
     def _python_item(self) -> CheckItem:
         version = ".".join(str(part) for part in self._python_version)
@@ -59,3 +67,11 @@ class LiveDoctor(Doctor):
         if self._runner.which(requirement.tool) is not None:
             return CheckItem(True, f"{requirement.tool} found", "")
         return CheckItem(False, f"{requirement.tool} not found", requirement.hint)
+
+    def _tmux_item(self) -> CheckItem:
+        """tmux found → ok with `tmux -V`'s output; missing → not ok with the install fix."""
+        if self._runner.which("tmux") is None:
+            return CheckItem(False, "tmux not found", _TMUX_FIX)
+        result = self._runner.run(["tmux", "-V"], Path.cwd())
+        version = result.stdout.strip() if result.returncode == 0 else ""
+        return CheckItem(True, version or "tmux found", "")

@@ -15,6 +15,8 @@ class HookKind(Enum):
     BEFORE_EDIT = "before-edit"
     BEFORE_READ = "before-read"
     AGENT_END = "agent-end"
+    HUMAN_REPLY = "human-reply"  # feature gui
+    STOP = "stop"  # feature gui
 
 
 @dataclass(frozen=True)

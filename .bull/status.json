@@ -8,12 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [],
-    "checkpoints": [],
-    "slug": "gui",
-    "stage": 1
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
@@ -334,12 +329,12 @@
         "covered": 0,
         "missed": 0,
         "not_in_spec": 0,
-        "time": "2026-11-24T00:27:13.752889Z"
+        "time": "2026-11-28T02:14:55.211878Z"
       },
       "state": "done",
       "units": [
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py"
@@ -378,6 +373,15 @@
           ],
           "kind": "code",
           "number": 4,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "session.py"
+          ],
+          "kind": "code",
+          "number": 5,
           "state": "done"
         }
       ]
@@ -772,7 +776,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "usage_guard.py",
             "session.py",
@@ -917,7 +921,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "plugin.py",
             "hooks_json.py",
@@ -928,7 +932,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "hook_io.py",
             "app_files.py"
@@ -954,7 +958,13 @@
       "name": "appinit",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-11-28T05:01:33.358637Z"
+      },
       "state": "done",
       "units": [
         {
@@ -968,7 +978,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "init.py",
             "doctor.py",
@@ -976,6 +986,16 @@
           ],
           "kind": "code",
           "number": 2,
+          "state": "done"
+        },
+        {
+          "attempts": 2,
+          "files": [
+            "registry.py",
+            "tmux.py"
+          ],
+          "kind": "code",
+          "number": 3,
           "state": "done"
         }
       ]

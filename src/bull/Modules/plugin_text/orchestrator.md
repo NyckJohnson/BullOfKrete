@@ -171,6 +171,11 @@ gather what you need from the subagent's report, the memo, the gate output and `
 5. **Recommendation**: your pick and a one-line reason.
 6. **What happens next** for each answer.
 
+Before you ask the human anything (a question, an approval, a blocked unit, a pause that needs a
+decision), run `bull status asking "<one line: what you are asking>"`, so tools watching the app can
+show that it waits for the human. The human's reply clears it by itself (a hook), so there is
+nothing to clear afterwards. Contract approvals still run `bull status wait` as golden rule 5 says.
+
 Rules:
 
 - Use plain words. Explain a pipeline term (unit, contract, gate, switch-over) the first time it

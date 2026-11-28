@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+from datetime import datetime
 
 from bull.Modules.foundation.Contracts import AppLayout
 from bull.Modules.gitrepo.Contracts import Git
@@ -11,12 +12,18 @@ from bull.Modules.status.Contracts import (
     NextStep,
     Progress,
     Refs,
+    SessionState,
+    SessionStore,
     Status,
     StatusStore,
     UnitState,
 )
-from bull.Modules.status.model import mode_of, status_to_json, track_of
+from bull.Modules.status.model import mode_of, status_to_json, time_to_text, track_of
 from bull.Modules.status.next_step import next_step
+from bull.Modules.usage.Contracts import Usage, UsageSample
+
+# `bull status --json` is a public format; see the memo's "Public JSON".
+_SCHEMA_VERSION = 1
 
 # Every checkpoint name of every mode (app, feature, adopt).
 _CHECKPOINTS = frozenset(
@@ -47,6 +54,38 @@ def _unit_counts(status: Status) -> tuple[int, int]:
     return sum(1 for u in units if u.state == UnitState.DONE), len(units)
 
 
+def _optional_time(time: datetime | None) -> str | None:
+    return None if time is None else time_to_text(time)
+
+
+def _usage_to_json(sample: UsageSample | None) -> dict[str, object] | None:
+    """usage.json's fields without `format`, or None when there is no sample."""
+    if sample is None:
+        return None
+    return {
+        "time": time_to_text(sample.time),
+        "five_hour": sample.five_hour,
+        "weekly": sample.weekly,
+        "five_hour_resets": _optional_time(sample.five_hour_resets),
+        "weekly_resets": _optional_time(sample.weekly_resets),
+        "context": sample.context,
+    }
+
+
+def _session_to_json(state: SessionState) -> dict[str, object]:
+    """`{asking, activity, activity_since}` as in session.json; never None."""
+    asking = (
+        None
+        if state.asking is None
+        else {"what": state.asking.what, "since": time_to_text(state.asking.since)}
+    )
+    return {
+        "asking": asking,
+        "activity": None if state.activity is None else state.activity.value,
+        "activity_since": _optional_time(state.activity_since),
+    }
+
+
 def _mode_label(status: Status, mode: Mode) -> str:
     if mode == Mode.FEATURE and status.feature is not None:
         return f"feature {status.feature.slug}"
@@ -54,15 +93,24 @@ def _mode_label(status: Status, mode: Mode) -> str:
 
 
 class LiveProgress(Progress):
-    """Reads the status through `store` and the current branch and tags through `git`."""
+    """Reads the status through `store`, the current branch and tags through `git`, the
+    latest usage sample through `usage` and the open question through `session`."""
 
     def __init__(
-        self, app: AppLayout, store: StatusStore, refs: Refs, git: Git
+        self,
+        app: AppLayout,
+        store: StatusStore,
+        refs: Refs,
+        git: Git,
+        usage: Usage,
+        session: SessionStore,
     ) -> None:
         self._app = app
         self._store = store
         self._refs = refs
         self._git = git
+        self._usage = usage
+        self._session = session
 
     def _current(self) -> tuple[Status, Mode, NextStep]:
         # One load; the mode comes from that status, never a second read.
@@ -87,6 +135,9 @@ class LiveProgress(Progress):
             lines.append(f"paused: {status.pause.reason}")
         if status.waiting is not None:
             lines.append(f"waiting: {status.waiting.module}: {status.waiting.what}")
+        asking = self._session.load().asking
+        if asking is not None:
+            lines.append(f"Asking: {asking.what} (since {time_to_text(asking.since)})")
         if status.modules:
             width = max(len(m.name) for m in status.modules)
             state_width = max(len(m.state.value) for m in status.modules)
@@ -116,6 +167,9 @@ class LiveProgress(Progress):
                 "next": step.text,
                 "units_done": done,
                 "units_total": total,
+                "schema_version": _SCHEMA_VERSION,
+                "usage": _usage_to_json(self._usage.latest()),
+                "session": _session_to_json(self._session.load()),
             }
         )
         return data
