@@ -25,9 +25,17 @@ T1 = datetime(2026, 11, 7, 13, 30, 5, tzinfo=UTC)
 EMPTY = SessionState(None, None, None)
 
 
+class RaisingFiles(MockFiles):
+    def read_text(self, path: Path) -> str | None:
+        raise PermissionError(13, "permission denied", str(path))
+
+    def read_json(self, path: Path) -> object | None:
+        raise PermissionError(13, "permission denied", str(path))
+
+
 class Env:
-    def __init__(self, now: datetime = T1) -> None:
-        self.files = MockFiles()
+    def __init__(self, now: datetime = T1, files: MockFiles | None = None) -> None:
+        self.files = files if files is not None else MockFiles()
         self.clock = MockClock(now)
         self.store = LiveSessionStore(LAYOUT, self.files, self.clock)
 
@@ -88,7 +96,6 @@ def test_load_converts_offset_times_to_utc() -> None:
     assert state.activity_since == T0
     assert state.activity_since is not None
     assert state.activity_since.utcoffset() == timedelta(0)
-    assert UTC is not None
 
 
 def test_load_null_activity_fields_read_as_none() -> None:
@@ -105,6 +112,11 @@ def test_load_null_activity_fields_read_as_none() -> None:
 def test_load_unreadable_content_is_empty_state(text: str) -> None:
     env = Env()
     env.files.texts[FILE] = text
+    assert env.store.load() == EMPTY
+
+
+def test_load_unreadable_file_is_empty_state_and_does_not_raise() -> None:
+    env = Env(files=RaisingFiles())
     assert env.store.load() == EMPTY
 
 
@@ -337,6 +349,22 @@ def test_set_activity_writes_format_1_through_write_json() -> None:
         "activity": "idle",
         "activity_since": "2026-11-07T13:30:05Z",
     }
+
+
+# --- naive clock ---
+
+
+def test_naive_clock_time_gives_utc_aware_times_and_z_suffix() -> None:
+    naive = datetime(2026, 11, 7, 13, 30, 5)
+    env = Env(now=naive)
+    asked = env.store.ask("pick a stack")
+    assert asked.asking is not None
+    assert asked.asking.since.utcoffset() == timedelta(0)
+    assert env.disk()["asking"]["since"].endswith("Z")
+    state = env.store.set_activity(Activity.WORKING)
+    assert state.activity_since is not None
+    assert state.activity_since.utcoffset() == timedelta(0)
+    assert env.disk()["activity_since"].endswith("Z")
 
 
 # --- isolation ---
