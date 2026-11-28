@@ -2485,8 +2485,8 @@ the `python_service` stack.)
       `Tmux.running(…)` (false when tmux isn't installed). No registry file → empty list.
     - forget(path): `path` made absolute (`~` expanded, normalized; the folder may be gone); when
       that path is not listed, its resolved form (symlinks followed as far as they exist, as
-      `record` stores paths) is tried too, so `/tmp/x` finds `/private/tmp/x` on macOS; neither
-      listed → `BullError` "<path> is not registered" (the path as given, made absolute), fix "see
+      `record` stores paths) is tried too, so `/tmp/x` finds `/private/tmp/x` on macOS (a path that
+      can't be resolved, e.g. a symlink loop, counts as not listed); neither listed → `BullError` "<path> is not registered" (the path as given, made absolute), fix "see
       `bull apps`"; removes the matching entry only, never the folder.
     - The file (apps.json, see Data models) is written atomically; invalid JSON, a wrong shape → a
       `FileFormatError` naming it; a `format` above 1 → `BullError` naming it, fix "upgrade bull".
@@ -3057,3 +3057,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-27: gui, status unit 4 — `LiveProgress` and `status_cli.register` gain `usage`/`session` before the cli module is rebuilt, so the status branch also updates the three call sites in cli/wiring.py (passing `LiveUsage` and a `LiveSessionStore`) to keep the suite green; hooks unit 3 does the same for `SessionStart` and `LiveHooks` (one `LiveSessionStore` in the hooks builder). wiring.py stays in cli's `Changes (gui)` for the rest. Internal wiring, no contract change.
 - 2026-11-27: gui, appinit unit 2 — `LiveAppInit`, `LiveDoctor` and `appinit_cli.register` gain the registry/tmux arguments before the cli module is rebuilt, so the appinit branch also updates their call sites in cli/wiring.py (a `LiveAppRegistry` and a `LiveTmux`, `env=os.environ`, `err=sys.stderr`), as for status unit 4. Until unit 3, `_record` catches every exception from the registry (it only warns); unit 3 narrows it. Internal wiring, no contract change.
 - 2026-11-28: gui, appinit review finding — `bull apps forget` also tries the path with symlinks resolved when the normalized path isn't listed (`record` stores resolved paths, so on macOS `forget /tmp/x` missed `/private/tmp/x`). appinit reopened for the fix on its own branch, as for stack-for-the-gui's verify fix. No contract change — approved by Nicholas Johnson
+- 2026-11-28: gui, appinit coverage triage (forget fix) — auto-approved (defensive): `apps forget` whose path can't be resolved (`OSError`, or `RuntimeError` for a symlink loop) counts as not listed → the usual "not registered" BullError, nothing written.
