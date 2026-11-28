@@ -294,11 +294,12 @@ class LiveAppInit(AppInit):
     def _record(self, root: Path, kind: AppKind) -> None:
         """Record `root` in the app registry; a failure only prints a warning on `err`.
 
-        Any exception counts as a registry failure: the registry must never fail init or open.
+        The live registry reports read and write failures as `BullError` or `OSError`;
+        the registry must never fail init or open.
         """
         try:
             self._registry.record(root, kind)
-        except Exception as error:  # noqa: BLE001 - the registry never fails a command
+        except (BullError, OSError) as error:
             reason = error.message if isinstance(error, BullError) else str(error)
             self._err.write(
                 _REGISTRY_WARNING.format(reason=reason or type(error).__name__)
