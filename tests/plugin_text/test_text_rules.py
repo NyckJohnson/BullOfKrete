@@ -78,6 +78,7 @@ SUBCOMMANDS = {
         "ref",
         "tags",
         "usage-check",
+        "asking",
     },
     "feature": {
         "add",
