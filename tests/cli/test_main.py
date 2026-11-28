@@ -195,7 +195,9 @@ def test_a_command_in_an_app_first_checks_formats_and_loads_settings() -> None:
     assert [name for name, _ in wiring.commands.ran] == ["status"]
 
 
-@pytest.mark.parametrize("command", ["init", "doctor", "hook", "statusline", "migrate"])
+@pytest.mark.parametrize(
+    "command", ["init", "apps", "doctor", "hook", "statusline", "migrate"]
+)
 def test_exempt_commands_skip_the_formats_check_and_settings(command: str) -> None:
     wiring = _make((command,))
 
@@ -205,6 +207,49 @@ def test_exempt_commands_skip_the_formats_check_and_settings(command: str) -> No
     assert _calls(wiring, "check") == []
     assert wiring.settings_loader.calls == []  # type: ignore[attr-defined]
     assert [name for name, _ in wiring.commands.ran] == [command]
+
+
+@pytest.mark.parametrize("argv", [["apps"], ["apps", "--json"]])
+def test_apps_runs_in_a_broken_app_without_the_formats_or_settings_checks(
+    argv: list[str],
+) -> None:
+    wiring = _make(("apps",), loader=_FailingSettings(ConfigError("broken settings")))
+    wiring.formats.found = 0
+
+    code = main(argv, wiring=wiring)
+
+    assert code == 0
+    assert _calls(wiring, "check") == []
+    assert isinstance(wiring.settings_loader, _FailingSettings)
+    assert [name for name, _ in wiring.commands.ran] == ["apps"]
+
+
+def test_apps_runs_outside_an_app() -> None:
+    wiring = _make(("apps",), in_app=False)
+
+    code = main(["apps"], wiring=wiring)
+
+    assert code == 0
+    assert [name for name, _ in wiring.commands.ran] == ["apps"]
+
+
+@pytest.mark.parametrize("kind", ["human-reply", "stop"])
+def test_a_failing_gui_hook_exits_0_with_details_on_stderr(
+    kind: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiring = _make(("hook",))
+
+    def run(args: argparse.Namespace, out: TextIO) -> int:
+        raise RuntimeError("boom")
+
+    wiring.commands.runs["hook"] = run
+
+    code = main(["hook", kind], wiring=wiring)
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == ""
+    assert "boom" in captured.err
 
 
 def test_a_command_outside_an_app_runs_without_the_formats_check() -> None:
@@ -400,6 +445,8 @@ _HOOK_NAMES = [
     "before-edit",
     "before-read",
     "agent-end",
+    "human-reply",
+    "stop",
 ]
 
 

@@ -122,6 +122,8 @@ _HOOK_KINDS: dict[str, HookKind] = {
     "before-edit": HookKind.BEFORE_EDIT,
     "before-read": HookKind.BEFORE_READ,
     "agent-end": HookKind.AGENT_END,
+    "human-reply": HookKind.HUMAN_REPLY,
+    "stop": HookKind.STOP,
 }
 
 _STACK_REPO_FIX = "use the stack commands here, not the app's"

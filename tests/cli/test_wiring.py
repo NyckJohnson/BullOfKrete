@@ -40,6 +40,7 @@ from bull.Modules.usage.usage import LiveUsage
 _COMMANDS = [
     "init",
     "open",
+    "apps",
     "doctor",
     "status",
     "feature",
@@ -233,6 +234,8 @@ def _hook(
         ("before-edit", HookKind.BEFORE_EDIT),
         ("before-read", HookKind.BEFORE_READ),
         ("agent-end", HookKind.AGENT_END),
+        ("human-reply", HookKind.HUMAN_REPLY),
+        ("stop", HookKind.STOP),
     ],
 )
 def test_a_hook_is_parsed_by_the_provider_and_handled_as_its_kind(
@@ -245,6 +248,15 @@ def test_a_hook_is_parsed_by_the_provider_and_handled_as_its_kind(
     assert code == 0
     assert ("parse_hook", (kind, '{"x": 1}')) in provider.calls
     assert [event.kind for event in hooks.events] == [kind]
+
+
+@pytest.mark.parametrize("name", ["human-reply", "stop"])
+def test_a_gui_hook_that_raises_allows_with_empty_stdout(name: str) -> None:
+    code, out, err = _hook(name, hooks=_BadHooks())
+
+    assert code == 0
+    assert out == ""
+    assert "safeguard exploded" in err
 
 
 def test_a_hook_decision_goes_out_through_the_provider() -> None:
@@ -965,3 +977,154 @@ def _event() -> HookEvent:
         command="ls",
         paths=(),
     )
+
+
+# --- feature gui: the session store, the app registry and tmux ---------------------------
+
+
+def _session_file(app: Path) -> Path:
+    return app / ".bull" / "run" / "session.json"
+
+
+def _session(app: Path) -> dict[str, object]:
+    data = json.loads(_session_file(app).read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def test_status_asking_reaches_the_session_store_of_the_app_found(
+    real_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["status", "asking", "approve the memo"])
+
+    assert code == 0
+    assert "asking: approve the memo" in capsys.readouterr().out
+    asking = _session(real_app.root)["asking"]
+    assert isinstance(asking, dict)
+    assert asking["what"] == "approve the memo"
+
+
+def test_status_asking_clear_clears_the_open_question(
+    real_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["status", "asking", "approve the memo"])
+    capsys.readouterr()
+
+    code = main(["status", "asking", "--clear"])
+
+    assert code == 0
+    assert "no open question" in capsys.readouterr().out
+    assert _session(real_app.root)["asking"] is None
+
+
+def test_status_asking_with_neither_a_question_nor_clear_is_a_usage_error(
+    real_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    try:
+        code = main(["status", "asking"])
+    except SystemExit as stop:  # argparse reports a usage error this way
+        code = stop.code if isinstance(stop.code, int) else 1
+
+    capsys.readouterr()
+    assert code == 2
+
+
+def _run_real_hook(
+    name: str, app: Path, monkeypatch: pytest.MonkeyPatch, prompt: str | None = None
+) -> int:
+    payload: dict[str, object] = {"cwd": str(app)}
+    if prompt is not None:
+        payload["prompt"] = prompt
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    return main(["hook", name])
+
+
+def test_the_human_reply_hook_clears_the_question_and_records_working(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main(["status", "asking", "approve the memo"])
+    capsys.readouterr()
+
+    code = _run_real_hook("human-reply", real_app.root, monkeypatch, "yes")
+
+    assert code == 0
+    assert capsys.readouterr().out == ""
+    state = _session(real_app.root)
+    assert state["asking"] is None
+    assert state["activity"] == "working"
+
+
+def test_the_stop_hook_records_idle_and_keeps_the_open_question(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main(["status", "asking", "approve the memo"])
+    capsys.readouterr()
+
+    code = _run_real_hook("stop", real_app.root, monkeypatch)
+
+    assert code == 0
+    assert capsys.readouterr().out == ""
+    state = _session(real_app.root)
+    assert state["activity"] == "idle"
+    assert isinstance(state["asking"], dict)
+
+
+def test_apps_outside_an_app_lists_nothing_in_a_fresh_registry(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(isolated)
+
+    code = main(["apps"])
+
+    assert code == 0
+    assert "no apps registered" in capsys.readouterr().out
+
+
+def test_apps_json_outside_an_app_is_the_public_format(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(isolated)
+
+    code = main(["apps", "--json"])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == {"schema_version": 1, "apps": []}
+
+
+def test_apps_lists_even_when_the_app_found_has_broken_formats_and_settings(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _folder(isolated / "app", {"format": 99, "kind": "app"})
+    (app / ".bull" / "config.toml").write_text("pause_5h = [[[\n", encoding="utf-8")
+    monkeypatch.chdir(app)
+    assert main(["config", "show"]) == 1  # the app really is broken
+    capsys.readouterr()
+
+    code = main(["apps", "--json"])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["schema_version"] == 1
+
+
+def test_apps_forget_of_an_unregistered_path_is_refused(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(isolated)
+
+    code = main(["apps", "forget", str(isolated / "nowhere")])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "not registered" in captured.err
