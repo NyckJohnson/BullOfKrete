@@ -41,6 +41,8 @@ def test_mock_starts_with_no_calls_and_no_decision_override() -> None:
         HookKind.BEFORE_EDIT,
         HookKind.BEFORE_READ,
         HookKind.AGENT_END,
+        HookKind.HUMAN_REPLY,
+        HookKind.STOP,
     ],
 )
 def test_handle_allows_everything_with_an_empty_message(kind: HookKind) -> None:
