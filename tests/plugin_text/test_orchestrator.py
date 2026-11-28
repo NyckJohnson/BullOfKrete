@@ -966,3 +966,35 @@ def test_handing_off_points_at_resume_in_a_fresh_session() -> None:
 )
 def test_never_section_lists_the_prohibition(terms: tuple[str, ...]) -> None:
     has_all(section(r"^never"), *terms)
+
+
+# --- asking state (feature gui) ----------------------------------------------------------
+
+
+def test_asking_the_human_runs_status_asking_before_asking() -> None:
+    text = section(r"asking the human")
+    has_all(text, 'bull status asking "<')
+    assert re.search(r"before\s+(you\s+)?ask", _norm(text))
+
+
+def test_asking_state_covers_questions_approvals_blocked_units_and_pauses() -> None:
+    has_all(
+        section(r"asking the human"),
+        "bull status asking",
+        "question",
+        "approval",
+        "blocked",
+        "pause",
+        "decision",
+    )
+
+
+def test_asking_state_is_cleared_by_the_reply_hook_by_itself() -> None:
+    norm = _norm(section(r"asking the human"))
+    has_all(norm, "hook")
+    assert re.search(r"(clears? it|clears? itself|cleared)", norm)
+    assert re.search(r"(nothing to clear|no need to clear|not clear it)", norm)
+
+
+def test_status_wait_for_contract_approvals_is_still_run() -> None:
+    has_all(numbered_items(section(r"golden rules"))[5], "bull status wait")
