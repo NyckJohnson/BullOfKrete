@@ -321,6 +321,89 @@ def test_forget_an_unregistered_path_is_an_error_with_a_fix(s: Setup) -> None:
     assert len(s.registry.entries()) == 1
 
 
+def _linked(s: Setup) -> tuple[Path, Path]:
+    """A real folder `real/app` and the same folder reached through `link/app`."""
+    real = s.base / "real"
+    (real / "app").mkdir(parents=True)
+    link = s.base / "link"
+    link.symlink_to(real, target_is_directory=True)
+    return real / "app", link / "app"
+
+
+def test_forget_by_a_symlinked_path_finds_the_resolved_entry(s: Setup) -> None:
+    real_app, linked_app = _linked(s)
+    s.registry.record(linked_app, AppKind.APP)
+    assert [e.path for e in s.registry.entries()] == [real_app]
+    s.registry.forget(linked_app)
+    assert s.registry.entries() == []
+    assert real_app.is_dir()
+
+
+def test_forget_by_a_symlinked_path_works_when_the_folder_is_gone(s: Setup) -> None:
+    real_app, linked_app = _linked(s)
+    s.registry.record(linked_app, AppKind.APP)
+    shutil.rmtree(real_app)
+    s.registry.forget(linked_app)
+    assert s.registry.entries() == []
+
+
+def test_forget_matches_a_path_listed_as_given_before_resolving(s: Setup) -> None:
+    _, linked_app = _linked(s)
+    s.config.mkdir()
+    s.file.write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "apps": [
+                    {
+                        "path": str(linked_app),
+                        "kind": "app",
+                        "added": "2026-01-01T00:00:00Z",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    s.registry.forget(linked_app)
+    assert s.registry.entries() == []
+
+
+def test_forget_unlisted_symlinked_path_names_the_path_as_given(s: Setup) -> None:
+    _, linked_app = _linked(s)
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    with pytest.raises(BullError) as caught:
+        s.registry.forget(linked_app)
+    assert caught.value.message == f"{linked_app} is not registered"
+    assert caught.value.fix == "see `bull apps`"
+    assert len(s.registry.entries()) == 1
+
+
+@pytest.mark.parametrize("failure", [OSError("loop"), RuntimeError("loop")])
+def test_forget_an_unresolvable_unlisted_path_counts_as_not_listed(
+    s: Setup, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    before = s.file.read_text(encoding="utf-8")
+    writes = s.files.writes
+    bad = s.base / "code" / "loopy"
+    real_resolve = Path.resolve
+
+    def resolve(self: Path, strict: bool = False) -> Path:
+        if self.name == "loopy":
+            raise failure
+        return real_resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    with pytest.raises(BullError) as caught:
+        s.registry.forget(bad)
+    assert caught.value.message == f"{bad} is not registered"
+    assert caught.value.fix == "see `bull apps`"
+    assert s.file.read_text(encoding="utf-8") == before
+    assert s.files.writes == writes
+    assert len(apps_of(s)) == 1
+
+
 def test_forget_with_no_registry_file_is_not_registered(s: Setup) -> None:
     other = s.base / "nope"
     with pytest.raises(BullError) as caught:
