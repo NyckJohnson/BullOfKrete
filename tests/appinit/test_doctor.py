@@ -6,9 +6,11 @@ Construction assumed: `LiveDoctor(runner=, registry=, provider=, python_version=
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 from bull.Modules.appinit.doctor import LiveDoctor
 from bull.Modules.claude_code.mocks import MockProvider
+from bull.Modules.foundation.Contracts import RunResult
 from bull.Modules.foundation.mocks import MockRunner
 from bull.Modules.stacks.Contracts import CheckItem, Requirement, Stack
 from bull.Modules.stacks.mocks import MockStackRegistry
@@ -160,3 +162,68 @@ def test_a_stack_without_requirements_has_no_items() -> None:
     _with_requires(registry, "python_cli", [])
     report = _doctor(registry=registry).run()
     assert report.stacks == (("python_cli", ()),)
+
+
+# --- optional tmux item (feature gui) ---------------------------------------------------
+
+
+def _with_tmux(version_output: str = "tmux 3.5a\n") -> MockRunner:
+    runner = MockRunner()
+    runner.tools["tmux"] = Path("/opt/homebrew/bin/tmux")
+    runner.results["tmux"] = RunResult(
+        argv=("tmux", "-V"),
+        returncode=0,
+        stdout=version_output,
+        stderr="",
+        seconds=0.01,
+    )
+    return runner
+
+
+def test_optional_holds_exactly_one_tmux_item() -> None:
+    report = _doctor(runner=_with_tmux()).run()
+    assert len(report.optional) == 1
+    assert "tmux" in report.optional[0].item.lower()
+
+
+def test_tmux_found_is_ok_and_shows_the_version_output() -> None:
+    report = _doctor(runner=_with_tmux("tmux 3.5a\n")).run()
+    (item,) = report.optional
+    assert item.ok is True
+    assert "tmux 3.5a" in item.item
+
+
+def test_tmux_found_asks_the_runner_for_its_version() -> None:
+    runner = _with_tmux()
+    _doctor(runner=runner).run()
+    assert ("which", ("tmux",)) in runner.calls
+    runs = [c[1][0] for c in runner.calls if c[0] == "run"]
+    assert ("tmux", "-V") in runs
+
+
+def test_tmux_missing_is_not_ok_with_the_install_fix() -> None:
+    report = _doctor(runner=MockRunner()).run()
+    (item,) = report.optional
+    assert item.ok is False
+    assert "brew install tmux" in item.fix
+    assert "apt install tmux" in item.fix
+    assert "bull open" in item.fix
+
+
+def test_tmux_missing_does_not_run_tmux() -> None:
+    runner = MockRunner()
+    _doctor(runner=runner).run()
+    runs = [c[1][0] for c in runner.calls if c[0] == "run"]
+    assert ("tmux", "-V") not in runs
+
+
+def test_a_missing_tmux_does_not_make_the_report_not_ok() -> None:
+    report = _doctor(runner=MockRunner()).run()
+    assert report.optional[0].ok is False
+    assert report.ok is True
+
+
+def test_tmux_is_not_among_the_core_items() -> None:
+    report = _doctor(runner=_with_tmux()).run()
+    assert len(report.items) == 4
+    assert not any("tmux" in i.item.lower() for i in report.items)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -23,9 +24,11 @@ from bull.Modules.api import cli as api_cli
 from bull.Modules.api.Contracts import ApiSnapshots
 from bull.Modules.api.snapshots import LiveApiSnapshots
 from bull.Modules.appinit import cli as appinit_cli
-from bull.Modules.appinit.Contracts import Doctor, InitResult
+from bull.Modules.appinit.Contracts import AppRegistry, Doctor, InitResult, Tmux
 from bull.Modules.appinit.doctor import LiveDoctor
 from bull.Modules.appinit.init import LiveAppInit
+from bull.Modules.appinit.registry import LiveAppRegistry
+from bull.Modules.appinit.tmux import LiveTmux
 from bull.Modules.claude_code.Contracts import Provider
 from bull.Modules.claude_code.plugin import LiveProvider
 from bull.Modules.cli.statusline import run_statusline
@@ -248,6 +251,7 @@ class _LiveWiring:
             commands,
             app_init=self._app_init,
             doctor=self._doctor,
+            registry=self._app_registry,
             stack_init=self._stack_init,
         )
         repo = self._stack_repo(Path.cwd())
@@ -442,6 +446,18 @@ class _LiveWiring:
             settings=self._settings,
             version=__version__,
             out=sys.stdout,
+            registry=self._app_registry(),
+            tmux=self._tmux(),
+            env=os.environ,
+            err=sys.stderr,
+        )
+
+    def _tmux(self) -> Tmux:
+        return LiveTmux(runner=self.runner, env=os.environ)
+
+    def _app_registry(self) -> AppRegistry:
+        return LiveAppRegistry(
+            layouts=self.layouts, files=self.files, clock=self.clock, tmux=self._tmux()
         )
 
     def _doctor(self) -> Doctor:

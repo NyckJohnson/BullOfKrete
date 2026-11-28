@@ -1,4 +1,4 @@
-"""`bull init`, `bull open` and `bull doctor` commands.
+"""`bull init`, `bull open`, `bull doctor` and `bull apps` commands.
 
 Follows the module `cli.py` convention: collaborators arrive as zero-argument providers,
 called only when a command runs; each leaf parser sets `run(args, out) -> int`; refusals are
@@ -15,7 +15,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from bull.Modules.appinit.Contracts import AppInit, Doctor, DoctorReport, InitResult
+from bull.Modules.appinit.Contracts import (
+    AppEntry,
+    AppInit,
+    AppRegistry,
+    Doctor,
+    DoctorReport,
+    InitResult,
+)
 from bull.Modules.stacks.Contracts import CheckItem
 
 _Run = Callable[[argparse.Namespace, TextIO], int]
@@ -26,12 +33,13 @@ def register(
     *,
     app_init: Callable[[], AppInit],
     doctor: Callable[[], Doctor],
+    registry: Callable[[], AppRegistry],
     stack_init: Callable[[], Callable[[Path], InitResult]],
 ) -> None:
-    """Add `init`, `open` and `doctor`.
+    """Add `init`, `open`, `doctor` and `apps`.
 
-    `stack_init` provides the `bull init --stack` initializer. Every provider is called only
-    when its command runs.
+    `stack_init` provides the `bull init --stack` initializer and `registry` the per-user app
+    registry. Every provider is called only when its command runs.
     """
     init = commands.add_parser(
         "init", help="new app, relink, adoption start, or stack repo"
@@ -52,6 +60,11 @@ def register(
         "--print-command", action="store_true", help="print the command, don't run it"
     )
     open_parser.add_argument(
+        "--tmux",
+        action="store_true",
+        help="run the assistant in the app's tmux session",
+    )
+    open_parser.add_argument(
         "extra", nargs="*", help="arguments for the assistant, after `--`"
     )
     open_parser.set_defaults(run=_open(app_init))
@@ -59,6 +72,16 @@ def register(
     doctor_parser = commands.add_parser("doctor", help="check install and toolchains")
     doctor_parser.add_argument("--json", action="store_true", help="write JSON only")
     doctor_parser.set_defaults(run=_doctor(doctor))
+
+    apps = commands.add_parser("apps", help="list the apps registered on this machine")
+    apps.add_argument("--json", action="store_true", help="write JSON only")
+    apps.set_defaults(run=_apps(registry))
+    apps_commands = apps.add_subparsers(dest="apps_command")
+    forget = apps_commands.add_parser(
+        "forget", help="remove an app from the registry (its folder is kept)"
+    )
+    forget.add_argument("path", type=Path)
+    forget.set_defaults(run=_forget(registry))
 
 
 # --- runners
@@ -84,7 +107,7 @@ def _init(
 def _open(app_init: Callable[[], AppInit]) -> _Run:
     def run(args: argparse.Namespace, out: TextIO) -> int:
         path, extra = _split_open_args(args.path, list(args.extra))
-        argv = app_init().open_argv(path, extra)
+        argv = app_init().open_argv(path, extra, tmux=args.tmux)
         if args.print_command:
             out.write(shlex.join(argv) + "\n")
             return 0
@@ -102,6 +125,28 @@ def _doctor(doctor: Callable[[], Doctor]) -> _Run:
         else:
             out.write(_doctor_text(report))
         return 0 if report.ok else 1
+
+    return run
+
+
+def _apps(registry: Callable[[], AppRegistry]) -> _Run:
+    def run(args: argparse.Namespace, out: TextIO) -> int:
+        entries = registry().entries()
+        if args.json:
+            out.write(json.dumps(_apps_json(entries), indent=2) + "\n")
+        else:
+            out.write(_apps_text(entries))
+        return 0
+
+    return run
+
+
+def _forget(registry: Callable[[], AppRegistry]) -> _Run:
+    def run(args: argparse.Namespace, out: TextIO) -> int:
+        path: Path = args.path
+        registry().forget(path)
+        out.write(f"forgot {path}\n")
+        return 0
 
     return run
 
@@ -144,6 +189,9 @@ def _doctor_text(report: DoctorReport) -> str:
     for name, items in report.stacks:
         text += f"stack {name} (informational):\n"
         text += "".join(_item_line(item) for item in items) or "  no required tools\n"
+    if report.optional:
+        text += "Optional:\n"
+        text += "".join(_item_line(item) for item in report.optional)
     text += "all core checks pass\n" if report.ok else "some core checks fail\n"
     return text
 
@@ -159,5 +207,39 @@ def _doctor_json(report: DoctorReport) -> dict[str, object]:
         "stacks": [
             {"name": name, "items": [_item_json(item) for item in items]}
             for name, items in report.stacks
+        ],
+        "optional": [_item_json(item) for item in report.optional],
+    }
+
+
+def _apps_text(entries: list[AppEntry]) -> str:
+    if not entries:
+        return "no apps registered\n"
+    lines = []
+    for entry in entries:
+        words = [entry.name, entry.kind.value, str(entry.path)]
+        if not entry.exists:
+            words.append("missing")
+        words.append(entry.tmux_session)
+        if entry.running:
+            words.append("running")
+        lines.append("  ".join(words))
+    return "".join(f"{line}\n" for line in lines)
+
+
+def _apps_json(entries: list[AppEntry]) -> dict[str, object]:
+    """`bull apps --json`, the public shape (schema_version 1)."""
+    return {
+        "schema_version": 1,
+        "apps": [
+            {
+                "name": entry.name,
+                "path": str(entry.path),
+                "kind": entry.kind.value,
+                "exists": entry.exists,
+                "tmux_session": entry.tmux_session,
+                "running": entry.running,
+            }
+            for entry in entries
         ],
     }

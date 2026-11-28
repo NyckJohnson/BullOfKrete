@@ -972,8 +972,14 @@
       "name": "appinit",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
-      "state": "pending",
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-11-28T05:01:33.358637Z"
+      },
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -983,10 +989,10 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "pending"
+          "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "init.py",
             "doctor.py",
@@ -994,17 +1000,17 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "registry.py",
             "tmux.py"
           ],
           "kind": "code",
           "number": 3,
-          "state": "pending"
+          "state": "done"
         }
       ]
     },
