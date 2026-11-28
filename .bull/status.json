@@ -345,7 +345,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T02:14:55.211878Z"
       },
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
