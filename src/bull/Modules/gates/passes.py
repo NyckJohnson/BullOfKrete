@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from bull.Modules.foundation.Contracts import AppLayout, Clock, Files
-from bull.Modules.gates.Contracts import PassRecord, PassRecords
+from bull.Modules.gates.Contracts import PassRecord, PassRecords, PassScope
 
 _FORMAT = 1
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -27,7 +27,9 @@ class LivePassRecords(PassRecords):
         branch: str | None,
         command: str,
         parts: Sequence[str],
+        scope: PassScope = PassScope.FULL,
     ) -> None:
+        # `scope` is accepted but not yet written (feature faster-gates-for-low-risk-changes).
         now = self._clock.now()
         # A naive clock time is taken to be UTC; an aware one is converted to UTC.
         now = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)

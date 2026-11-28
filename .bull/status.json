@@ -9,13 +9,16 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "gates"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "faster-gates-for-low-risk-changes",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",

@@ -71,6 +71,11 @@ class GateRun:
     note: str
 
 
+class PassScope(Enum):
+    FULL = "full"
+    MODULE = "module"
+
+
 @dataclass(frozen=True)
 class PassRecord:
     sha: str
@@ -78,6 +83,7 @@ class PassRecord:
     command: str
     time: datetime
     parts: tuple[str, ...]
+    scope: PassScope = PassScope.FULL
 
 
 class Gates(Protocol):
@@ -94,5 +100,6 @@ class PassRecords(Protocol):
         branch: str | None,
         command: str,
         parts: Sequence[str],
+        scope: PassScope = PassScope.FULL,
     ) -> None: ...
     def get(self, app: AppLayout, sha: str) -> PassRecord | None: ...
