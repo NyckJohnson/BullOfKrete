@@ -972,7 +972,13 @@
       "name": "appinit",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-11-28T05:01:33.358637Z"
+      },
       "state": "in_progress",
       "units": [
         {
