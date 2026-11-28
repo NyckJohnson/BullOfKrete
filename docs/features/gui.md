@@ -71,4 +71,4 @@ the GUI itself is built (see "Stack for the GUI").
 - appinit review (unit 3), for hands-on: `bull apps forget <path>` normalizes but does not resolve
   symlinks (as the spec says), while `record` stores the resolved path. On macOS
   `bull apps forget /tmp/x` reports "not registered" when `bull apps` lists `/private/tmp/x`.
-  Ask the human whether forget should also try the resolved path.
+  Decided 2026-11-28: forget also tries the resolved path (done; decisions log).
