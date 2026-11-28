@@ -2,10 +2,27 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
-from bull.Modules.appinit.Contracts import AppInit, Doctor, DoctorReport, InitResult
-from bull.Modules.appinit.mocks import MockAppInit, MockDoctor
+import pytest
+
+from bull.Modules.appinit.Contracts import (
+    AppInit,
+    AppKind,
+    AppRegistry,
+    Doctor,
+    DoctorReport,
+    InitResult,
+    Tmux,
+)
+from bull.Modules.appinit.mocks import (
+    MockAppInit,
+    MockAppRegistry,
+    MockDoctor,
+    MockTmux,
+)
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.stacks.Contracts import CheckItem
 
 
@@ -88,3 +105,130 @@ def test_mock_doctor_returns_configured_report() -> None:
     d.report = DoctorReport((CheckItem(False, "git", "install git"),), ())
     assert d.run() is d.report
     assert d.run().ok is False
+
+
+def test_mock_app_init_open_argv_records_the_tmux_flag() -> None:
+    m = MockAppInit()
+    m.open_argv(Path("/p"), [])
+    m.open_argv(Path("/p"), [], tmux=True)
+    assert m.tmux_flags == [False, True]
+
+
+def test_mock_app_init_open_argv_with_tmux_runs_a_tmux_session() -> None:
+    argv = MockAppInit().open_argv(Path("/p"), ["x"], tmux=True)
+    assert argv[:2] == ["tmux", "new-session"]
+    assert "claude" in argv
+    assert argv[-1] == "x"
+
+
+def test_mock_doctor_default_report_lists_tmux_as_optional() -> None:
+    report = MockDoctor().run()
+    assert len(report.optional) == 1
+    assert "tmux" in report.optional[0].item
+
+
+def test_mock_tmux_satisfies_protocol() -> None:
+    tmux: Tmux = MockTmux()
+    assert tmux.available() is True
+
+
+def test_mock_tmux_availability_is_configurable() -> None:
+    t = MockTmux()
+    t.is_available = False
+    assert t.available() is False
+
+
+def test_mock_tmux_session_name_has_folder_and_six_hex_digits() -> None:
+    name = MockTmux().session_name(Path("/some/where/zzz_unknown"))
+    assert re.fullmatch(r"bull-zzz_unknown-[0-9a-f]{6}", name)
+
+
+def test_mock_tmux_session_name_is_stable_for_a_path() -> None:
+    t = MockTmux()
+    assert t.session_name(Path("/a/b")) == t.session_name(Path("/a/b"))
+
+
+def test_mock_tmux_reports_a_configured_session_as_running() -> None:
+    t = MockTmux()
+    name = t.session_name(Path("/a/live"))
+    t.running_names = {name}
+    assert t.running(name) is True
+    assert t.running("bull-other-000000") is False
+
+
+def test_mock_tmux_nothing_runs_when_unavailable() -> None:
+    t = MockTmux()
+    name = t.session_name(Path("/a/live"))
+    t.running_names = {name}
+    t.is_available = False
+    assert t.running(name) is False
+
+
+def test_mock_app_registry_satisfies_protocol() -> None:
+    registry: AppRegistry = MockAppRegistry()
+    assert isinstance(registry.entries(), list)
+
+
+def test_mock_app_registry_record_of_a_new_path_writes() -> None:
+    r = MockAppRegistry()
+    assert r.record(Path("/n/new_app"), AppKind.APP) is True
+    assert Path("/n/new_app") in [e.path for e in r.entries()]
+
+
+def test_mock_app_registry_record_of_same_path_and_kind_writes_nothing() -> None:
+    r = MockAppRegistry()
+    r.record(Path("/n/new_app"), AppKind.APP)
+    assert r.record(Path("/n/new_app"), AppKind.APP) is False
+
+
+def test_mock_app_registry_record_with_another_kind_updates_the_kind() -> None:
+    r = MockAppRegistry()
+    r.record(Path("/n/new_app"), AppKind.APP)
+    assert r.record(Path("/n/new_app"), AppKind.STACK) is True
+    (entry,) = [e for e in r.entries() if e.path == Path("/n/new_app")]
+    assert entry.kind is AppKind.STACK
+    assert len([e for e in r.entries() if e.path == Path("/n/new_app")]) == 1
+
+
+def test_mock_app_registry_entries_are_sorted_by_name_then_path() -> None:
+    r = MockAppRegistry()
+    r.record(Path("/z/aaa_first"), AppKind.APP)
+    r.record(Path("/b/aaa_first"), AppKind.APP)
+    entries = r.entries()
+    keys = [(e.name, str(e.path)) for e in entries]
+    assert keys == sorted(keys)
+    assert all(e.name == e.path.name for e in entries)
+
+
+def test_mock_app_registry_entry_carries_the_tmux_session_and_running_state() -> None:
+    tmux = MockTmux()
+    r = MockAppRegistry(tmux)
+    root = Path("/n/live_app")
+    r.record(root, AppKind.APP)
+    session = tmux.session_name(root)
+    tmux.running_names = {session}
+    (entry,) = [e for e in r.entries() if e.path == root]
+    assert entry.tmux_session == session
+    assert entry.running is True
+
+
+def test_mock_app_registry_forget_removes_only_the_entry() -> None:
+    r = MockAppRegistry()
+    r.record(Path("/n/gone_app"), AppKind.APP)
+    r.forget(Path("/n/gone_app"))
+    assert Path("/n/gone_app") not in [e.path for e in r.entries()]
+
+
+def test_mock_app_registry_forget_of_unregistered_path_raises_bull_error() -> None:
+    r = MockAppRegistry()
+    with pytest.raises(BullError) as err:
+        r.forget(Path("/never/registered"))
+    assert "is not registered" in str(err.value)
+
+
+def test_mock_app_registry_records_its_calls() -> None:
+    r = MockAppRegistry()
+    r.record(Path("/n/x"), AppKind.APP)
+    r.entries()
+    assert r.calls[0] == ("record", (Path("/n/x"), AppKind.APP))
+    assert r.calls[1] == ("entries", ())
