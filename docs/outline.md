@@ -71,6 +71,13 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
    abandon` on `main`. Ends when `main` has no `dark-mode` code and the backlog marks it abandoned.
    - Failure path: starting a second feature while one is active is refused; so is any feature
      before `app-accepted` and any feature during an adoption.
+   - Module-only pass (feature faster-gates-for-low-risk-changes): on `feature/reset-button/main`,
+     a test in `Store`'s folder is made to fail. `bull gates Counter` runs only `Counter`'s tests,
+     passes, and records a module pass ("recorded", note "module tests only"); `git merge --no-ff
+     feature/reset-button/module/Counter` into `feature/reset-button/main` is allowed. On `main`,
+     `git merge --no-ff feature/reset-button/main` is refused while the feature head has only a
+     module pass (`bull gates --after-merge` copied it); `bull gates --all` on the feature branch
+     fails on `Store`'s test until it is fixed, and once it passes the merge to `main` is allowed.
 5. **Adopt an existing app** — Sam has a small app built without bull (fixture stack files and
    tests, a git repo with commits on `main`). `bull init --adopt .` detects the stack (the stack's
    `detect`), prints the detection report, writes the config, commits, records the adoption and
@@ -337,7 +344,7 @@ newline, written atomically. Times are ISO 8601 UTC with `Z`.
 | `.bull/usage.json` | no | `bull statusline` | latest usage sample |
 | `.bull/run/session.json` | no | `bull status asking`, `bull hook session-start\|human-reply\|stop` | the session's open question and activity (below) |
 | `.bull/events.jsonl` | no | every state change, gate step, agent hook | event log |
-| `.bull/passes/<sha>.json` | no | full gate runs | gate-pass records |
+| `.bull/passes/<sha>.json` | no | recording gate runs | gate-pass records |
 | `.bull/results/<part>/` | no | gates | stack results, coverage data, `failed.txt` (one test id per line) |
 | `.bull/plugin/` | no | `bull open` | rendered plugin and orchestrator instructions |
 | `docs/outline.md` | yes | orchestrator | the memo |
@@ -437,7 +444,9 @@ One JSON object per line: `{time, kind, ...data}`; kinds `status`, `gate_step`, 
 null.
 
 ### Gate-pass record (`.bull/passes/<sha>.json`)
-`{format: 1, sha, branch: str|null, command: str, time, parts: list[str]}`.
+`{format: 1, sha, branch: str|null, command: str, time, parts: list[str], scope: "full"|"module"}`.
+`scope` (feature faster-gates-for-low-risk-changes): `"module"` when the run tested only one
+module's tests, else `"full"`; a record without it reads as `"full"` (format stays 1).
 
 ### stack.toml (a stack folder's manifest)
 ```toml
@@ -1789,6 +1798,10 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, events, settings, memo, stacks, parts, status, coverage, api, interfaces
 - Files: Contracts/__init__.py, mocks/__init__.py | steps.py, passes.py, failed.py | driver.py, after_merge.py | journeys.py, report.py, cli.py
 - Changes (module-tag-and-branch-share-a-name): after_merge.py
+- Changes (faster-gates-for-low-risk-changes): Contracts/__init__.py, mocks/__init__.py, passes.py, driver.py, after_merge.py
+- Contract changes (faster-gates-for-low-risk-changes): new `PassScope` enum (`FULL = "full"`,
+  `MODULE = "module"`); `PassRecord` gains `scope: PassScope`; `PassRecords.record` gains a last
+  parameter `scope: PassScope = PassScope.FULL`.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Gate(Enum):
@@ -1814,9 +1827,12 @@ the `python_service` stack.)
       tests_run: int; failed_ids: Mapping[str, tuple[str, ...]]
       coverage: tuple[CoverageReport, ...]; recorded: bool; note: str
 
+  class PassScope(Enum): FULL = "full"; MODULE = "module"     # feature faster-gates-for-low-risk-changes
+
   @dataclass(frozen=True)
   class PassRecord:
       sha: str; branch: str | None; command: str; time: datetime; parts: tuple[str, ...]
+      scope: PassScope = PassScope.FULL
 
   class Gates(Protocol):
       def run(self, app: AppLayout, request: GateRequest) -> GateRun: ...
@@ -1824,7 +1840,7 @@ the `python_service` stack.)
       def render(self, run: GateRun) -> str: ...
 
   class PassRecords(Protocol):
-      def record(self, app: AppLayout, sha: str, branch: str | None, command: str, parts: Sequence[str]) -> None: ...
+      def record(self, app: AppLayout, sha: str, branch: str | None, command: str, parts: Sequence[str], scope: PassScope = PassScope.FULL) -> None: ...
       def get(self, app: AppLayout, sha: str) -> PassRecord | None: ...
   ```
 - Behavior spec:
@@ -1839,6 +1855,11 @@ the `python_service` stack.)
     setup, build_test (full suite with coverage), then for the module: lint, api, coverage (unless
     `--skip-coverage`), interface; while adopting (stages 1–5) also journeys and
     `BULL_ADOPT_MODE=1`, `BULL_SCOPE_MODULE=<M>`.
+  - Module-only runs (feature faster-gates-for-low-risk-changes): while a feature is active (any
+    feature stage), MODULE and COVERAGE_REPORT also get `BULL_SCOPE_MODULE=<M>`, so build_test runs
+    only the module's tests (with coverage), not the full suite; `BULL_ADOPT_MODE` stays `0` and no
+    journeys run. The module's coverage then comes from its own tests only. The first build (no
+    feature, no adoption) keeps the full suite.
   - build_test results: the stack's `test_results(results)`; None or count 0 → fail `tests` "no
     tests ran" (even on exit 0); failed ids → fail `tests` (labels = ids); non-zero exit with no
     failed tests → fail `build`. Failed ids replace `.bull/results/<part>/failed.txt`; a passing run
@@ -1862,9 +1883,12 @@ the `python_service` stack.)
   - Pass recording (MODULE, ALL, AFTER_MERGE without skips): only when every step passes and the
     tree was clean before and after the run; writes `.bull/passes/<sha>.json`; a dirty tree →
     `recorded` false, note "not recorded: working tree has changes"; a failing run records nothing.
+    A MODULE run scoped to the module (a feature active, or adopting) records scope `module` and,
+    when recorded, the note "module tests only"; every other recorded run has scope `full`.
   - AFTER_MERGE(branch), on the base after a merge: when the branch head has a pass record and the
     paths changed between the branch head and HEAD all lie under `bookkeeping_paths`, record a pass
-    for HEAD without running (note "merge holds the gated code"); otherwise run ALL.
+    for HEAD without running, with the branch record's scope (note "merge holds the gated code",
+    plus "; module tests only" for a module scope); otherwise run ALL (scope `full`).
   - coverage(M): report from the last full run's data in `.bull/results/<part>/` (none → error "run
     `bull gates <M>` first"). The exclude list passed to coverage is the resolved `coverage.exclude`
     followed by `coverage.exclude_extra` (extras add to the defaults, never replace them).
@@ -1900,8 +1924,9 @@ the `python_service` stack.)
     goes through it.
   - passes.py (unit 2): `LivePassRecords(files: Files, clock: Clock)`; record writes
     `app.passes_dir / "<sha>.json"` per **Data models** (time = `clock.now()`, naive treated as
-    UTC); get: missing file, invalid JSON, not an object, `format` ≠ 1, or a missing/mistyped
-    field → None (never raises), else the `PassRecord` (time timezone-aware UTC).
+    UTC; `scope` written by value); get: missing file, invalid JSON, not an object, `format` ≠ 1, or a missing/mistyped
+    field → None (never raises), else the `PassRecord` (time timezone-aware UTC). A missing
+    `scope` reads as `FULL`; a `scope` that isn't `"full"` or `"module"` → None.
   - failed.py (unit 2): `read_failed(files: Files, results: Path) -> tuple[str, ...]` (lines of
     `results/failed.txt`, blanks and surrounding spaces dropped; missing → `()`),
     `write_failed(files: Files, results: Path, ids: Sequence[str]) -> None` (one id per line with
@@ -1930,7 +1955,9 @@ the `python_service` stack.)
       this check.
     - Adopting = `status.adoption` set with stage ≤ 5. MODULE, FAST and COVERAGE_REPORT steps get
       `adopt=True, scope_module=M` only while adopting; ALL, JOURNEYS and FAILED steps get `adopt`
-      while adopting and never a scope.
+      while adopting and never a scope. (Feature faster-gates-for-low-risk-changes) While a feature
+      is active (`status.feature` set), MODULE, FAST and COVERAGE_REPORT steps get
+      `scope_module=M` with `adopt=False`; journeys stay adoption-only.
     - Step verdicts: exit 0 → pass, else fail; preflight exit 2 → `ABORTED` and nothing more runs
       (in ALL: no later part either). A setup failure stops that part's remaining steps, its
       journeys included (ALL goes on with the next part). build_test (and build_test_fast) gives a `TESTS` step and, on a
@@ -1953,7 +1980,8 @@ the `python_service` stack.)
     - Verdict: ABORTED if any step aborted, else FAIL if any failed, else PASS. Recording (MODULE,
       ALL, AFTER_MERGE, not `skip_coverage`): `git.is_clean(root)` before the first step and after
       the last, verdict PASS → `passes.record(app, git.head(root, "HEAD"), current branch,
-      command, parts run)` (no commit at HEAD → `BullError("no commit at HEAD", "commit before
+      command, parts run, scope)` (scope `MODULE` for a MODULE run with a scope module, else
+      `FULL`; a recorded `MODULE`-scope run's note is "module tests only") (no commit at HEAD → `BullError("no commit at HEAD", "commit before
       recording a gate pass")`) with command "gates <M>", "gates --all" or "gates --after-merge
       <branch>"; notes, the first that applies: failed/aborted → "not recorded: gates failed";
       skip_coverage → "not recorded: coverage skipped"; dirty → "not recorded: working tree has
@@ -1983,8 +2011,9 @@ the `python_service` stack.)
     `git.changed_paths(root, head, "HEAD")` path is bookkeeping → that record, else None. A
     bookkeeping entry ending in `/` matches paths under it; otherwise the exact path or paths
     under `<entry>/`. LiveGates: a record → `passes.record` for HEAD with the record's parts and
-    command "gates --after-merge <branch>", a `GateRun` with no steps, tests_run 0, recorded
-    True, note "merge holds the gated code"; None → an ALL run whose request stays AFTER_MERGE.
+    scope and command "gates --after-merge <branch>", a `GateRun` with no steps, tests_run 0,
+    recorded True, note "merge holds the gated code" (plus "; module tests only" when the scope is
+    `MODULE`); None → an ALL run whose request stays AFTER_MERGE.
   - journeys.py (unit 4): `JourneyRunner(runner: Runner, steps: LiveSteps, clock: Clock, sleep:
     Callable[[float], None] = time.sleep, free_port: Callable[[], int] = <bind 127.0.0.1:0>)`;
     `run(part: Part, stack: Stack, env: Mapping[str, str], values: Mapping[str, str], results:
@@ -2140,6 +2169,7 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py | merge_guard.py, protection.py | usage_guard.py, session.py, dispatch.py
 - Changes (module-tag-and-branch-share-a-name): merge_guard.py
 - Changes (gui): Contracts/__init__.py, session.py, dispatch.py
+- Changes (faster-gates-for-low-risk-changes): merge_guard.py
 - Contract changes (gui): `HookKind` gains `HUMAN_REPLY = "human-reply"` and `STOP = "stop"`.
 - Protocol (draft; lives in `Contracts/`):
   ```python
@@ -2199,7 +2229,11 @@ the `python_service` stack.)
     (`git.tags(root, name)` holds it exactly) → block "<ref> names both a branch and a tag; git
     would merge the tag: use `git merge refs/heads/<ref>`"; a target `refs/heads/<name>` is
     explicit (never ambiguous) and counts as branch `<name>` for the module-branch check; unknown ref → block "unknown ref <ref>"; no pass record for its head sha → block "no recorded full
-    gate pass for <ref> at <sha>: run `bull gates …`"; a module branch whose module has reference
+    gate pass for <ref> at <sha>: run `bull gates …`"; (feature faster-gates-for-low-risk-changes)
+    when the current branch is the trunk (`refs.trunk`), a record whose scope is `module` → block
+    "<ref> at <sha> has only a module pass; merging into <trunk> needs a full pass: run `bull gates
+    --all` on <ref>" (merges into a feature or adoption base accept either scope; a detached HEAD
+    counts as not the trunk); a module branch whose module has reference
     tests and no scan → block "record the reference-test scan for <M> first" (the module's
     `reference_tests` and scan are read from the `.bull/status.json` at the target's head sha, via
     gitrepo `show_file`, because the scan is recorded on the module branch and reaches the base only
@@ -2225,6 +2259,7 @@ the `python_service` stack.)
 - Changes (accept-tests-for-defensive-error): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md, agents/reviewer.md, agents/coverage-analyst.md
 - Changes (module-tag-and-branch-share-a-name): orchestrator.md
 - Changes (gui): orchestrator.md
+- Changes (faster-gates-for-low-risk-changes): orchestrator.md, commands/build.md, commands/feature.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -2297,6 +2332,17 @@ the `python_service` stack.)
       "auto-approved (defensive)" decisions-log line since the last acceptance (the
       `app-accepted` tag, or the trunk for a feature) and asks whether any should be removed; a
       removal goes back through the owning module (spec line deleted, code and test removed).
+  - Module-only passes (feature faster-gates-for-low-risk-changes): the orchestrator's Safeguards
+    say the merge guard needs a recorded gate pass for the branch's head, and a full one (from
+    `bull gates --all`, or a first-build `bull gates <M>`) to merge into the trunk. Stage 5 step 5
+    says `bull gates <M>` runs the whole suite plus coverage in the first build, and only the
+    module's own tests plus coverage during a feature (an adoption keeps its scoped run with
+    journeys); in both it is the run that records the pass the module's merge needs. The Feature
+    cycle section adds that module merges inside a feature need only the module's own pass, and
+    the full suite runs once, at acceptance, before the merge to the trunk. `commands/build.md`
+    says the same where it names the pass; `commands/feature.md` stage 6 notes that acceptance's
+    `bull gates --all` is the feature's first full run, so failures in other modules' tests can
+    show up there, and they go to the owning module as in verify.
 - Construction (internal; not contracts):
   - plugin_files.py: `LivePluginText(root: Path | None = None)`; `root` defaults to the module's own
     folder (`Path(__file__).parent`). files: `orchestrator.md`, `commands/*.md`, `agents/*.md` under
@@ -3074,3 +3120,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-28: gui, appinit review finding — `bull apps forget` also tries the path with symlinks resolved when the normalized path isn't listed (`record` stores resolved paths, so on macOS `forget /tmp/x` missed `/private/tmp/x`). appinit reopened for the fix on its own branch, as for stack-for-the-gui's verify fix. No contract change — approved by Nicholas Johnson
 - 2026-11-28: gui, appinit coverage triage (forget fix) — auto-approved (defensive): `apps forget` whose path can't be resolved (`OSError`, or `RuntimeError` for a symlink loop) counts as not listed → the usual "not registered" BullError, nothing written.
 - 2026-11-28: gui verify review findings — (1) hooks: session start's activity write is best effort, so a failed write no longer replaces the start-up context with "could not run"; (2) appinit: `bull open --tmux` refuses a launch argument or app path ending in `;` (tmux would split the command there); (3) status: `bull status asking` with neither a question nor `--clear` says "give a question or --clear (not both)". Each module reopened for its fix on its own branch, as for the forget fix. No contract change. The journey gate's "0 tests run" count stays queued as journey-gate-test-count — approved by Nicholas Johnson
+- 2026-11-28: feature faster-gates-for-low-risk-changes — split in four (human): this feature keeps only the module-only merge pass; merge-queue-and-night-run, tweak-flow and push-after-merge are queued after it. Human decided: while a feature is active, `bull gates <M>` (and `--coverage-report`) runs only the module's tests with coverage (`BULL_SCOPE_MODULE`, already honored by every stack) and records a pass with scope `module`; the merge guard accepts it for merges into the feature base and requires a `full` pass to merge into the trunk, so acceptance's `bull gates --all` is the full run; `--after-merge` copies the branch record's scope and its fallback stays `--all`. The first build and adoptions are unchanged. Contract change: gates `PassScope`, `PassRecord.scope`, `PassRecords.record(..., scope)`; gate-pass record gains `scope` (missing → `full`, format stays 1). Journey 4 gains the module-only variant. gates, hooks (merge_guard.py), plugin_text — awaiting approval
