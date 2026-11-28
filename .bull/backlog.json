@@ -248,6 +248,14 @@
       "slug": "gui-docs-mode",
       "state": "queued",
       "title": "GUI docs mode"
+    },
+    {
+      "added": "2026-11-28T18:06:36Z",
+      "brief": "docs/features/windows-support-2.md",
+      "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
+      "slug": "windows-support-2",
+      "state": "dropped",
+      "title": "Windows support"
     }
   ]
 }
