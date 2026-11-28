@@ -92,7 +92,38 @@ def test_pre_tool_use_on_read_tools_runs_before_read(tmp_path: Path) -> None:
         "bull hook before-edit",
         "bull hook before-read",
         "bull hook agent-end",
+        "bull hook human-reply",
+        "bull hook stop",
     ],
 )
 def test_every_hook_command_is_present(tmp_path: Path, command: str) -> None:
     assert command in [c for _, _, c in _entries(tmp_path)]
+
+
+def test_user_prompt_submit_runs_human_reply(tmp_path: Path) -> None:
+    entries = _entries(tmp_path)
+    assert [c for e, _, c in entries if e == "UserPromptSubmit"] == [
+        "bull hook human-reply"
+    ]
+
+
+def test_post_tool_use_on_ask_user_question_runs_human_reply(tmp_path: Path) -> None:
+    entries = _entries(tmp_path)
+    assert [(t, c) for e, t, c in entries if e == "PostToolUse"] == [
+        ({"AskUserQuestion"}, "bull hook human-reply")
+    ]
+
+
+def test_stop_runs_bull_hook_stop(tmp_path: Path) -> None:
+    entries = _entries(tmp_path)
+    assert [c for e, _, c in entries if e == "Stop"] == ["bull hook stop"]
+
+
+def test_new_hooks_use_claude_code_command_shape(tmp_path: Path) -> None:
+    dest = LiveProvider(MockPluginText()).render_plugin(
+        tmp_path / "plugin", MockSettings(), "1.0.0"
+    )
+    hooks = json.loads((dest / "hooks" / "hooks.json").read_text("utf-8"))["hooks"]
+    for event in ("UserPromptSubmit", "PostToolUse", "Stop"):
+        for group in hooks[event]:
+            assert all(h["type"] == "command" for h in group["hooks"])
