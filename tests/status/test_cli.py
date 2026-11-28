@@ -398,14 +398,20 @@ def test_asking_clear_clears_the_question(rig: Rig) -> None:
     assert rig.session.state.asking is None
 
 
-def test_asking_with_a_question_and_clear_is_a_usage_error(rig: Rig) -> None:
+def test_asking_with_a_question_and_clear_is_a_usage_error(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert run_for_code(rig, "asking", "why?", "--clear") == 2
     assert rig.session.calls == []
+    assert "give a question or --clear (not both)" in capsys.readouterr().err
 
 
-def test_asking_with_neither_is_a_usage_error(rig: Rig) -> None:
+def test_asking_with_neither_is_a_usage_error(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert run_for_code(rig, "asking") == 2
     assert rig.session.calls == []
+    assert "give a question or --clear (not both)" in capsys.readouterr().err
 
 
 def test_asking_with_an_empty_question_is_refused_with_the_reason(rig: Rig) -> None:
