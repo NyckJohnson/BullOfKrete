@@ -15,15 +15,24 @@ from bull.Modules.foundation.mocks import sample_layout
 from bull.Modules.gitrepo.mocks import MockGit
 from bull.Modules.status.Contracts import (
     ActiveFeature,
+    Activity,
+    Asking,
     Mode,
     Plan,
     PlanItem,
+    SessionState,
     Track,
     Waiting,
 )
-from bull.Modules.status.mocks import SAMPLE_TIME, MockRefs, MockStatusStore
+from bull.Modules.status.mocks import (
+    SAMPLE_TIME,
+    MockRefs,
+    MockSessionStore,
+    MockStatusStore,
+)
 from bull.Modules.status.model import status_to_json
 from bull.Modules.status.summary import LiveProgress
+from bull.Modules.usage.mocks import MockUsage
 
 APP = sample_layout(Path("/tmp/apps/tally"))
 
@@ -33,8 +42,15 @@ class Rig:
         self.store = MockStatusStore()
         self.refs = MockRefs()
         self.git = MockGit()
+        self.usage = MockUsage()
+        self.session = MockSessionStore()
         self.progress = LiveProgress(
-            app=APP, store=self.store, refs=self.refs, git=self.git
+            app=APP,
+            store=self.store,
+            refs=self.refs,
+            git=self.git,
+            usage=self.usage,
+            session=self.session,
         )
 
 
@@ -180,6 +196,110 @@ def test_as_json_counts_zero_units_for_an_empty_status() -> None:
     assert data["units_total"] == 0
 
 
+# --- feature gui: the open question, public JSON ---------------------------------------
+
+
+def test_summary_shows_the_open_question_with_its_time(rig: Rig) -> None:
+    lines = rig.progress.summary().splitlines()
+    asking = [line for line in lines if line.startswith("Asking:")]
+    assert len(asking) == 1
+    assert "approve the Counter contract change?" in asking[0]
+    assert "(since " in asking[0]
+    assert "2026-11-07" in asking[0]
+
+
+def test_summary_without_an_open_question_has_no_asking_line(rig: Rig) -> None:
+    rig.session.state = replace(rig.session.state, asking=None)
+    assert "Asking:" not in rig.progress.summary()
+
+
+def test_as_json_has_schema_version_one(rig: Rig) -> None:
+    assert rig.progress.as_json()["schema_version"] == 1
+
+
+def test_as_json_usage_is_the_latest_sample_without_format(rig: Rig) -> None:
+    sample = rig.usage.sample
+    assert sample is not None
+    usage = rig.progress.as_json()["usage"]
+    assert isinstance(usage, dict)
+    assert "format" not in usage
+    assert usage["five_hour"] == sample.five_hour
+    assert usage["weekly"] == sample.weekly
+    assert usage["context"] == sample.context
+    assert usage["time"] == sample.time.isoformat().replace("+00:00", "Z")
+    assert set(usage) == {
+        "time",
+        "five_hour",
+        "weekly",
+        "five_hour_resets",
+        "weekly_resets",
+        "context",
+    }
+
+
+def test_as_json_usage_times_use_the_z_form(rig: Rig) -> None:
+    usage = rig.progress.as_json()["usage"]
+    assert isinstance(usage, dict)
+    for key in ("time", "five_hour_resets", "weekly_resets"):
+        value = usage[key]
+        assert value is None or (isinstance(value, str) and value.endswith("Z"))
+
+
+def test_as_json_usage_is_null_without_a_sample(rig: Rig) -> None:
+    rig.usage.sample = None
+    data = rig.progress.as_json()
+    assert "usage" in data
+    assert data["usage"] is None
+
+
+def test_as_json_session_carries_the_question_and_activity(rig: Rig) -> None:
+    assert rig.progress.as_json()["session"] == {
+        "asking": {
+            "what": "approve the Counter contract change?",
+            "since": "2026-11-07T12:00:00Z",
+        },
+        "activity": "idle",
+        "activity_since": "2026-11-07T12:00:00Z",
+    }
+
+
+def test_as_json_session_with_working_activity_and_no_question(rig: Rig) -> None:
+    rig.session.state = SessionState(None, Activity.WORKING, SAMPLE_TIME)
+    assert rig.progress.as_json()["session"] == {
+        "asking": None,
+        "activity": "working",
+        "activity_since": "2026-11-07T12:00:00Z",
+    }
+
+
+def test_as_json_session_is_never_null_for_an_empty_state(rig: Rig) -> None:
+    rig.session.state = SessionState(None, None, None)
+    assert rig.progress.as_json()["session"] == {
+        "asking": None,
+        "activity": None,
+        "activity_since": None,
+    }
+
+
+def test_as_json_keeps_the_existing_keys(rig: Rig) -> None:
+    data = rig.progress.as_json()
+    assert data["mode"] == "app"
+    assert data["units_done"] == 1
+    assert data["units_total"] == 3
+    assert data["next"] == rig.progress.next_step().text
+    for key in status_to_json(rig.store.status):
+        assert key in data
+
+
+def test_as_json_asking_since_is_the_question_time() -> None:
+    rig = Rig()
+    later = SAMPLE_TIME.replace(hour=15, minute=30)
+    rig.session.state = SessionState(Asking("ok?", later), None, None)
+    session = rig.progress.as_json()["session"]
+    assert isinstance(session, dict)
+    assert session["asking"] == {"what": "ok?", "since": "2026-11-07T15:30:00Z"}
+
+
 # --- tags --------------------------------------------------------------------------------
 
 
@@ -289,9 +409,21 @@ class DisagreeingStore(MockStatusStore):
 def test_progress_follows_the_loaded_status_when_mode_disagrees() -> None:
     store = DisagreeingStore()
     expected = LiveProgress(
-        app=APP, store=MockStatusStore(), refs=MockRefs(), git=MockGit()
+        app=APP,
+        store=MockStatusStore(),
+        refs=MockRefs(),
+        git=MockGit(),
+        usage=MockUsage(),
+        session=MockSessionStore(),
     )
-    actual = LiveProgress(app=APP, store=store, refs=MockRefs(), git=MockGit())
+    actual = LiveProgress(
+        app=APP,
+        store=store,
+        refs=MockRefs(),
+        git=MockGit(),
+        usage=MockUsage(),
+        session=MockSessionStore(),
+    )
     assert actual.summary() == expected.summary()
     assert actual.next_step() == expected.next_step()
     assert actual.as_json() == expected.as_json()
