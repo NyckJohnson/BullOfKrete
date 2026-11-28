@@ -2483,9 +2483,11 @@ the `python_service` stack.)
     - entries: one `AppEntry` per registered path, sorted by name, then path: `name` = the folder's
       name, `exists` = the folder exists, `tmux_session` = `Tmux.session_name(path)`, `running` =
       `Tmux.running(…)` (false when tmux isn't installed). No registry file → empty list.
-    - forget(path): `path` made absolute (`~` expanded, normalized; the folder may be gone); not
-      listed → `BullError` "<path> is not registered", fix "see `bull apps`"; removes the entry only,
-      never the folder.
+    - forget(path): `path` made absolute (`~` expanded, normalized; the folder may be gone); when
+      that path is not listed, its resolved form (symlinks followed as far as they exist, as
+      `record` stores paths) is tried too, so `/tmp/x` finds `/private/tmp/x` on macOS; neither
+      listed → `BullError` "<path> is not registered" (the path as given, made absolute), fix "see
+      `bull apps`"; removes the matching entry only, never the folder.
     - The file (apps.json, see Data models) is written atomically; invalid JSON, a wrong shape → a
       `FileFormatError` naming it; a `format` above 1 → `BullError` naming it, fix "upgrade bull".
   - Tmux (feature gui):
@@ -3054,3 +3056,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-27: feature gui (prerequisites only; the GUI app, pending-edits queue and docs mode are follow-on features) — per-user app registry (`apps.json` in the user config folder; `bull init` and `bull open` record, `bull apps [--json]`, `apps forget`); machine-local session state in `.bull/run/session.json` (the open question from `bull status asking`, cleared by a `human-reply` hook on UserPromptSubmit and on an answered question prompt; activity idle/working from the `stop` and `human-reply` hooks; session start clears a stale question); `bull status --json` and `bull apps --json` become public formats with `schema_version` 1, the former adding the latest usage sample and the session state; `bull open --tmux` runs the session in tmux `bull-<folder>-<hash>` (attach if running; tmux optional, listed by `doctor`). New journey 14. Session file moved from the discussed `.bull/session.json` into the already-ignored `.bull/run/` so existing apps need no `.gitignore` change. Contract changes: status (session types, `SessionStore`), hooks (`HookKind` +2), appinit (registry, tmux, `DoctorReport.optional`, `open_argv(tmux=)`) — approved by Nicholas Johnson
 - 2026-11-27: gui, status unit 4 — `LiveProgress` and `status_cli.register` gain `usage`/`session` before the cli module is rebuilt, so the status branch also updates the three call sites in cli/wiring.py (passing `LiveUsage` and a `LiveSessionStore`) to keep the suite green; hooks unit 3 does the same for `SessionStart` and `LiveHooks` (one `LiveSessionStore` in the hooks builder). wiring.py stays in cli's `Changes (gui)` for the rest. Internal wiring, no contract change.
 - 2026-11-27: gui, appinit unit 2 — `LiveAppInit`, `LiveDoctor` and `appinit_cli.register` gain the registry/tmux arguments before the cli module is rebuilt, so the appinit branch also updates their call sites in cli/wiring.py (a `LiveAppRegistry` and a `LiveTmux`, `env=os.environ`, `err=sys.stderr`), as for status unit 4. Until unit 3, `_record` catches every exception from the registry (it only warns); unit 3 narrows it. Internal wiring, no contract change.
+- 2026-11-28: gui, appinit review finding — `bull apps forget` also tries the path with symlinks resolved when the normalized path isn't listed (`record` stores resolved paths, so on macOS `forget /tmp/x` missed `/private/tmp/x`). appinit reopened for the fix on its own branch, as for stack-for-the-gui's verify fix. No contract change — approved by Nicholas Johnson
