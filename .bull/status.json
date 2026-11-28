@@ -10,7 +10,9 @@
   ],
   "feature": {
     "applied_contracts": [],
-    "checkpoints": [],
+    "checkpoints": [
+      "outline-approved"
+    ],
     "slug": "faster-gates-for-low-risk-changes",
     "stage": 2
   },
@@ -598,7 +600,7 @@
         "not_in_spec": 0,
         "time": "2026-11-24T00:55:09.583458Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -608,7 +610,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -619,7 +621,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -629,7 +631,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -758,7 +760,7 @@
         "not_in_spec": 0,
         "time": "2026-11-24T01:09:05.152704Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -778,7 +780,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -807,7 +809,7 @@
         "not_in_spec": 0,
         "time": "2026-11-23T21:43:12.502406Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -827,7 +829,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 2,
@@ -851,7 +853,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 2,

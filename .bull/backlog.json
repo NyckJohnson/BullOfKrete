@@ -288,6 +288,14 @@
       "slug": "gui-docs-mode",
       "state": "queued",
       "title": "GUI docs mode"
+    },
+    {
+      "added": "2026-11-28T23:04:33Z",
+      "brief": "docs/features/find-redundant-tests.md",
+      "description": "report tests whose covered lines are entirely covered by other tests (per-test coverage), possibly mutation testing; details to discuss",
+      "slug": "find-redundant-tests",
+      "state": "queued",
+      "title": "Find redundant tests"
     }
   ]
 }
