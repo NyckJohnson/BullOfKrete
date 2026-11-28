@@ -901,3 +901,104 @@ def test_open_argv_tmux_refuses_a_folder_that_is_not_an_app(env: Env) -> None:
     with pytest.raises(BullError):
         env.make().open_argv(env.root, [], tmux=True)
     assert "render_plugin" not in env.names(env.provider.calls)
+
+
+# --- open_argv with tmux refuses a trailing ';' (feature gui) ---------------------------
+
+SEMI_MESSAGE = "ends with `;`, which tmux reads as a command separator"
+SEMI_FIX = "drop the trailing `;`, or run `bull open` without `--tmux`"
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_open_argv_tmux_refuses_an_argument_ending_in_a_semicolon(
+    env: Env, inside: bool
+) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    if inside:
+        env.environ["TMUX"] = "/tmp/tmux-501/default,123,0"
+    with pytest.raises(BullError) as raised:
+        env.make().open_argv(env.root, ["--resume", "x;"], tmux=True)
+    assert "x;" in raised.value.message
+    assert SEMI_MESSAGE in raised.value.message
+    assert SEMI_FIX in raised.value.fix
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_open_argv_semicolon_refusal_renders_nothing(env: Env, inside: bool) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    if inside:
+        env.environ["TMUX"] = "x"
+    with pytest.raises(BullError):
+        env.make().open_argv(env.root, [";"], tmux=True)
+    assert "render_plugin" not in env.names(env.provider.calls)
+
+
+def test_open_argv_tmux_refuses_a_bare_semicolon_argument(env: Env) -> None:
+    env.app_at(env.root)
+    with pytest.raises(BullError) as raised:
+        env.make().open_argv(env.root, [";"], tmux=True)
+    assert SEMI_MESSAGE in raised.value.message
+
+
+def test_open_argv_tmux_refuses_an_app_root_path_ending_in_a_semicolon(
+    env: Env,
+) -> None:
+    root = env.root / "app;"
+    root.mkdir()
+    env.app_at(root)
+    env.tmux.running_names = set()
+    with pytest.raises(BullError) as raised:
+        env.make().open_argv(root, [], tmux=True)
+    assert SEMI_MESSAGE in raised.value.message
+    assert SEMI_FIX in raised.value.fix
+    assert "render_plugin" not in env.names(env.provider.calls)
+
+
+def test_open_argv_tmux_refuses_a_semicolon_root_when_a_session_is_running(
+    env: Env,
+) -> None:
+    root = env.root / "app;"
+    root.mkdir()
+    env.app_at(root)
+    env.tmux.running_names = {env.tmux.session_name(root)}
+    with pytest.raises(BullError) as raised:
+        env.make().open_argv(root, [], tmux=True)
+    assert SEMI_MESSAGE in raised.value.message
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_open_argv_tmux_allows_a_semicolon_in_the_middle_of_an_argument(
+    env: Env, inside: bool
+) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    if inside:
+        env.environ["TMUX"] = "x"
+    argv = env.make().open_argv(env.root, ["a;b"], tmux=True)
+    assert "a;b" in argv
+
+
+def test_open_argv_tmux_missing_error_comes_before_the_semicolon_error(
+    env: Env,
+) -> None:
+    env.app_at(env.root)
+    env.tmux.is_available = False
+    with pytest.raises(BullError) as raised:
+        env.make().open_argv(env.root, ["x;"], tmux=True)
+    assert "tmux is not installed" in raised.value.message
+
+
+def test_open_argv_without_tmux_does_not_refuse_a_trailing_semicolon(env: Env) -> None:
+    env.app_at(env.root)
+    argv = env.make().open_argv(env.root, ["x;"], tmux=False)
+    assert argv == _launch(env, ["x;"])
+
+
+def test_open_argv_without_tmux_does_not_refuse_a_semicolon_root(env: Env) -> None:
+    root = env.root / "app;"
+    root.mkdir()
+    env.app_at(root)
+    argv = env.make().open_argv(root, [], tmux=False)
+    assert argv == ["claude", "--plugin-dir", str(sample_layout(root).plugin_dir)]

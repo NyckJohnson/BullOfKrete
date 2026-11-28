@@ -34,6 +34,8 @@ _TMUX_FIX = (
     "install tmux (for example `brew install tmux` or `apt install tmux`), "
     "or run `bull open` without `--tmux`"
 )
+_TMUX_SEMICOLON = "{arg} ends with `;`, which tmux reads as a command separator"
+_TMUX_SEMICOLON_FIX = "drop the trailing `;`, or run `bull open` without `--tmux`"
 
 
 class LiveAppInit(AppInit):
@@ -239,7 +241,8 @@ class LiveAppInit(AppInit):
 
         Raises:
             BullError: `path` is not in a bull app or stack repo; an app's file formats are
-                not current (`formats` errors); with `tmux`, tmux is not installed.
+                not current (`formats` errors); with `tmux`, tmux is not installed, or
+                an element of the launch argv or the app's root path ends with `;`.
         """
         root = path.absolute()
         app = self._layouts.find(root)
@@ -253,30 +256,40 @@ class LiveAppInit(AppInit):
             self._formats.check(app)
         if tmux and not self._tmux.available():
             raise BullError(_TMUX_MISSING, _TMUX_FIX)
-        self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
         if not tmux:
+            self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
             return self._launch_argv(app, extra)
-        return self._tmux_argv(app, extra)
+        # The launch argv is built without rendering, so the `;` check runs before
+        # anything is rendered or recorded.
+        launch = self._provider.launch_argv(app, extra)
+        _refuse_trailing_semicolon([*launch, str(app.root)])
+        self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
+        return self._tmux_argv(app, launch)
+
+    def _render(self, app: AppLayout) -> None:
+        """Render the app's plugin folder."""
+        self._provider.render_plugin(app.plugin_dir, self._settings(app), self._version)
 
     def _launch_argv(self, app: AppLayout, extra: Sequence[str]) -> list[str]:
         """Render the plugin, then return the provider's launch argv."""
-        self._provider.render_plugin(app.plugin_dir, self._settings(app), self._version)
+        self._render(app)
         return self._provider.launch_argv(app, extra)
 
-    def _tmux_argv(self, app: AppLayout, extra: Sequence[str]) -> list[str]:
+    def _tmux_argv(self, app: AppLayout, launch: list[str]) -> list[str]:
         """Attach to the app's tmux session, or start it around the launch argv.
 
         A running session keeps the plugin it started with, so attaching renders nothing.
         Inside tmux (`TMUX` set), attaching becomes `switch-client`, and a new session starts
         detached and is switched to in the same tmux command.
-        Callers check `tmux.available()` first.
+        `launch` is the provider's launch argv; the plugin is rendered only when a new
+        session starts. Callers check `tmux.available()` and trailing `;` first.
         """
         name = self._tmux.session_name(app.root)
         inside = bool(self._env.get("TMUX"))
         if self._tmux.running(name):
             verb = "switch-client" if inside else "attach-session"
             return ["tmux", verb, "-t", f"={name}"]
-        launch = self._launch_argv(app, extra)
+        self._render(app)
         session = ["-s", name, "-c", str(app.root), *launch]
         if inside:
             return [
@@ -308,6 +321,17 @@ class LiveAppInit(AppInit):
     def _is_stack_repo(self, app: AppLayout) -> bool:
         data = self._files.read_json(app.status_file)
         return isinstance(data, dict) and data.get("kind") == "stack"
+
+
+def _refuse_trailing_semicolon(args: Sequence[str]) -> None:
+    """Raise `BullError` for the first of `args` ending in `;`.
+
+    tmux splits its own argv into separate commands at an argument ending in `;`, so such an
+    argument would silently cut the launch command short.
+    """
+    for arg in args:
+        if arg.endswith(";"):
+            raise BullError(_TMUX_SEMICOLON.format(arg=arg), _TMUX_SEMICOLON_FIX)
 
 
 def _same(a: Path, b: Path) -> bool:
