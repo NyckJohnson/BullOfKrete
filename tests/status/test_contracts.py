@@ -11,7 +11,9 @@ import pytest
 from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.status.Contracts import (
     ActiveFeature,
+    Activity,
     Approval,
+    Asking,
     Mode,
     ModuleState,
     ModuleStatus,
@@ -22,6 +24,8 @@ from bull.Modules.status.Contracts import (
     Progress,
     Refs,
     ScanRecord,
+    SessionState,
+    SessionStore,
     Status,
     StatusError,
     StatusStore,
@@ -211,3 +215,31 @@ def test_optional_status_parts_can_be_none() -> None:
 def test_protocol_declares_its_members(proto: type, members: list[str]) -> None:
     for member in members:
         assert callable(getattr(proto, member)), member
+
+
+def test_activity_values_are_idle_and_working() -> None:
+    assert {a.name: a.value for a in Activity} == {"IDLE": "idle", "WORKING": "working"}
+
+
+def test_asking_is_frozen_with_what_and_since() -> None:
+    since = datetime(2026, 11, 7, tzinfo=UTC)
+    asking = Asking("approve?", since)
+    assert (asking.what, asking.since) == ("approve?", since)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        asking.what = "x"  # type: ignore[misc]
+
+
+def test_session_state_is_frozen_with_its_fields() -> None:
+    assert [f.name for f in dataclasses.fields(SessionState)] == [
+        "asking",
+        "activity",
+        "activity_since",
+    ]
+    state = SessionState(None, None, None)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        state.asking = None  # type: ignore[misc]
+
+
+def test_session_store_declares_its_members() -> None:
+    for member in ["load", "ask", "clear_asking", "set_activity"]:
+        assert callable(getattr(SessionStore, member)), member
