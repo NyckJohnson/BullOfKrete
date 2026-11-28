@@ -16,6 +16,13 @@ from bull.Modules.hooks.merge_guard import MergeGuard
 from bull.Modules.hooks.protection import Protection
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
+from bull.Modules.status.Contracts import Activity
+from bull.Modules.status.mocks import (
+    MockProgress,
+    MockSessionStore,
+    MockStatusStore,
+    sample_status,
+)
 
 
 class _SpyMergeGuard(MergeGuard):
@@ -70,14 +77,16 @@ class _Rig:
         self.protection = _SpyProtection(HookDecision(False, "protection-says-no"))
         self.usage = _SpyUsageGuard(HookDecision(False, "usage-says-no"))
         self.session = _SpySession(HookDecision(True, "session-context"))
+        self.store = MockSessionStore()
         self.hooks = LiveHooks(
-            layouts=self.layouts,
-            session=self.session,
-            usage_guard=self.usage,
-            merge_guard=self.merge,
-            protection=self.protection,
-            events=self.events,
-            files=self.files,
+            self.layouts,
+            self.session,
+            self.usage,
+            self.merge,
+            self.protection,
+            self.events,
+            self.files,
+            self.store,
         )
 
     def event(
@@ -107,6 +116,7 @@ def test_outside_a_bull_app_every_hook_allows_with_an_empty_message(
     assert rig.usage.seen == []
     assert rig.session.seen == []
     assert rig.events.events == []
+    assert rig.store.calls == []
 
 
 def test_the_app_is_looked_up_from_the_event_cwd(tmp_path: Path) -> None:
@@ -230,6 +240,7 @@ def test_in_a_stack_repo_every_hook_allows_with_an_empty_message(
     assert rig.usage.seen == []
     assert rig.session.seen == []
     assert rig.events.events == []
+    assert rig.store.calls == []
 
 
 def test_a_status_file_of_another_kind_is_not_a_stack_repo(tmp_path: Path) -> None:
@@ -283,13 +294,14 @@ def test_a_failing_event_log_on_agent_end_allows_with_the_message(
 ) -> None:
     rig = _Rig(tmp_path)
     rig.hooks = LiveHooks(
-        layouts=rig.layouts,
-        session=rig.session,
-        usage_guard=rig.usage,
-        merge_guard=rig.merge,
-        protection=rig.protection,
-        events=_FailingEvents(),
-        files=rig.files,
+        rig.layouts,
+        rig.session,
+        rig.usage,
+        rig.merge,
+        rig.protection,
+        _FailingEvents(),
+        rig.files,
+        rig.store,
     )
     decision = rig.hooks.handle(rig.event(HookKind.AGENT_END, agent="code-writer"))
     assert decision.allow
@@ -313,3 +325,72 @@ def test_agent_end_records_the_stripped_agent_name(
     assert decision.allow
     ends = [e for e in rig.events.events if e.kind is EventKind.AGENT_END]
     assert [e.data["agent"] for e in ends] == [recorded]
+
+
+@pytest.mark.parametrize(
+    ("kind", "activity", "clear"),
+    [
+        (HookKind.HUMAN_REPLY, Activity.WORKING, True),
+        (HookKind.STOP, Activity.IDLE, False),
+    ],
+)
+def test_reply_and_stop_record_the_activity_and_allow_silently(
+    tmp_path: Path, kind: HookKind, activity: Activity, clear: bool
+) -> None:
+    rig = _Rig(tmp_path)
+    decision = rig.hooks.handle(rig.event(kind))
+    assert decision == HookDecision(True, "")
+    assert rig.store.calls == [("set_activity", (activity, clear))]
+    assert rig.store.state.activity is activity
+
+
+def test_a_human_reply_clears_the_open_question(tmp_path: Path) -> None:
+    rig = _Rig(tmp_path)
+    rig.store.ask("which one?")
+    rig.hooks.handle(rig.event(HookKind.HUMAN_REPLY))
+    assert rig.store.state.asking is None
+
+
+def test_stop_leaves_an_open_question_in_place(tmp_path: Path) -> None:
+    rig = _Rig(tmp_path)
+    rig.store.ask("which one?")
+    rig.hooks.handle(rig.event(HookKind.STOP))
+    assert rig.store.state.asking is not None
+    assert rig.store.state.asking.what == "which one?"
+
+
+@pytest.mark.parametrize("kind", [HookKind.HUMAN_REPLY, HookKind.STOP])
+def test_a_failing_session_store_allows_reply_and_stop_with_the_message(
+    tmp_path: Path, kind: HookKind
+) -> None:
+    rig = _Rig(tmp_path)
+    rig.store.error = FileFormatError("session.json: invalid JSON", "delete it")
+    decision = rig.hooks.handle(rig.event(kind))
+    assert decision.allow
+    assert decision.message.startswith("bull safeguard could not run:")
+    assert "session.json: invalid JSON" in decision.message
+    assert "delete it" in decision.message
+
+
+def test_a_failing_session_store_allows_session_start_with_the_message(
+    tmp_path: Path,
+) -> None:
+    rig = _Rig(tmp_path)
+    store = MockSessionStore()
+    store.error = FileFormatError("session.json: invalid JSON", "delete it")
+    session = SessionStart(MockStatusStore(sample_status()), MockProgress(), store)
+    hooks = LiveHooks(
+        rig.layouts,
+        session,
+        rig.usage,
+        rig.merge,
+        rig.protection,
+        rig.events,
+        rig.files,
+        store,
+    )
+    decision = hooks.handle(rig.event(HookKind.SESSION_START))
+    assert decision.allow
+    assert decision.message.startswith("bull safeguard could not run:")
+    assert "session.json: invalid JSON" in decision.message
+    assert "delete it" in decision.message

@@ -9,6 +9,7 @@ from bull.Modules.hooks.merge_guard import MergeGuard, merge_targets
 from bull.Modules.hooks.protection import Protection, agent_name
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
+from bull.Modules.status.Contracts import Activity, SessionStore
 
 _ALLOW = HookDecision(True, "")
 
@@ -40,7 +41,9 @@ class LiveHooks(Hooks):
     Outside a bull app, and in a stack repo (status file `kind` is "stack"), every hook
     allows with an empty message. AGENT_END appends an `agent_end` event and allows;
     BEFORE_SHELL without a command allows. If a safeguard raises, guarded kinds block with
-    "bull safeguard could not run: <reason>"; SESSION_START and AGENT_END allow with it.
+    "bull safeguard could not run: <reason>"; the other kinds allow with it.
+    HUMAN_REPLY records the session as working and clears its open question; STOP records
+    it as idle. Both allow with an empty message.
     """
 
     def __init__(
@@ -52,6 +55,7 @@ class LiveHooks(Hooks):
         protection: Protection,
         events: EventLog,
         files: Files,
+        sessions: SessionStore,
     ) -> None:
         self._layouts = layouts
         self._session = session
@@ -60,6 +64,7 @@ class LiveHooks(Hooks):
         self._protection = protection
         self._events = events
         self._files = files
+        self._sessions = sessions
 
     def handle(self, event: HookEvent) -> HookDecision:
         app = self._layouts.find(event.cwd)
@@ -88,6 +93,12 @@ class LiveHooks(Hooks):
             return self._merge_guard.check(app, event.command)
         if kind is HookKind.BEFORE_EDIT or kind is HookKind.BEFORE_READ:
             return self._protection.check(app, event)
+        if kind is HookKind.HUMAN_REPLY:
+            self._sessions.set_activity(Activity.WORKING, clear_asking=True)
+            return _ALLOW
+        if kind is HookKind.STOP:
+            self._sessions.set_activity(Activity.IDLE)
+            return _ALLOW
         # AGENT_END
         self._events.append(EventKind.AGENT_END, agent=agent_name(event.agent))
         return _ALLOW

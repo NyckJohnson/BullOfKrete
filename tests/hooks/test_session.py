@@ -11,23 +11,34 @@ from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.status.Contracts import (
     ActiveFeature,
+    Activity,
     Mode,
     NextStep,
     Pause,
     Track,
     Waiting,
 )
-from bull.Modules.status.mocks import MockProgress, MockStatusStore, sample_status
+from bull.Modules.status.mocks import (
+    MockProgress,
+    MockSessionStore,
+    MockStatusStore,
+    sample_status,
+)
 
 NOW = datetime(2026, 11, 7, 12, 0, 0, tzinfo=UTC)
 
 
 def _start(
-    store: MockStatusStore, progress: MockProgress, tmp_path: Path
+    store: MockStatusStore,
+    progress: MockProgress,
+    tmp_path: Path,
+    session: MockSessionStore | None = None,
 ) -> HookDecision:
     app = sample_layout(tmp_path)
     event = HookEvent(HookKind.SESSION_START, tmp_path, None, None, None, None, ())
-    return SessionStart(store, progress).check(app, event)
+    return SessionStart(
+        store, progress, session if session is not None else MockSessionStore()
+    ).check(app, event)
 
 
 def test_message_names_stage_and_mode(tmp_path: Path) -> None:
@@ -99,3 +110,27 @@ def test_waiting_approval_is_in_the_message(tmp_path: Path) -> None:
     decision = _start(MockStatusStore(status), MockProgress(), tmp_path)
     assert "Counter" in decision.message
     assert "approv" in decision.message
+
+
+def test_session_start_records_the_session_as_idle_and_clears_the_question(
+    tmp_path: Path,
+) -> None:
+    session = MockSessionStore()
+    decision = _start(
+        MockStatusStore(sample_status()), MockProgress(), tmp_path, session
+    )
+    assert decision.allow
+    assert ("set_activity", (Activity.IDLE, True)) in session.calls
+    assert session.state.asking is None
+    assert session.state.activity is Activity.IDLE
+
+
+def test_session_start_message_is_unchanged_by_recording_the_session(
+    tmp_path: Path,
+) -> None:
+    progress = MockProgress()
+    progress.step = NextStep("Counter unit 2: reviewer", Mode.APP)
+    decision = _start(MockStatusStore(sample_status()), progress, tmp_path)
+    lines = decision.message.splitlines()
+    assert lines[0] == "bull: stage 5, mode app"
+    assert lines[-1] == "Next step: Counter unit 2: reviewer"

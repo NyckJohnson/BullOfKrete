@@ -546,17 +546,11 @@ class _LiveWiring:
         )
         refs = LiveRefs(settings, store)
         usage = LiveUsage(app, self.files, settings, self.clock)
-        progress = LiveProgress(
-            app,
-            store,
-            refs,
-            self.git,
-            usage,
-            LiveSessionStore(app, self.files, self.clock),
-        )
+        sessions = LiveSessionStore(app, self.files, self.clock)
+        progress = LiveProgress(app, store, refs, self.git, usage, sessions)
         return LiveHooks(
             self.layouts,
-            SessionStart(store, progress),
+            SessionStart(store, progress, sessions),
             UsageGuard(usage, store, settings, events),
             MergeGuard(
                 self.git, LivePassRecords(self.files, self.clock), refs, store, events
@@ -564,6 +558,7 @@ class _LiveWiring:
             Protection(self.parts, settings),
             events,
             self.files,
+            sessions,
         )
 
 
