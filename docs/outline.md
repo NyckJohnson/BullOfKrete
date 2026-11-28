@@ -169,6 +169,24 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       fails the `interface` gate on the provider side, naming `GET /counts` and the field.
     - Skips (like the python_cli stack tests) when `uv`, `node`, `npm` or Playwright's Chromium is
       missing; it runs `uv sync` and `npm install`, so it needs the network and a few minutes.
+14. **Several apps at a glance** — Dana works on two apps, `tally` and `notes` (the user config
+    folder is a temporary `XDG_CONFIG_HOME`). `bull init ~/apps/tally` records `tally`; `notes` was
+    made before the registry existed (the test removes it from the registry) and appears once Dana
+    runs `bull open --print-command` in it. `bull apps --json` lists both (name, absolute path,
+    kind `app`, `exists` true, a tmux session name `bull-<folder>-<hash>`, `running` false); running
+    `bull open` again changes nothing. In `tally` the orchestrator runs `bull status asking "approve
+    the memo"`: `bull status --json` shows `schema_version` 1, `session.asking.what` "approve the
+    memo" and the latest usage sample (from a `bull statusline` input). `bull hook human-reply`
+    (Claude Code's reply JSON) clears `asking` and records `working`; `bull hook stop` records
+    `idle` with its time. Ends when `bull status --json` shows no question and activity `idle`.
+    - Failure path: Dana deletes the `notes` folder; `bull apps` lists it with `exists` false;
+      `bull apps forget <path>` removes it, and forgetting it again is refused ("not registered").
+    - Failure path: with no `tmux` on `PATH`, `bull open --tmux` is refused with the install fix
+      and launches nothing; `bull doctor` lists tmux as optional and still passes.
+    - With tmux installed: `bull open --tmux --print-command` prints a `tmux new-session` command for
+      the session name `bull apps` gave; once the test starts a stand-in session of that name, `bull
+      apps --json` shows `running` true and `--print-command` prints `tmux attach-session` instead
+      (the test kills its session). This part skips when tmux isn't installed.
 
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
@@ -186,9 +204,10 @@ checks file formats (module `formats`) and settings (module `settings`).
 | Command | Does | Module `cli.py` |
 | --- | --- | --- |
 | `bull init [path] [--adopt] [--stack]` | New app, relink, adoption start, or stack repo | appinit |
-| `bull open [path] [--print-command] [-- <claude args>]` | Render the plugin, launch Claude Code | appinit |
+| `bull open [path] [--tmux] [--print-command] [-- <claude args>]` | Render the plugin, launch Claude Code (in a tmux session with `--tmux`); records the app in the registry | appinit |
+| `bull apps` *json*, `apps forget <path>` | The registry of apps on this machine | appinit |
 | `bull doctor` *json* | Check install and toolchains | appinit |
-| `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|tag <label>`, `status tags` *json* | Pipeline state | status |
+| `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|tag <label>`, `status tags` *json*, `status asking "<what>" / --clear` | Pipeline state; `status asking` sets the session's open question | status |
 | `bull status usage-check` *json* | OK / PAUSE / UNKNOWN | status (uses `usage`) |
 | `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>]`, `plan`, `accept`, `abandon` | Backlog and feature cycle | features |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
@@ -202,7 +221,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull config show [--part p]` *json*, `bull config set <key> <value> [--user\|--part p]` | Settings | settings |
 | `bull migrate` | Upgrade the app's files to the current format | formats |
 | `bull template outline\|backlog\|design` | Print a template | memo (design: stackflow) |
-| `bull hook <session-start\|before-agent\|before-shell\|before-edit\|before-read\|agent-end>` | Hook entry points (stdin JSON from the provider) | hooks (I/O: claude_code) |
+| `bull hook <session-start\|before-agent\|before-shell\|before-edit\|before-read\|agent-end\|human-reply\|stop>` | Hook entry points (stdin JSON from the provider) | hooks (I/O: claude_code) |
 | `bull statusline` | Status line: record usage, print the line | cli (input: claude_code) |
 | `bull help`, `bull --version` | | cli |
 
@@ -228,6 +247,10 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   `foundation` layout helper; no shell strings (`subprocess` with argument lists only) so Windows
   can come later without rework.
 - Needs git and Claude Code on the user's Claude plan; never uses an API key or pay-as-you-go usage.
+  tmux is optional: only `bull open --tmux` needs it (`bull doctor` lists it as optional).
+- Tools outside bull (the planned GUI) read bull's state only through `bull apps --json` and
+  `bull status --json`, whose formats are public and versioned by `schema_version` (see **Data
+  models**).
 - Offline: yes. Accounts: none. Sync: none. No server or network service of its own (the only
   network listeners are service parts bound to 127.0.0.1 during tests: the fixture service, and the
   python_service and Vite servers of the real stacks' self-tests and journey 13).
@@ -258,7 +281,6 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
 ## Later features
 - Windows support: hooks, paths and git behave differently; macOS and Linux first. v2.0 avoids needless POSIX-only assumptions.
 - Phone notifications: send pipeline updates (paused, blocked, waiting for approval, module done) to the user's phone. Wanted soon after v2.0; first feature that needs a network service.
-- GUI: a view across all apps, reading `--json` output (roadmap item 3); native macOS app or local web dashboard is open.
 - Time report: `bull status time` totals by stage, module, unit, agent and gate step, from the event log (roadmap item 4). Before it ships, reading the log must survive a torn non-UTF-8 write: today foundation's strict `read_text` makes `EventLog.read` fail on the whole file instead of skipping the damaged line (found in events review, 2026-11-08).
 - Settings page: GUI or screen for settings, beyond `bull config show/set` (roadmap item 5).
 - Other AI providers: implementations behind the provider seam (roadmap item 6).
@@ -305,6 +327,7 @@ newline, written atomically. Times are ISO 8601 UTC with `Z`.
 | `.bull/status.json` | yes | `bull` only | pipeline state (below) |
 | `.bull/backlog.json` | yes | `bull` only | feature queue (below) |
 | `.bull/usage.json` | no | `bull statusline` | latest usage sample |
+| `.bull/run/session.json` | no | `bull status asking`, `bull hook session-start\|human-reply\|stop` | the session's open question and activity (below) |
 | `.bull/events.jsonl` | no | every state change, gate step, agent hook | event log |
 | `.bull/passes/<sha>.json` | no | full gate runs | gate-pass records |
 | `.bull/results/<part>/` | no | gates | stack results, coverage data, `failed.txt` (one test id per line) |
@@ -377,6 +400,28 @@ Layer order (later wins): bull default → stack → user (`$XDG_CONFIG_HOME/bul
 `{format: 1, time, five_hour: float|null, weekly: float|null, five_hour_resets: time|null,
 weekly_resets: time|null, context: float|null}` (percentages 0–100; `context` is the session's
 context-window use and may be absent, which reads as null).
+
+### session.json (`.bull/run/session.json`)
+`{format: 1, asking: {what: str, since: time} | null, activity: "idle"|"working"|null,
+activity_since: time|null}`. Machine-local (`.bull/run/` is already git-ignored), so writing it
+never dirties the tree mid-step. Missing or unreadable → no question, activity null.
+
+### apps.json (the per-user app registry)
+Lives in the user config folder (`Layouts.user_config_dir()`, e.g. `~/.config/bull/apps.json`); its
+location is internal: tools read the registry through `bull apps --json`.
+`{format: 1, apps: list[{path: str (absolute), kind: "app"|"stack", added: time}]}`, one entry per
+path.
+
+### Public JSON: `bull status --json` and `bull apps --json`
+Both carry `schema_version: 1`. A field may be added without a new `schema_version`; renaming,
+removing or retyping one needs a new version.
+- `bull status --json` (an app; a stack repo's output is stackflow's, unchanged): the status.json
+  fields, `mode`, `next`, `units_done`, `units_total`, plus `usage` (the latest usage sample as in
+  usage.json without `format`, or null) and `session` (`{asking, activity, activity_since}` as in
+  session.json, never null: missing file → `{asking: null, activity: null, activity_since: null}`).
+- `bull apps --json`: `{schema_version: 1, apps: list[{name: str (folder name), path: str, kind:
+  "app"|"stack", exists: bool, tmux_session: str, running: bool}]}`, sorted by name, then path.
+  `running` is false when tmux isn't installed.
 
 ### events.jsonl
 One JSON object per line: `{time, kind, ...data}`; kinds `status`, `gate_step`, `agent_start`,
@@ -1080,8 +1125,12 @@ the `python_service` stack.)
   active feature or the adoption), modules and units, attempts, pause, approval waits, the
   progress gauge, branch and tag names, and the next step.
 - Depends on: foundation, gitrepo, events, settings, memo, parts, usage
-- Files: Contracts/__init__.py, mocks/__init__.py | model.py, store.py, refs.py | transitions.py, modules.py, next_step.py | summary.py, cli.py
+- Files: Contracts/__init__.py, mocks/__init__.py | model.py, store.py, refs.py | transitions.py, modules.py, next_step.py | summary.py, cli.py | session.py
 - Changes (module-tag-and-branch-share-a-name): summary.py
+- Changes (gui): Contracts/__init__.py, mocks/__init__.py, summary.py, cli.py
+- Contract changes (gui): new `Activity` enum, `Asking` and `SessionState` dataclasses and the
+  `SessionStore` protocol (the session's open question and activity, in `.bull/run/session.json`);
+  `mocks` gains a `MockSessionStore`. Existing declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Mode(Enum): APP = "app"; FEATURE = "feature"; ADOPT = "adopt"
@@ -1183,6 +1232,23 @@ the `python_service` stack.)
       def summary(self) -> str: ...
       def as_json(self) -> dict[str, object]: ...
       def tags(self) -> list[str]: ...
+
+  # feature gui: the session's state, machine-local (`.bull/run/session.json`)
+  class Activity(Enum): IDLE = "idle"; WORKING = "working"
+
+  @dataclass(frozen=True)
+  class Asking:
+      what: str; since: datetime
+
+  @dataclass(frozen=True)
+  class SessionState:
+      asking: Asking | None; activity: Activity | None; activity_since: datetime | None
+
+  class SessionStore(Protocol):
+      def load(self) -> SessionState: ...
+      def ask(self, what: str) -> SessionState: ...
+      def clear_asking(self) -> SessionState: ...
+      def set_activity(self, activity: Activity, clear_asking: bool = False) -> SessionState: ...
   ```
 - Behavior spec:
   - Every change: validate, write `status.json` atomically, append a `status` event (`what`,
@@ -1251,8 +1317,22 @@ the `python_service` stack.)
     commands (`/bull:feature`, `/bull:adopt`). When the current git branch is neither the base nor
     the module branch in progress, the text starts "switch to <branch>, then".
   - summary: stage (and mode), checkpoints, units done/total, each module's state and units,
-    pause/wait, plan, next step.
-  - as_json: the status file's content plus `mode`, `next`, `units_done`, `units_total`.
+    pause/wait, the open question ("Asking: <what> (since <time>)") when there is one, plan, next
+    step.
+  - as_json: the status file's content plus `mode`, `next`, `units_done`, `units_total`, and
+    (feature gui) `schema_version` 1, `usage` (`Usage.latest()` as usage.json's fields without
+    `format`, or null) and `session` (`SessionStore.load()`: `{asking: {what, since} | null,
+    activity: "idle"|"working"|null, activity_since}`), as **Public JSON** in Data models fixes.
+  - SessionStore (feature gui; never touches status.json, never appends events, never needs a clean
+    tree): load: missing file, invalid JSON, a `format` other than 1 or a malformed field → the empty
+    state (no question, activity None); never raises for the file's content. ask(what): `what`
+    trimmed; empty → `StatusError` "say what you are asking"; sets `asking` to it with the clock's
+    time, replacing an earlier question; activity unchanged. clear_asking: `asking` None (already
+    None → writes nothing). set_activity(a, clear_asking): activity `a` with the clock's time, and
+    `asking` None when `clear_asking`. Every write goes through `Files.write_json` (format 1,
+    atomic), keeping the fields it doesn't change.
+  - cli (feature gui): `bull status asking "<what>"` → `SessionStore.ask`, prints "asking: <what>";
+    `--clear` → clear_asking, prints "no open question"; both, or neither → usage error, exit 2.
   - tags: git tags matching the pipeline's names (checkpoints, `done/*`, `module/*`, `feature/*`,
     `adopt/*`, `adopted`), sorted. A finished module's tag is `<prefix>done/<M>` (the orchestrator
     asks `ref tag done/<M>`); `module/*` stays listed for tags made before that.
@@ -1285,9 +1365,13 @@ the `python_service` stack.)
   - next_step.py: pure `next_step(status: Status, mode: Mode, refs: Refs, branch: str | None) ->
     NextStep` (`branch` = current git branch, None when unknown). summary.py (unit 4) holds
     `LiveProgress(store: StatusStore, refs: Refs, git: Git)`, which calls it.
-  - summary.py: `LiveProgress(app: AppLayout, store: StatusStore, refs: Refs, git: Git)`;
-    each call loads the status once and derives the mode from it;
-    next_step uses `git.current_branch(app.root)`; tags uses `git.tags(app.root, …)`.
+  - summary.py: `LiveProgress(app: AppLayout, store: StatusStore, refs: Refs, git: Git, usage:
+    Usage, session: SessionStore)` (feature gui adds the last two); each call loads the status once
+    and derives the mode from it; next_step uses `git.current_branch(app.root)`; tags uses
+    `git.tags(app.root, …)`.
+  - session.py (feature gui): `LiveSessionStore(app: AppLayout, files: Files, clock: Clock)`;
+    the file is `app.run_dir / "session.json"`. cli.py's `register` gains a keyword argument
+    `session: Callable[[], SessionStore]`.
   - cli.py (decisions-log convention): `register(commands, store: Callable[[], StatusStore], refs:
     Callable[[], Refs], progress: Callable[[], Progress], usage: Callable[[], Usage], memo:
     Callable[[], Memo]) -> None` (`memo` = the parsed `docs/outline.md`, built by `cli.wiring`).
@@ -2046,11 +2130,14 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates
 - Files: Contracts/__init__.py, mocks/__init__.py | merge_guard.py, protection.py | usage_guard.py, session.py, dispatch.py
 - Changes (module-tag-and-branch-share-a-name): merge_guard.py
+- Changes (gui): Contracts/__init__.py, session.py, dispatch.py
+- Contract changes (gui): `HookKind` gains `HUMAN_REPLY = "human-reply"` and `STOP = "stop"`.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class HookKind(Enum):
       SESSION_START = "session-start"; BEFORE_AGENT = "before-agent"; BEFORE_SHELL = "before-shell"
       BEFORE_EDIT = "before-edit"; BEFORE_READ = "before-read"; AGENT_END = "agent-end"
+      HUMAN_REPLY = "human-reply"; STOP = "stop"     # feature gui
 
   @dataclass(frozen=True)
   class HookEvent:
@@ -2076,7 +2163,15 @@ the `python_service` stack.)
     that message.
   - Agent names compare by the part after the last `:` (`bull:code-writer` → `code-writer`).
   - SESSION_START: message = stage and mode, the paused unit and reason if paused ("run
-    `/bull:resume`"), the waiting approval if any, and the next step.
+    `/bull:resume`"), the waiting approval if any, and the next step. (Feature gui) It also
+    records the session as idle with no open question (`SessionStore.set_activity(IDLE,
+    clear_asking=True)`): a question left by an earlier session is gone with it.
+  - HUMAN_REPLY (feature gui; the human answered, by a typed message or an answer to a question
+    prompt): `set_activity(WORKING, clear_asking=True)`; allow with an empty message.
+  - STOP (feature gui; the session finished its turn and waits for the human):
+    `set_activity(IDLE)` (an open question stays); allow with an empty message.
+  - HUMAN_REPLY and STOP never block, like SESSION_START and AGENT_END: a failure allows with
+    the "could not run" message. Outside an app and in a stack repo they record nothing.
   - BEFORE_AGENT: usage check PAUSE → block with its reason; waiting for an approval → block
     "waiting for the human to approve the <M> contract change"; UNKNOWN → allow with a warning;
     target `test-writer` or `code-writer` whose prompt mentions the reference folder
@@ -2105,6 +2200,9 @@ the `python_service` stack.)
   - BEFORE_READ: agent `test-writer` or `code-writer` reading a path inside the reference folder →
     block.
   - The reference rules apply only when the reference folder exists.
+- Construction (internal; not contracts; feature gui): `SessionStart` and `LiveHooks` each gain a
+  last argument `session: SessionStore`; `LiveHooks` routes HUMAN_REPLY and STOP to it. cli's
+  wiring builds it for the hook's app, as it builds the hooks' other collaborators.
 - Reference tests: v1-tests/test_merge_guard.py (all); v1-tests/test_parts.py::test_code_writer_kept_out_of_every_part_s_tests
 - Contract: see `docs/api/hooks.md` (generated; do not edit by hand)
 
@@ -2115,6 +2213,7 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py, plugin_files.py | orchestrator.md | commands/discuss.md, commands/outline.md, commands/setup.md, commands/skeleton.md | commands/prototype.md, commands/build.md, commands/verify.md, commands/feature.md | commands/adopt.md, commands/resume.md, commands/status.md, commands/stack.md | agents/skeleton-builder.md, agents/screen-builder.md, agents/test-writer.md, agents/code-writer.md | agents/reviewer.md, agents/coverage-analyst.md, agents/journey-test-writer.md | agents/surveyor.md, agents/legacy-test-scanner.md
 - Changes (accept-tests-for-defensive-error): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md, agents/reviewer.md, agents/coverage-analyst.md
 - Changes (module-tag-and-branch-share-a-name): orchestrator.md
+- Changes (gui): orchestrator.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -2150,6 +2249,12 @@ the `python_service` stack.)
   - test-writer: before it reports, it runs the stack's formatter and lint on the test files it
     wrote or changed and fixes what they find, so a formatting slip never costs a gate attempt
     (stack-neutral wording; the stack's rules name the tools).
+  - Asking state (feature gui): the orchestrator's **Asking the human** section says: before
+    asking the human anything (a question, an approval, a blocked unit, a pause that needs a
+    decision), run `bull status asking "<one line: what you are asking>"`, so tools watching the
+    app can show that it waits for the human; the human's reply clears it by itself (a hook), so
+    there is nothing to clear afterwards. `bull status wait` (contract approvals) is still run as
+    before, as well.
   - Module tags (feature module-tag-and-branch-share-a-name): the orchestrator's stages table says
     each module merged → tag `done/<M>`; Stage 5 step 9 tags with `bull status ref tag done/<M>`.
     Safeguards: the merge guard (and `bull gates --after-merge`) refuses a name that is both a
@@ -2200,9 +2305,9 @@ the `python_service` stack.)
   - Text-rule tests live in `tests/plugin_text/` and run over every real file (they pass on the
     skeleton placeholders and keep holding as units fill the files). Only code spans and fenced
     blocks are checked for commands: the first word after `bull ` is a top-level command of
-    **Commands** (`init open doctor status feature adopt stack stacks gates coverage api part config
+    **Commands** (`init open doctor apps status feature adopt stack stacks gates coverage api part config
     migrate template hook statusline help`, or a flag such as `--version`); for `status`, `feature`,
-    `adopt`, `stack`, `part`, `config`, `template` and `hook` a following bare lowercase word is one
+    `adopt`, `stack`, `part`, `config`, `template`, `hook` and `apps` a following bare lowercase word is one
     of that command's subcommands in the table (`status` may also be followed by a flag or nothing). A word starting with `<` (a placeholder such as `bull <command>` or `bull status <sub>`) is skipped, at either position.
 - Reference tests: v1-tests/test_cli_misc.py::test_every_agent_has_frontmatter_and_its_stack_rules_exist
 - Contract: see `docs/api/plugin_text.md` (generated; do not edit by hand)
@@ -2213,6 +2318,7 @@ the `python_service` stack.)
 - Note: stacks is used for its contract only, for `CheckItem`.
 - Files: Contracts/__init__.py, mocks/__init__.py | plugin.py, hooks_json.py, launch.py | hook_io.py, app_files.py
 - Changes (context-use-in-the-status-line): hook_io.py
+- Changes (gui): hooks_json.py, hook_io.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -2244,7 +2350,9 @@ the `python_service` stack.)
     unchanged.
   - hooks.json maps: SessionStart → `bull hook session-start`; PreToolUse on the agent-launch tool →
     `before-agent`; on Bash → `before-shell`; on Edit/Write/MultiEdit/NotebookEdit → `before-edit`;
-    on Read/Grep/Glob → `before-read`; SubagentStop → `agent-end`.
+    on Read/Grep/Glob → `before-read`; SubagentStop → `agent-end`. (Feature gui) UserPromptSubmit →
+    `human-reply`; PostToolUse on `AskUserQuestion` → `human-reply` (an answer to a question
+    prompt never passes through UserPromptSubmit); Stop → `stop`.
   - launch_argv: `["claude", "--plugin-dir", <app>/.bull/plugin, *extra]`.
   - tool_check: `claude` on PATH → ok with `claude --version`; missing → fix "install Claude Code:
     https://docs.claude.com/claude-code"; `claude --version` failing to run, timing out or exiting
@@ -2254,7 +2362,11 @@ the `python_service` stack.)
     `path`, `notebook_path`); malformed JSON → an allow-everything event of the kind with cwd `.`.
   - hook_output: block → exit 2 with the message on stderr; allow → exit 0, and an allow that
     carries a message (e.g. the unknown-usage warning) prints it on stderr; session start → the
-    message on stdout.
+    message on stdout. (Feature gui) HUMAN_REPLY and STOP always exit 0 with nothing on stdout (on
+    UserPromptSubmit stdout would join the conversation; on Stop exit 2 would keep the session
+    working), any message on stderr, even for a decision that doesn't allow.
+  - parse_hook for HUMAN_REPLY and STOP (feature gui): cwd as for the other kinds; `prompt` from
+    UserPromptSubmit's `prompt` when present; the other fields None or empty.
   - parse_statusline: reads `cwd` (or `workspace.current_dir`) and the rate-limit fields (5-hour and
     7-day used percentage and reset time) when present → UsageSample; absent → usage None. The
     fields are `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and
@@ -2288,9 +2400,15 @@ the `python_service` stack.)
 - Contract: see `docs/api/claude_code.md` (generated; do not edit by hand)
 
 ### appinit
-- Purpose: `bull init`, `bull open`, `bull doctor`.
+- Purpose: `bull init`, `bull open`, `bull doctor`, and (feature gui) the per-user app registry
+  (`bull apps`) and tmux-backed sessions (`bull open --tmux`).
 - Depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code
-- Files: Contracts/__init__.py, mocks/__init__.py | init.py, doctor.py, cli.py
+- Files: Contracts/__init__.py, mocks/__init__.py | init.py, doctor.py, cli.py | registry.py, tmux.py
+- Changes (gui): Contracts/__init__.py, mocks/__init__.py, init.py, doctor.py, cli.py
+- Contract changes (gui): new `AppKind` enum, `AppEntry` dataclass and the `AppRegistry` and `Tmux`
+  protocols; `DoctorReport` gains a last field `optional: tuple[CheckItem, ...] = ()`;
+  `AppInit.open_argv` gains a last parameter `tmux: bool = False`; `mocks` gains
+  `MockAppRegistry` and `MockTmux`.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -2300,15 +2418,33 @@ the `python_service` stack.)
   @dataclass(frozen=True)
   class DoctorReport:
       items: tuple[CheckItem, ...]; stacks: tuple[tuple[str, tuple[CheckItem, ...]], ...]
+      optional: tuple[CheckItem, ...] = ()     # feature gui
       @property
       def ok(self) -> bool: ...
 
   class AppInit(Protocol):
       def init(self, path: Path, adopt: bool = False) -> InitResult: ...
-      def open_argv(self, path: Path, extra: Sequence[str]) -> list[str]: ...
+      def open_argv(self, path: Path, extra: Sequence[str], tmux: bool = False) -> list[str]: ...
 
   class Doctor(Protocol):
       def run(self) -> DoctorReport: ...
+
+  # feature gui
+  class AppKind(Enum): APP = "app"; STACK = "stack"
+
+  @dataclass(frozen=True)
+  class AppEntry:
+      name: str; path: Path; kind: AppKind; exists: bool; tmux_session: str; running: bool
+
+  class AppRegistry(Protocol):
+      def record(self, root: Path, kind: AppKind) -> bool: ...   # True when it wrote
+      def entries(self) -> list[AppEntry]: ...
+      def forget(self, path: Path) -> None: ...
+
+  class Tmux(Protocol):
+      def available(self) -> bool: ...
+      def session_name(self, root: Path) -> str: ...
+      def running(self, name: str) -> bool: ...
   ```
 - Behavior spec:
   - init(path) on a missing or empty folder: creates it, `git init` (branch `main`), `.bull/`
@@ -2337,6 +2473,51 @@ the `python_service` stack.)
   - Doctor.run: items for python ≥ 3.11, `uv`, `git`, the provider's tool check; per stack (all
     non-test stacks) its `requires` tools. `ok` = the core items pass (stack tools are
     informational). CLI exits 1 when not ok and prints each fix.
+  - Registry (feature gui):
+    - Every successful init (new app, relink, adoption start, stack repo) records the root, and so
+      does every open_argv (kind `stack` for a stack repo, else `app`). Recording a path already
+      listed with the same kind writes nothing; with another kind it updates the kind. A registry
+      that can't be read or written never fails init or open: the command prints "warning: could not
+      record this app in the app registry: <reason>" on stderr and goes on.
+    - record(root, kind): the absolute, resolved path; a new entry gets the clock's time as `added`.
+    - entries: one `AppEntry` per registered path, sorted by name, then path: `name` = the folder's
+      name, `exists` = the folder exists, `tmux_session` = `Tmux.session_name(path)`, `running` =
+      `Tmux.running(…)` (false when tmux isn't installed). No registry file → empty list.
+    - forget(path): `path` made absolute (`~` expanded, normalized; the folder may be gone); not
+      listed → `BullError` "<path> is not registered", fix "see `bull apps`"; removes the entry only,
+      never the folder.
+    - The file (apps.json, see Data models) is written atomically; invalid JSON, a wrong shape → a
+      `FileFormatError` naming it; a `format` above 1 → `BullError` naming it, fix "upgrade bull".
+  - Tmux (feature gui):
+    - session_name(root): `bull-<folder>-<hash>`: the folder name with every character outside
+      `A–Z a–z 0–9 _ -` replaced by `-`, and the first 6 hex digits of the SHA-256 of the absolute
+      path's text (so two folders of the same name differ).
+    - available: `tmux` on PATH. running(name): `tmux has-session -t =<name>` exits 0 (`=` matches
+      the name exactly); tmux missing or the command failing → false.
+  - open_argv(path, extra, tmux=True) (feature gui): checks as plain open does, then: tmux not
+    available → `BullError` "tmux is not installed", fix "install tmux (for example `brew install
+    tmux` or `apt install tmux`), or run `bull open` without `--tmux`", before rendering anything.
+    The session (`Tmux.session_name(root)`) already running → `["tmux", "attach-session", "-t",
+    "=<name>"]` without re-rendering the plugin (a running session keeps the plugin it started
+    with; one orchestrator per app). Not running → renders the plugin, then `["tmux",
+    "new-session", "-s", <name>, "-c", <root>, *<provider launch argv>]`. Inside tmux (`TMUX` set
+    in the environment) attach becomes `["tmux", "switch-client", "-t", "=<name>"]`, and a new
+    session is started detached and switched to in one tmux command (`new-session -d … ";"
+    switch-client -t =<name>`). Plain `bull open` (tmux false) is unchanged.
+  - Doctor (feature gui): `optional` holds one item, tmux: found → ok with `tmux -V`'s output;
+    missing → not ok, fix as above. `ok` ignores optional items. The CLI prints them under
+    "Optional:"; `--json` adds `optional` (items as for `items`).
+  - cli (feature gui): `bull apps` prints one line per entry (name, kind, path, "missing" when the
+    folder is gone, the tmux session and "running" when it runs), or "no apps registered";
+    `--json` prints **Public JSON**'s `bull apps --json`. `bull apps forget <path>` prints "forgot
+    <path>". `bull open --tmux` passes `tmux=True`; with `--print-command` it prints the tmux argv
+    (one shell-quoted line) and starts nothing.
+- Construction (internal; not contracts; feature gui): registry.py `LiveAppRegistry(layouts:
+  Layouts, files: Files, clock: Clock, tmux: Tmux)`, file `layouts.user_config_dir() /
+  "apps.json"`. tmux.py `LiveTmux(runner: Runner, env: Mapping[str, str])`. The live `AppInit`
+  (keyword-only arguments) gains `registry: AppRegistry`, `tmux: Tmux`, `env: Mapping[str, str]`
+  and `err: TextIO` (for the registry warning); `Doctor` builds the tmux item with the runner it
+  already has (`which`, then `tmux -V`).
 - Reference tests: v1-tests/test_cli_misc.py::test_subfolder_of_app_is_refused_before_anything_is_created, test_init_dot_relinks_the_current_app
 - Contract: see `docs/api/appinit.md` (generated; do not edit by hand)
 
@@ -2345,6 +2526,7 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, stacktest, stackflow, hooks, plugin_text, claude_code, appinit
 - Files: Contracts/__init__.py | wiring.py, main.py, help.py, statusline.py
 - Changes (context-use-in-the-status-line): statusline.py
+- Changes (gui): wiring.py, main.py, help.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: no module depends on cli.
@@ -2359,6 +2541,11 @@ the `python_service` stack.)
   - A `BullError` prints `bull: <message>` and `  fix: <fix>` on stderr, exit 1; any other exception
     prints a one-line summary and "please report this", exit 70.
   - `bull help` / no arguments: the command list grouped as in **Commands**; `--version`: version.
+  - Feature gui: wiring builds the session store (status `LiveSessionStore`) for the app found
+    (for `bull status asking` and for the hooks, from the hook's `cwd`), the app registry and tmux
+    (appinit), and maps `bull hook human-reply` and `bull hook stop` to their hook kinds. `bull
+    apps` (like `init` and `doctor`) runs anywhere and skips the format and settings checks, so one
+    broken app never hides the list. `bull help` lists `apps` with `init`, `open` and `doctor`.
   - statusline (the `bull statusline` command): reads stdin through `Provider.parse_statusline`; in
     the app found from its `cwd` (`Layouts.find`; none outside an app) records the sample with
     `Usage.record` when there is one, and prints one line: `bull · stage N[ · feature <slug>] ·
@@ -2864,3 +3051,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-26: stack-for-the-gui, stack_react_web coverage triage round 2 — gates.py keeps skipping `npm ci` without a `package.json` (setup reports it) and keeps the quiet exit 130 on Ctrl-C in dev; the spec now states the `bull-fail: test <file>::<name>` labels, stale-results clearing and JSONC `tsconfig.json`. All specified and tested — approved by Nicholas Johnson
 - 2026-11-26: stack-for-the-gui, stack_react_web coverage triage round 2 — auto-approved (defensive): gates.py `BULL_SETTINGS` not JSON → usage error, not an object → empty settings; JUnit missing/malformed/unreadable → no test labels; package.json / tsconfig.json unreadable → failing setup item; lint output not ESLint JSON echoed, non-object results/messages skipped; path outside the part root shown in full; rerun without ids / extra arguments → usage error; `npx` not runnable for dev → exit 2 with the Node fix.
 - 2026-11-26: stack-for-the-gui, verify (feature review) — python_service's serve.py stop no longer trusts a stale pid file: it signals the group only while a process in it still runs `uvicorn` (checked with `ps`); otherwise it removes the stale file and signals nothing, so a reused pid can't kill an unrelated process. Fixed by reopening stack_python_cli unit 5. Other review findings: journey 13's port probe and teardown `pkill` dropped; react_web's literal-path call scan dropped (the typed client, rules.md and the reviewer already cover non-literal paths); python_service's `/openapi.json` note already in rules.md. Auto-approved (defensive) cases of the feature all kept — decided by Nicholas Johnson
+- 2026-11-27: feature gui (prerequisites only; the GUI app, pending-edits queue and docs mode are follow-on features) — per-user app registry (`apps.json` in the user config folder; `bull init` and `bull open` record, `bull apps [--json]`, `apps forget`); machine-local session state in `.bull/run/session.json` (the open question from `bull status asking`, cleared by a `human-reply` hook on UserPromptSubmit and on an answered question prompt; activity idle/working from the `stop` and `human-reply` hooks; session start clears a stale question); `bull status --json` and `bull apps --json` become public formats with `schema_version` 1, the former adding the latest usage sample and the session state; `bull open --tmux` runs the session in tmux `bull-<folder>-<hash>` (attach if running; tmux optional, listed by `doctor`). New journey 14. Session file moved from the discussed `.bull/session.json` into the already-ignored `.bull/run/` so existing apps need no `.gitignore` change. Contract changes: status (session types, `SessionStore`), hooks (`HookKind` +2), appinit (registry, tmux, `DoctorReport.optional`, `open_argv(tmux=)`).
