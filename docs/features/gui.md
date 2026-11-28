@@ -62,3 +62,13 @@ the GUI itself is built (see "Stack for the GUI").
 - **Out of scope** (follow-on features): the pending-edits queue; the GUI app itself (server,
   console, progress panel) and where it lives; docs mode and the feedback agent; sending input to a
   session (`clear-and-resume-in-one-command`); tmux as the default for `bull open`.
+
+## Build notes
+
+- appinit review (unit 2), for cli's unit: `cli/main.py`'s `_EXEMPT` lacks `apps`, though cli's
+  spec says `bull apps` runs anywhere and skips the format and settings checks. cli's tests from
+  the spec should catch it; check the brief names it.
+- appinit review (unit 3), for hands-on: `bull apps forget <path>` normalizes but does not resolve
+  symlinks (as the spec says), while `record` stores the resolved path. On macOS
+  `bull apps forget /tmp/x` reports "not registered" when `bull apps` lists `/private/tmp/x`.
+  Ask the human whether forget should also try the resolved path.
