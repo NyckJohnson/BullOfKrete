@@ -26,6 +26,7 @@ from bull.Modules.status.Contracts import (
     SessionState,
     SessionStore,
     Status,
+    StatusError,
     StatusStore,
     Track,
     Unit,
@@ -397,6 +398,8 @@ class MockSessionStore(SessionStore):
         self.calls.append(("ask", (what,)))
         if self.error is not None:
             raise self.error
+        if not what.strip():
+            raise StatusError("say what you are asking")
         self.state = replace(self.state, asking=Asking(what.strip(), self.now))
         return self.state
 

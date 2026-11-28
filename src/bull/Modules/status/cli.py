@@ -1,6 +1,6 @@
 """`bull status …` commands.
 
-Thin wiring over `StatusStore`, `Refs`, `Progress` and `Usage`: each provider is called only
+Thin wiring over `StatusStore`, `Refs`, `Progress`, `Usage` and `SessionStore`: each provider is called only
 when a command that needs it runs, and refusals (`StatusError` and other `BullError`s) are
 raised for `cli.main` to report, never printed here.
 """
@@ -17,6 +17,7 @@ from bull.Modules.status.Contracts import (
     ModuleState,
     Progress,
     Refs,
+    SessionStore,
     StatusError,
     StatusStore,
     UnitState,
@@ -34,6 +35,8 @@ def register(
     progress: Callable[[], Progress],
     usage: Callable[[], Usage],
     memo: Callable[[], Memo],
+    *,
+    session: Callable[[], SessionStore],
 ) -> None:
     """Add `status` and its subcommands; providers are called only when one runs."""
     status = commands.add_parser("status", help="Pipeline state: summary and changes")
@@ -179,6 +182,7 @@ def register(
     leaf("tick", "Mark a plan item done", run_tick).add_argument("item")
 
     _register_ref(leaves, refs)
+    _register_asking(leaves, session)
 
     def run_tags(args: argparse.Namespace, out: TextIO) -> int:
         names = progress().tags()
@@ -250,6 +254,32 @@ def _register_ref(
     tag = kinds.add_parser("tag", help="A tag name")
     tag.add_argument("label")
     tag.set_defaults(run=run_tag)
+
+
+def _register_asking(
+    leaves: argparse._SubParsersAction[argparse.ArgumentParser],
+    session: Callable[[], SessionStore],
+) -> None:
+    """`status asking "<what>"` or `status asking --clear` (feature gui)."""
+    asking = leaves.add_parser(
+        "asking", help="Set or clear the session's open question"
+    )
+    asking.add_argument("what", nargs="?", help="The question the session is asking")
+    asking.add_argument("--clear", action="store_true", help="Clear the open question")
+
+    def run_asking(args: argparse.Namespace, out: TextIO) -> int:
+        if args.clear == (args.what is not None):
+            asking.error("give a question or --clear, not both")  # exits 2
+        if args.clear:
+            session().clear_asking()
+            out.write("no open question\n")
+            return 0
+        state = session().ask(args.what)
+        what = state.asking.what if state.asking is not None else args.what.strip()
+        out.write(f"asking: {what}\n")
+        return 0
+
+    asking.set_defaults(run=run_asking)
 
 
 def _write_json(out: TextIO, data: object) -> None:

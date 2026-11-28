@@ -99,6 +99,7 @@ from bull.Modules.stacktest.runner import LiveStackTester
 from bull.Modules.status import cli as status_cli
 from bull.Modules.status.Contracts import Progress, Refs, StatusStore
 from bull.Modules.status.refs import LiveRefs
+from bull.Modules.status.session import LiveSessionStore
 from bull.Modules.status.store import LiveStatusStore
 from bull.Modules.status.summary import LiveProgress
 from bull.Modules.usage.Contracts import Usage
@@ -258,6 +259,7 @@ class _LiveWiring:
                 progress=lambda: self._progress(self._app()),
                 usage=lambda: self._usage(self._app()),
                 memo=lambda: self._memo(self._app()),
+                session=lambda: LiveSessionStore(self._app(), self.files, self.clock),
             )
         else:
             stackflow_cli.register_status(
@@ -403,7 +405,14 @@ class _LiveWiring:
 
     def _progress(self, app: AppLayout) -> Progress:
         store = self._store(app)
-        return LiveProgress(app, store, LiveRefs(self._settings(app), store), self.git)
+        return LiveProgress(
+            app,
+            store,
+            LiveRefs(self._settings(app), store),
+            self.git,
+            self._usage(app),
+            LiveSessionStore(app, self.files, self.clock),
+        )
 
     def _usage(self, app: AppLayout) -> Usage:
         return LiveUsage(app, self.files, self._settings(app), self.clock)
@@ -536,8 +545,15 @@ class _LiveWiring:
             self.memo_reader,
         )
         refs = LiveRefs(settings, store)
-        progress = LiveProgress(app, store, refs, self.git)
         usage = LiveUsage(app, self.files, settings, self.clock)
+        progress = LiveProgress(
+            app,
+            store,
+            refs,
+            self.git,
+            usage,
+            LiveSessionStore(app, self.files, self.clock),
+        )
         return LiveHooks(
             self.layouts,
             SessionStart(store, progress),

@@ -35,7 +35,12 @@ from bull.Modules.status.Contracts import (
     StatusError,
     UnitState,
 )
-from bull.Modules.status.mocks import MockProgress, MockRefs, MockStatusStore
+from bull.Modules.status.mocks import (
+    MockProgress,
+    MockRefs,
+    MockSessionStore,
+    MockStatusStore,
+)
 from bull.Modules.usage.Contracts import UsageCheck, UsageVerdict
 from bull.Modules.usage.mocks import MockUsage
 
@@ -49,6 +54,7 @@ class Rig:
         self.refs = MockRefs()
         self.progress = MockProgress()
         self.usage = MockUsage()
+        self.session = MockSessionStore()
         self.provided: list[str] = []
         # imported here so the file collects while `cli.py` is still a stub
         from bull.Modules.status.cli import register
@@ -62,6 +68,7 @@ class Rig:
             lambda: self._note("progress", self.progress),
             lambda: self._note("usage", self.usage),
             lambda: self._note("memo", MEMO),
+            session=lambda: self._note("session", self.session),
         )
 
     def _note(self, name: str, value: Any) -> Any:
@@ -92,6 +99,7 @@ def test_register_does_not_call_any_provider(rig: Rig) -> None:
     rig.parser.parse_args(["status", "tags"])
     rig.parser.parse_args(["status", "usage-check"])
     rig.parser.parse_args(["status", "stage", "3"])
+    rig.parser.parse_args(["status", "asking", "why?"])
     assert rig.provided == []
 
 
@@ -353,6 +361,76 @@ def test_usage_check_json_exit_zero_for_unknown(rig: Rig) -> None:
     code, text = rig.run("usage-check", "--json")
     assert code == 0
     assert json.loads(text)["verdict"].lower() == "unknown"
+
+
+# --- asking (feature gui) -----------------------------------------------------------------
+
+
+def run_for_code(rig: Rig, *argv: str) -> int:
+    """Exit code of a command, whether `run` returns it or argparse exits with it."""
+    try:
+        code, _ = rig.run(*argv)
+    except SystemExit as exit_:
+        return int(exit_.code or 0)
+    return code
+
+
+def test_asking_sets_the_question_and_prints_it(rig: Rig) -> None:
+    code, text = rig.run("asking", "approve the memo")
+    assert code == 0
+    assert text.strip() == "asking: approve the memo"
+    assert rig.session.calls == [("ask", ("approve the memo",))]
+    assert rig.session.state.asking is not None
+    assert rig.session.state.asking.what == "approve the memo"
+
+
+def test_asking_prints_the_trimmed_question(rig: Rig) -> None:
+    code, text = rig.run("asking", "  approve the memo  ")
+    assert code == 0
+    assert text.strip() == "asking: approve the memo"
+
+
+def test_asking_clear_clears_the_question(rig: Rig) -> None:
+    code, text = rig.run("asking", "--clear")
+    assert code == 0
+    assert text.strip() == "no open question"
+    assert rig.session.calls == [("clear_asking", ())]
+    assert rig.session.state.asking is None
+
+
+def test_asking_with_a_question_and_clear_is_a_usage_error(rig: Rig) -> None:
+    assert run_for_code(rig, "asking", "why?", "--clear") == 2
+    assert rig.session.calls == []
+
+
+def test_asking_with_neither_is_a_usage_error(rig: Rig) -> None:
+    assert run_for_code(rig, "asking") == 2
+    assert rig.session.calls == []
+
+
+def test_asking_with_an_empty_question_is_refused_with_the_reason(rig: Rig) -> None:
+    args = rig.parser.parse_args(["status", "asking", "   "])
+    out = io.StringIO()
+    with pytest.raises(StatusError, match="say what you are asking"):
+        args.run(args, out)
+    assert out.getvalue() == ""
+
+
+def test_asking_clear_refusal_is_raised(rig: Rig) -> None:
+    rig.session.error = StatusError("session file is locked")
+    args = rig.parser.parse_args(["status", "asking", "--clear"])
+    with pytest.raises(StatusError, match="locked"):
+        args.run(args, io.StringIO())
+
+
+def test_asking_only_asks_for_the_session(rig: Rig) -> None:
+    rig.run("asking", "a question")
+    assert rig.provided == ["session"]
+
+
+def test_asking_does_not_touch_the_status_store(rig: Rig) -> None:
+    rig.run("asking", "a question")
+    assert rig.store.calls == []
 
 
 # --- providers are lazy ------------------------------------------------------------------

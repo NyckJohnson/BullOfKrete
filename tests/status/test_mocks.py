@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import pytest
+
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.memo.mocks import sample_memo
 from bull.Modules.status.Contracts import (
+    Activity,
     Mode,
     ModuleState,
     Progress,
     Refs,
+    SessionState,
+    SessionStore,
     Status,
+    StatusError,
     StatusStore,
     Track,
     UnitState,
@@ -17,7 +24,9 @@ from bull.Modules.status.mocks import (
     SAMPLE_TIME,
     MockProgress,
     MockRefs,
+    MockSessionStore,
     MockStatusStore,
+    sample_session,
     sample_status,
 )
 
@@ -300,3 +309,98 @@ def test_progress_tags_are_sorted() -> None:
     tags = progress.tags()
     assert tags == sorted(progress.tag_names)
     assert "module/Store" in tags
+
+
+def test_session_store_mock_satisfies_its_protocol() -> None:
+    store: SessionStore = MockSessionStore()
+    assert isinstance(store.load(), SessionState)
+
+
+def test_sample_session_has_an_open_question_and_idle_activity() -> None:
+    state = sample_session()
+    assert state.asking is not None
+    assert state.asking.what
+    assert state.activity is Activity.IDLE
+
+
+def test_session_load_returns_the_state() -> None:
+    store = MockSessionStore()
+    assert store.load() == sample_session()
+
+
+def test_session_ask_trims_and_sets_asking_with_the_mock_time() -> None:
+    store = MockSessionStore()
+    before = store.load().activity
+    state = store.ask("  which module first?  ")
+    assert state.asking is not None
+    assert state.asking.what == "which module first?"
+    assert state.asking.since == store.now
+    assert state.activity is before
+    assert store.load() == state
+
+
+def test_session_ask_replaces_an_earlier_question() -> None:
+    store = MockSessionStore()
+    store.ask("first?")
+    state = store.ask("second?")
+    assert state.asking is not None
+    assert state.asking.what == "second?"
+
+
+def test_session_clear_asking_sets_none() -> None:
+    store = MockSessionStore()
+    state = store.clear_asking()
+    assert state.asking is None
+    assert state.activity is Activity.IDLE
+
+
+def test_session_set_activity_keeps_asking_by_default() -> None:
+    store = MockSessionStore()
+    asking = store.load().asking
+    state = store.set_activity(Activity.WORKING)
+    assert state.activity is Activity.WORKING
+    assert state.activity_since == store.now
+    assert state.asking == asking
+
+
+def test_session_set_activity_clears_asking_when_asked() -> None:
+    store = MockSessionStore()
+    state = store.set_activity(Activity.WORKING, clear_asking=True)
+    assert state.asking is None
+    assert state.activity is Activity.WORKING
+
+
+def test_session_calls_are_recorded() -> None:
+    store = MockSessionStore()
+    store.load()
+    store.ask("q?")
+    store.clear_asking()
+    store.set_activity(Activity.IDLE, True)
+    assert store.calls == [
+        ("load", ()),
+        ("ask", ("q?",)),
+        ("clear_asking", ()),
+        ("set_activity", (Activity.IDLE, True)),
+    ]
+
+
+@pytest.mark.parametrize("call", ["load", "ask", "clear_asking", "set_activity"])
+def test_session_error_makes_every_call_raise(call: str) -> None:
+    store = MockSessionStore()
+    store.error = BullError("boom")
+    with pytest.raises(BullError, match="boom"):
+        if call == "ask":
+            store.ask("q?")
+        elif call == "set_activity":
+            store.set_activity(Activity.IDLE)
+        else:
+            getattr(store, call)()
+
+
+@pytest.mark.parametrize("what", ["", "   "])
+def test_session_ask_rejects_an_empty_question_and_keeps_state(what: str) -> None:
+    store = MockSessionStore()
+    before = store.state
+    with pytest.raises(StatusError, match="say what you are asking"):
+        store.ask(what)
+    assert store.state == before
