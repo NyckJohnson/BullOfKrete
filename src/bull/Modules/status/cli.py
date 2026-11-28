@@ -269,7 +269,7 @@ def _register_asking(
 
     def run_asking(args: argparse.Namespace, out: TextIO) -> int:
         if args.clear == (args.what is not None):
-            asking.error("give a question or --clear, not both")  # exits 2
+            asking.error("give a question or --clear (not both)")  # exits 2
         if args.clear:
             session().clear_asking()
             out.write("no open question\n")
