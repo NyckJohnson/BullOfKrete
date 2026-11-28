@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from bull.Modules.foundation.Contracts import AppLayout
+from bull.Modules.foundation.Contracts import AppLayout, BullError
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent
 from bull.Modules.status.Contracts import (
     Activity,
@@ -27,7 +27,8 @@ class SessionStart:
 
     Lines: stage and mode, the pause (unit, reason, resume command) if paused, the
     contract change waiting for approval if any, and the next step. It also records the
-    session as idle with no open question (feature gui).
+    session as idle with no open question (feature gui); that write is best effort:
+    a `BullError` or `OSError` from it is skipped and the message still goes out in full.
     """
 
     def __init__(
@@ -54,5 +55,10 @@ class SessionStart:
                 f"contract change: {status.waiting.what}"
             )
         lines.append(f"Next step: {self._progress.next_step().text}")
-        self._session.set_activity(Activity.IDLE, clear_asking=True)
+        # Best effort (gui verify fix): a session file that cannot be written must not
+        # cost the session its start-up context, so only that write's failure is skipped.
+        try:
+            self._session.set_activity(Activity.IDLE, clear_asking=True)
+        except (BullError, OSError):
+            pass
         return HookDecision(True, "\n".join(lines))
