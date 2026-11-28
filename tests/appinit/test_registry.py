@@ -69,6 +69,7 @@ class Setup:
         self.file = self.config / "apps.json"
         self.files = DiskFiles()
         self.tmux = MockTmux()
+        self.tmux.running_names = set()
         self.clock = MockClock(NOW)
         self.registry = LiveAppRegistry(
             Layouts(self.config), self.files, self.clock, self.tmux

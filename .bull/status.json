@@ -997,7 +997,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "registry.py",
             "tmux.py"
