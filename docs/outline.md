@@ -1332,7 +1332,8 @@ the `python_service` stack.)
     `asking` None when `clear_asking`. Every write goes through `Files.write_json` (format 1,
     atomic), keeping the fields it doesn't change.
   - cli (feature gui): `bull status asking "<what>"` → `SessionStore.ask`, prints "asking: <what>";
-    `--clear` → clear_asking, prints "no open question"; both, or neither → usage error, exit 2.
+    `--clear` → clear_asking, prints "no open question"; both, or neither → usage error "give a
+    question or --clear (not both)", exit 2.
   - tags: git tags matching the pipeline's names (checkpoints, `done/*`, `module/*`, `feature/*`,
     `adopt/*`, `adopted`), sorted. A finished module's tag is `<prefix>done/<M>` (the orchestrator
     asks `ref tag done/<M>`); `module/*` stays listed for tags made before that.
@@ -2165,7 +2166,9 @@ the `python_service` stack.)
   - SESSION_START: message = stage and mode, the paused unit and reason if paused ("run
     `/bull:resume`"), the waiting approval if any, and the next step. (Feature gui) It also
     records the session as idle with no open question (`SessionStore.set_activity(IDLE,
-    clear_asking=True)`): a question left by an earlier session is gone with it.
+    clear_asking=True)`): a question left by an earlier session is gone with it. Recording it is
+    best effort: a failure to write the session file (`BullError` or `OSError`) is skipped, and the
+    message still goes out in full.
   - HUMAN_REPLY (feature gui; the human answered, by a typed message or an answer to a question
     prompt): `set_activity(WORKING, clear_asking=True)`; allow with an empty message.
   - STOP (feature gui; the session finished its turn and waits for the human):
@@ -2499,6 +2502,10 @@ the `python_service` stack.)
   - open_argv(path, extra, tmux=True) (feature gui): checks as plain open does, then: tmux not
     available → `BullError` "tmux is not installed", fix "install tmux (for example `brew install
     tmux` or `apt install tmux`), or run `bull open` without `--tmux`", before rendering anything.
+    Then any element of the provider launch argv, or the app's root path, that ends in `;` →
+    `BullError` "<arg> ends with `;`, which tmux reads as a command separator", fix "drop the
+    trailing `;`, or run `bull open` without `--tmux`", before rendering anything (tmux splits its
+    argv into commands at such arguments).
     The session (`Tmux.session_name(root)`) already running → `["tmux", "attach-session", "-t",
     "=<name>"]` without re-rendering the plugin (a running session keeps the plugin it started
     with; one orchestrator per app). Not running → renders the plugin, then `["tmux",
@@ -3058,3 +3065,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-27: gui, appinit unit 2 — `LiveAppInit`, `LiveDoctor` and `appinit_cli.register` gain the registry/tmux arguments before the cli module is rebuilt, so the appinit branch also updates their call sites in cli/wiring.py (a `LiveAppRegistry` and a `LiveTmux`, `env=os.environ`, `err=sys.stderr`), as for status unit 4. Until unit 3, `_record` catches every exception from the registry (it only warns); unit 3 narrows it. Internal wiring, no contract change.
 - 2026-11-28: gui, appinit review finding — `bull apps forget` also tries the path with symlinks resolved when the normalized path isn't listed (`record` stores resolved paths, so on macOS `forget /tmp/x` missed `/private/tmp/x`). appinit reopened for the fix on its own branch, as for stack-for-the-gui's verify fix. No contract change — approved by Nicholas Johnson
 - 2026-11-28: gui, appinit coverage triage (forget fix) — auto-approved (defensive): `apps forget` whose path can't be resolved (`OSError`, or `RuntimeError` for a symlink loop) counts as not listed → the usual "not registered" BullError, nothing written.
+- 2026-11-28: gui verify review findings — (1) hooks: session start's activity write is best effort, so a failed write no longer replaces the start-up context with "could not run"; (2) appinit: `bull open --tmux` refuses a launch argument or app path ending in `;` (tmux would split the command there); (3) status: `bull status asking` with neither a question nor `--clear` says "give a question or --clear (not both)". Each module reopened for its fix on its own branch, as for the forget fix. No contract change. The journey gate's "0 tests run" count stays queued as journey-gate-test-count — approved by Nicholas Johnson
