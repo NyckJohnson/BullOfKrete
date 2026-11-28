@@ -6,10 +6,13 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.memo.Contracts import Memo, ModuleEntry
 from bull.Modules.status.Contracts import (
     ActiveFeature,
+    Activity,
     Approval,
+    Asking,
     Mode,
     ModuleState,
     ModuleStatus,
@@ -20,6 +23,8 @@ from bull.Modules.status.Contracts import (
     Progress,
     Refs,
     ScanRecord,
+    SessionState,
+    SessionStore,
     Status,
     StatusStore,
     Track,
@@ -362,3 +367,52 @@ class MockProgress(Progress):
     def tags(self) -> list[str]:
         self.calls.append(("tags", ()))
         return sorted(self.tag_names)
+
+
+def sample_session() -> SessionState:
+    """The orchestrator waiting on the human: one open question, idle since it asked."""
+    return SessionState(
+        asking=Asking("approve the Counter contract change?", SAMPLE_TIME),
+        activity=Activity.IDLE,
+        activity_since=SAMPLE_TIME,
+    )
+
+
+class MockSessionStore(SessionStore):
+    """Keeps a `SessionState` in memory; `error` makes every call raise it."""
+
+    def __init__(self, state: SessionState | None = None) -> None:
+        self.state = state if state is not None else sample_session()
+        self.now = SAMPLE_TIME
+        self.error: BullError | None = None
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def load(self) -> SessionState:
+        self.calls.append(("load", ()))
+        if self.error is not None:
+            raise self.error
+        return self.state
+
+    def ask(self, what: str) -> SessionState:
+        self.calls.append(("ask", (what,)))
+        if self.error is not None:
+            raise self.error
+        self.state = replace(self.state, asking=Asking(what.strip(), self.now))
+        return self.state
+
+    def clear_asking(self) -> SessionState:
+        self.calls.append(("clear_asking", ()))
+        if self.error is not None:
+            raise self.error
+        self.state = replace(self.state, asking=None)
+        return self.state
+
+    def set_activity(
+        self, activity: Activity, clear_asking: bool = False
+    ) -> SessionState:
+        self.calls.append(("set_activity", (activity, clear_asking)))
+        if self.error is not None:
+            raise self.error
+        asking = None if clear_asking else self.state.asking
+        self.state = SessionState(asking, activity, self.now)
+        return self.state

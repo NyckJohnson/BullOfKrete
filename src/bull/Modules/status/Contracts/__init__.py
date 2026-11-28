@@ -181,3 +181,31 @@ class Progress(Protocol):
     def summary(self) -> str: ...
     def as_json(self) -> dict[str, object]: ...
     def tags(self) -> list[str]: ...
+
+
+# feature gui: the session's state, machine-local (`.bull/run/session.json`)
+class Activity(Enum):
+    IDLE = "idle"
+    WORKING = "working"
+
+
+@dataclass(frozen=True)
+class Asking:
+    what: str
+    since: datetime
+
+
+@dataclass(frozen=True)
+class SessionState:
+    asking: Asking | None
+    activity: Activity | None
+    activity_since: datetime | None
+
+
+class SessionStore(Protocol):
+    def load(self) -> SessionState: ...
+    def ask(self, what: str) -> SessionState: ...
+    def clear_asking(self) -> SessionState: ...
+    def set_activity(
+        self, activity: Activity, clear_asking: bool = False
+    ) -> SessionState: ...

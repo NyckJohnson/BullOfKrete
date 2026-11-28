@@ -191,13 +191,19 @@ class LiveAppInit(AppInit):
 
     # --- bull open
 
-    def open_argv(self, path: Path, extra: Sequence[str]) -> list[str]:
+    def open_argv(
+        self, path: Path, extra: Sequence[str], tmux: bool = False
+    ) -> list[str]:
         """Render the plugin for the app or stack repo at `path` and return the launch argv.
 
         Raises:
             BullError: `path` is not in a bull app or stack repo; an app's file formats are
                 not current (`formats` errors).
         """
+        if tmux:
+            raise NotImplementedError(
+                f"{type(self).__name__}.open_argv tmux (feature gui)"
+            )
         root = path.absolute()
         app = self._layouts.find(root)
         if app is None:

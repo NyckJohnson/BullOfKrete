@@ -12,10 +12,29 @@ InitResult.adopting: bool
 @dataclass(frozen=True) class DoctorReport
 DoctorReport.items: tuple[CheckItem, ...]
 DoctorReport.stacks: tuple[tuple[str, tuple[CheckItem, ...]], ...]
+DoctorReport.optional: tuple[CheckItem, ...]
 DoctorReport.@property def ok() -> bool
 class AppInit(Protocol)
 AppInit.def init(path: Path, adopt: bool=False) -> InitResult
-AppInit.def open_argv(path: Path, extra: Sequence[str]) -> list[str]
+AppInit.def open_argv(path: Path, extra: Sequence[str], tmux: bool=False) -> list[str]
 class Doctor(Protocol)
 Doctor.def run() -> DoctorReport
+class AppKind(Enum)
+AppKind.APP
+AppKind.STACK
+@dataclass(frozen=True) class AppEntry
+AppEntry.name: str
+AppEntry.path: Path
+AppEntry.kind: AppKind
+AppEntry.exists: bool
+AppEntry.tmux_session: str
+AppEntry.running: bool
+class AppRegistry(Protocol)
+AppRegistry.def record(root: Path, kind: AppKind) -> bool
+AppRegistry.def entries() -> list[AppEntry]
+AppRegistry.def forget(path: Path) -> None
+class Tmux(Protocol)
+Tmux.def available() -> bool
+Tmux.def session_name(root: Path) -> str
+Tmux.def running(name: str) -> bool
 ```

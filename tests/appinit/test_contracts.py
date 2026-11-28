@@ -87,7 +87,9 @@ def test_app_init_protocol_has_init_and_open_argv() -> None:
         "self",
         "path",
         "extra",
+        "tmux",
     ]
+    assert inspect.signature(AppInit.open_argv).parameters["tmux"].default is False
 
 
 def test_doctor_protocol_has_run() -> None:
