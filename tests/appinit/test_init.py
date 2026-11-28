@@ -18,7 +18,9 @@ import pytest
 
 from bull.Modules.adoption.Contracts import DetectionReport
 from bull.Modules.adoption.mocks import MockAdoption
+from bull.Modules.appinit.Contracts import AppKind
 from bull.Modules.appinit.init import LiveAppInit
+from bull.Modules.appinit.mocks import MockAppRegistry, MockTmux
 from bull.Modules.claude_code.mocks import MockProvider
 from bull.Modules.formats.mocks import MockFormats
 from bull.Modules.foundation.Contracts import AppLayout, BullError, Files
@@ -94,9 +96,14 @@ class Env:
     provider: MockProvider = field(default_factory=MockProvider)
     settings: MockSettings = field(default_factory=MockSettings)
     out: io.StringIO = field(default_factory=io.StringIO)
+    err: io.StringIO = field(default_factory=io.StringIO)
+    tmux: MockTmux = field(default_factory=MockTmux)
+    environ: dict[str, str] = field(default_factory=dict)
+    registry: MockAppRegistry = field(init=False)
 
     def __post_init__(self) -> None:
         self.layouts.found = None
+        self.registry = MockAppRegistry(self.tmux)
 
     def app_at(self, root: Path) -> None:
         """Make `layouts.find` report a bull app rooted at `root`."""
@@ -121,10 +128,25 @@ class Env:
             settings=settings,
             version=VERSION,
             out=self.out,
+            registry=self.registry,
+            tmux=self.tmux,
+            env=self.environ,
+            err=self.err,
         )
 
     def commits(self) -> list[str]:
         return [str(c[1][1]) for c in self.git.calls if c[0] == "commit_all"]
+
+    def recorded(self) -> list[tuple[Path, AppKind]]:
+        """The (root, kind) of every `registry.record` call, roots resolved."""
+        return [
+            (Path(str(c[1][0])).resolve(), AppKind(c[1][1]))
+            for c in self.registry.calls
+            if c[0] == "record"
+        ]
+
+    def tmux_name(self) -> str:
+        return self.tmux.session_name(self.root)
 
     def names(self, calls: list[tuple[str, tuple[object, ...]]]) -> list[str]:
         return [c[0] for c in calls]
@@ -622,3 +644,243 @@ def test_open_argv_works_in_a_stack_repo(env: Env) -> None:
     argv = env.make().open_argv(env.root, [])
     assert argv[:2] == ["claude", "--plugin-dir"]
     assert "render_plugin" in env.names(env.provider.calls)
+
+
+# --- registry recording (feature gui) --------------------------------------------------
+
+WARNING = "warning: could not record this app in the app registry:"
+
+
+def test_init_of_a_new_app_records_the_root_as_an_app(env: Env) -> None:
+    target = env.root / "newapp"
+    env.make().init(target)
+    assert env.recorded() == [(target.resolve(), AppKind.APP)]
+
+
+def test_relink_records_the_root_as_an_app(env: Env) -> None:
+    _existing_app(env)
+    env.make().init(env.root)
+    assert env.recorded() == [(env.root.resolve(), AppKind.APP)]
+
+
+def test_adoption_start_records_the_root_as_an_app(env: Env) -> None:
+    _legacy_repo(env)
+    env.make().init(env.root, adopt=True)
+    assert env.recorded() == [(env.root.resolve(), AppKind.APP)]
+
+
+def test_init_stack_records_the_root_as_a_stack(env: Env) -> None:
+    target = env.root / "go_cli"
+    env.make().init_stack(target)
+    assert env.recorded() == [(target.resolve(), AppKind.STACK)]
+
+
+def test_a_refused_init_records_nothing(env: Env) -> None:
+    (env.root / "main.py").write_text("x = 1\n")
+    with pytest.raises(BullError):
+        env.make().init(env.root)
+    assert env.recorded() == []
+
+
+def test_a_subfolder_refusal_records_nothing(env: Env) -> None:
+    env.app_at(env.root)
+    with pytest.raises(BullError):
+        env.make().init(env.root / "sub")
+    assert env.recorded() == []
+
+
+def test_a_blocked_adoption_records_nothing(env: Env) -> None:
+    _legacy_repo(env)
+    env.adoption.report = _blocked_report()
+    with pytest.raises(BullError):
+        env.make().init(env.root, adopt=True)
+    assert env.recorded() == []
+
+
+def test_a_registry_that_fails_never_fails_init_and_warns_on_err(env: Env) -> None:
+    env.registry.error = BullError("apps.json is read-only", "fix permissions")
+    target = env.root / "newapp"
+    result = env.make().init(target)
+    assert result.created is True
+    assert target.is_dir()
+    assert f"{WARNING} apps.json is read-only" in env.err.getvalue()
+    assert WARNING not in env.out.getvalue()
+
+
+def test_a_registry_that_fails_never_fails_init_stack(env: Env) -> None:
+    env.registry.error = BullError("apps.json is read-only", "fix permissions")
+    result = env.make().init_stack(env.root / "go_cli")
+    assert result.root == env.root / "go_cli"
+    assert f"{WARNING} apps.json is read-only" in env.err.getvalue()
+
+
+def test_a_registry_that_fails_never_fails_a_relink(env: Env) -> None:
+    _existing_app(env)
+    env.registry.error = BullError("apps.json is read-only", "fix permissions")
+    result = env.make().init(env.root)
+    assert result.relinked is True
+    assert f"{WARNING} apps.json is read-only" in env.err.getvalue()
+
+
+def test_a_working_registry_prints_no_warning(env: Env) -> None:
+    env.make().init(env.root / "newapp")
+    assert env.err.getvalue() == ""
+
+
+def test_open_argv_records_the_root_as_an_app(env: Env) -> None:
+    env.app_at(env.root)
+    env.make().open_argv(env.root, [])
+    assert env.recorded() == [(env.root.resolve(), AppKind.APP)]
+
+
+def test_open_argv_records_a_stack_repo_as_a_stack(env: Env) -> None:
+    env.app_at(env.root)
+    status = env.root / ".bull" / "status.json"
+    status.parent.mkdir()
+    status.write_text(json.dumps({"format": 1, "kind": "stack", "name": "go_cli"}))
+    env.make().open_argv(env.root, [])
+    assert env.recorded() == [(env.root.resolve(), AppKind.STACK)]
+
+
+def test_open_argv_of_a_non_app_records_nothing(env: Env) -> None:
+    with pytest.raises(BullError):
+        env.make().open_argv(env.root, [])
+    assert env.recorded() == []
+
+
+def test_open_argv_still_returns_the_argv_when_the_registry_fails(env: Env) -> None:
+    env.app_at(env.root)
+    env.registry.error = BullError("apps.json is corrupt", "delete it")
+    argv = env.make().open_argv(env.root, ["-p", "hi"])
+    assert argv[:2] == ["claude", "--plugin-dir"]
+    assert argv[-2:] == ["-p", "hi"]
+    assert f"{WARNING} apps.json is corrupt" in env.err.getvalue()
+
+
+# --- open_argv with tmux (feature gui) -------------------------------------------------
+
+
+def _launch(env: Env, extra: list[str]) -> list[str]:
+    return ["claude", "--plugin-dir", str(sample_layout(env.root).plugin_dir), *extra]
+
+
+def test_open_argv_tmux_false_is_the_plain_launch_and_ignores_tmux(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.is_available = False
+    argv = env.make().open_argv(env.root, ["x"], tmux=False)
+    assert argv == _launch(env, ["x"])
+
+
+def test_open_argv_tmux_refuses_when_tmux_is_not_installed(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.is_available = False
+    with pytest.raises(BullError) as raised:
+        env.make().open_argv(env.root, [], tmux=True)
+    assert "tmux is not installed" in raised.value.message
+    assert "brew install tmux" in raised.value.fix
+    assert "apt install tmux" in raised.value.fix
+    assert "bull open" in raised.value.fix
+
+
+def test_open_argv_tmux_missing_refuses_before_rendering_the_plugin(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.is_available = False
+    with pytest.raises(BullError):
+        env.make().open_argv(env.root, [], tmux=True)
+    assert "render_plugin" not in env.names(env.provider.calls)
+
+
+def test_open_argv_tmux_attaches_to_a_running_session(env: Env) -> None:
+    env.app_at(env.root)
+    name = env.tmux_name()
+    env.tmux.running_names = {name}
+    argv = env.make().open_argv(env.root, [], tmux=True)
+    assert argv == ["tmux", "attach-session", "-t", f"={name}"]
+
+
+def test_open_argv_tmux_attach_does_not_render_the_plugin(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = {env.tmux_name()}
+    env.make().open_argv(env.root, [], tmux=True)
+    assert "render_plugin" not in env.names(env.provider.calls)
+
+
+def test_open_argv_tmux_attach_still_records_the_app(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = {env.tmux_name()}
+    env.make().open_argv(env.root, [], tmux=True)
+    assert env.recorded() == [(env.root.resolve(), AppKind.APP)]
+
+
+def test_open_argv_tmux_starts_a_new_session_around_the_launch_argv(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    name = env.tmux_name()
+    argv = env.make().open_argv(env.root, ["--resume", "x"], tmux=True)
+    assert argv == [
+        "tmux",
+        "new-session",
+        "-s",
+        name,
+        "-c",
+        str(env.root),
+        *_launch(env, ["--resume", "x"]),
+    ]
+
+
+def test_open_argv_tmux_new_session_renders_the_plugin_first(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    env.make().open_argv(env.root, [], tmux=True)
+    assert "render_plugin" in env.names(env.provider.calls)
+
+
+def test_open_argv_tmux_checks_the_session_by_its_name(env: Env) -> None:
+    env.app_at(env.root)
+    env.make().open_argv(env.root, [], tmux=True)
+    assert ("running", (env.tmux_name(),)) in env.tmux.calls
+
+
+def test_open_argv_tmux_inside_tmux_switches_to_a_running_session(env: Env) -> None:
+    env.app_at(env.root)
+    name = env.tmux_name()
+    env.tmux.running_names = {name}
+    env.environ["TMUX"] = "/tmp/tmux-501/default,123,0"
+    argv = env.make().open_argv(env.root, [], tmux=True)
+    assert argv == ["tmux", "switch-client", "-t", f"={name}"]
+
+
+def test_open_argv_tmux_inside_tmux_starts_detached_then_switches(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    name = env.tmux_name()
+    env.environ["TMUX"] = "/tmp/tmux-501/default,123,0"
+    argv = env.make().open_argv(env.root, ["x"], tmux=True)
+    assert argv[:3] == ["tmux", "new-session", "-d"]
+    assert argv[-4:] == [";", "switch-client", "-t", f"={name}"]
+    body = argv[3:-4]
+    assert ["-s", name, "-c", str(env.root)] == body[:4]
+    assert body[4:] == _launch(env, ["x"])
+    assert argv.count(";") == 1
+
+
+def test_open_argv_tmux_inside_tmux_new_session_renders_the_plugin(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    env.environ["TMUX"] = "x"
+    env.make().open_argv(env.root, [], tmux=True)
+    assert "render_plugin" in env.names(env.provider.calls)
+
+
+def test_open_argv_tmux_without_the_tmux_variable_is_not_inside_tmux(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+    argv = env.make().open_argv(env.root, [], tmux=True)
+    assert "-d" not in argv
+    assert ";" not in argv
+
+
+def test_open_argv_tmux_refuses_a_folder_that_is_not_an_app(env: Env) -> None:
+    with pytest.raises(BullError):
+        env.make().open_argv(env.root, [], tmux=True)
+    assert "render_plugin" not in env.names(env.provider.calls)
