@@ -1385,7 +1385,7 @@
         "name": "journey-14"
       },
       {
-        "done": false,
+        "done": true,
         "name": "app-review"
       },
       {

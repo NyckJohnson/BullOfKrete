@@ -35,6 +35,9 @@ the GUI itself is built (see "Stack for the GUI").
   appear the next time they are opened. The registry sits beside the user config
   (`~/.config/bull/apps.json`, XDG-aware); its location is internal.
 
+- 2026-11-28: the session file moved to `.bull/run/session.json` (already git-ignored); the decisions
+  log records the move. Mentions of `.bull/session.json` above predate it.
+
 ## Agreed scope
 
 - **App registry**: `bull init` (new, relink, adopt, stack repo) and `bull open` record the app's
