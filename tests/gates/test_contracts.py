@@ -13,6 +13,7 @@ from bull.Modules.gates.Contracts import (
     GateRequest,
     GateRun,
     PassRecord,
+    PassScope,
     StepResult,
     Verdict,
 )
@@ -132,3 +133,26 @@ def test_pass_record_holds_fields() -> None:
     assert record.branch is None
     assert record.command == "gates X"
     assert record.parts == ("app",)
+
+
+def test_pass_scope_has_exactly_full_and_module() -> None:
+    assert {m.name: m.value for m in PassScope} == {
+        "FULL": "full",
+        "MODULE": "module",
+    }
+
+
+def test_pass_record_scope_defaults_to_full() -> None:
+    assert _record().scope is PassScope.FULL
+
+
+def test_pass_record_scope_can_be_set_to_module() -> None:
+    record = PassRecord(
+        "abc",
+        None,
+        "gates X",
+        datetime(2026, 1, 1, tzinfo=UTC),
+        ("app",),
+        PassScope.MODULE,
+    )
+    assert record.scope is PassScope.MODULE

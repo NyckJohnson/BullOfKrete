@@ -12,7 +12,14 @@ from bull.Modules.coverage.Contracts import CoverageReport
 from bull.Modules.coverage.mocks import sample_report
 from bull.Modules.events.Contracts import EventKind
 from bull.Modules.foundation.Contracts import BullError
-from bull.Modules.gates.Contracts import Gate, GateMode, PassRecord, StepResult, Verdict
+from bull.Modules.gates.Contracts import (
+    Gate,
+    GateMode,
+    PassRecord,
+    PassScope,
+    StepResult,
+    Verdict,
+)
 from bull.Modules.interfaces.Contracts import InterfaceResult
 from bull.Modules.interfaces.mocks import SAMPLE_INTERFACE
 from bull.Modules.memo.Contracts import InterfaceEntry, SideRef
@@ -261,6 +268,63 @@ def test_module_runs_outside_adoption_are_not_scoped(
         assert env["BULL_ADOPT_MODE"] == "0"
         assert env["BULL_SCOPE_MODULE"] == ""
     assert rig.journeys.calls == []
+
+
+@pytest.mark.parametrize("mode", [GateMode.MODULE, GateMode.FAST])
+@pytest.mark.parametrize("stage", [1, 3, 5, 6])
+def test_module_runs_during_a_feature_are_module_scoped(
+    tmp_path: Path, mode: GateMode, stage: int
+) -> None:
+    rig = make_rig(tmp_path, feature_stage=stage)
+    rig.run(mode, "Counter")
+    for env in rig.runner.envs("preflight") + rig.runner.envs("lint"):
+        assert env["BULL_ADOPT_MODE"] == "0"
+        assert env["BULL_SCOPE_MODULE"] == "Counter"
+    assert rig.journeys.calls == []
+
+
+def test_build_test_during_a_feature_is_module_scoped(tmp_path: Path) -> None:
+    rig = make_rig(tmp_path, feature_stage=5)
+    rig.run(GateMode.MODULE, "Counter")
+    for env in rig.runner.envs("build-test"):
+        assert env["BULL_SCOPE_MODULE"] == "Counter"
+        assert env["BULL_ADOPT_MODE"] == "0"
+
+
+def test_coverage_report_during_a_feature_is_module_scoped(tmp_path: Path) -> None:
+    rig = make_rig(tmp_path, feature_stage=5)
+    rig.run(GateMode.COVERAGE_REPORT, "Counter")
+    env = rig.runner.envs("lint")[0]
+    assert env["BULL_ADOPT_MODE"] == "0"
+    assert env["BULL_SCOPE_MODULE"] == "Counter"
+    assert rig.journeys.calls == []
+
+
+@pytest.mark.parametrize("mode", [GateMode.ALL, GateMode.JOURNEYS])
+def test_all_and_journeys_during_a_feature_have_no_scope(
+    tmp_path: Path, mode: GateMode
+) -> None:
+    rig = make_rig(tmp_path, feature_stage=5)
+    rig.run(mode)
+    assert rig.journeys.calls[0]["env"]["BULL_SCOPE_MODULE"] == ""  # type: ignore[index]
+    for env in rig.runner.envs("preflight"):
+        assert env["BULL_SCOPE_MODULE"] == ""
+
+
+def test_failed_reruns_during_a_feature_have_no_scope(tmp_path: Path) -> None:
+    rig = make_rig(tmp_path, feature_stage=5)
+    seed_failed(rig, "app", "t::a\n")
+    rig.run(GateMode.FAILED)
+    (env,) = rig.runner.envs("rerun")
+    assert env["BULL_SCOPE_MODULE"] == ""
+    assert env["BULL_ADOPT_MODE"] == "0"
+
+
+def test_adoption_wins_over_a_feature_for_module_runs(tmp_path: Path) -> None:
+    rig = make_rig(tmp_path, adoption_stage=4, feature_stage=5)
+    rig.run(GateMode.MODULE, "Counter")
+    assert rig.journeys.calls[0]["adopt"] is True
+    assert rig.runner.envs("lint")[0]["BULL_ADOPT_MODE"] == "1"
 
 
 def test_module_run_while_adopting_adds_journeys(tmp_path: Path) -> None:
@@ -901,6 +965,62 @@ def test_module_pass_on_a_clean_tree_is_recorded(tmp_path: Path) -> None:
     assert rig.passes.recorded == [
         (HEAD_SHA, "module/Counter", "gates Counter", ("app",))
     ]
+
+
+def test_module_pass_without_a_feature_records_full_scope(tmp_path: Path) -> None:
+    rig = clean_rig(tmp_path)
+    run = rig.run(GateMode.MODULE, "Counter")
+    assert run.recorded is True
+    assert rig.passes.scopes == [PassScope.FULL]
+    assert "module tests only" not in run.note
+
+
+def test_module_pass_during_a_feature_records_module_scope(tmp_path: Path) -> None:
+    rig = clean_rig(tmp_path, feature_stage=5)
+    rig.git.branch = "module/Counter"
+    run = rig.run(GateMode.MODULE, "Counter")
+    assert run.verdict is Verdict.PASS
+    assert run.recorded is True
+    assert run.note == "module tests only"
+    assert rig.passes.recorded == [
+        (HEAD_SHA, "module/Counter", "gates Counter", ("app",))
+    ]
+    assert rig.passes.scopes == [PassScope.MODULE]
+
+
+def test_module_pass_while_adopting_records_module_scope(tmp_path: Path) -> None:
+    rig = clean_rig(tmp_path, adoption_stage=5)
+    run = rig.run(GateMode.MODULE, "Counter")
+    assert run.recorded is True
+    assert run.note == "module tests only"
+    assert rig.passes.scopes == [PassScope.MODULE]
+
+
+def test_module_run_during_a_feature_on_a_dirty_tree_is_not_recorded(
+    tmp_path: Path,
+) -> None:
+    rig = clean_rig(tmp_path, feature_stage=5)
+    rig.git.clean = False
+    run = rig.run(GateMode.MODULE, "Counter")
+    assert run.recorded is False
+    assert run.note == "not recorded: working tree has changes"
+    assert rig.passes.recorded == []
+
+
+def test_failing_module_run_during_a_feature_records_nothing(tmp_path: Path) -> None:
+    rig = clean_rig(tmp_path, feature_stage=5)
+    rig.runner.set("lint", code=1)
+    run = rig.run(GateMode.MODULE, "Counter")
+    assert run.recorded is False
+    assert rig.passes.recorded == []
+
+
+def test_all_pass_during_a_feature_records_full_scope(tmp_path: Path) -> None:
+    rig = clean_rig(tmp_path, feature_stage=5)
+    run = rig.run(GateMode.ALL)
+    assert run.recorded is True
+    assert "module tests only" not in run.note
+    assert rig.passes.scopes == [PassScope.FULL]
 
 
 def test_all_pass_is_recorded_with_every_part(tmp_path: Path) -> None:

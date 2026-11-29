@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from bull.Modules.gates.Contracts import (
     GateRequest,
     GateRun,
     PassRecord,
+    PassScope,
     Verdict,
 )
 from bull.Modules.gitrepo.mocks import MockGit
@@ -252,6 +254,51 @@ def test_after_merge_skip_records_a_pass_for_head(tmp_path: Path) -> None:
     assert sha == HEAD_SHA
     assert command == "gates --after-merge feature/x"
     assert parts == RECORD.parts
+
+
+def test_after_merge_skip_of_a_full_record_records_full_scope(tmp_path: Path) -> None:
+    rig = merged_rig(tmp_path, ["docs/api/Counter.md"])
+    run = after_merge(rig)
+    assert run.note == "merge holds the gated code"
+    assert rig.passes.scopes == [PassScope.FULL]
+
+
+def test_after_merge_skip_of_a_module_record_copies_the_scope(tmp_path: Path) -> None:
+    rig = merged_rig(tmp_path, ["docs/api/Counter.md"])
+    rig.passes.records[BRANCH_SHA] = replace(RECORD, scope=PassScope.MODULE)
+    run = after_merge(rig)
+    assert run.verdict is Verdict.PASS
+    assert run.recorded is True
+    assert run.steps == ()
+    assert run.note == "merge holds the gated code; module tests only"
+    assert len(rig.passes.recorded) == 1
+    assert rig.passes.recorded[0][0] == HEAD_SHA
+    assert rig.passes.scopes == [PassScope.MODULE]
+    assert rig.runner.calls == []
+
+
+def test_after_merge_skip_returns_the_module_scope_record() -> None:
+    git, passes = setup(["docs/x.md"])
+    record = replace(RECORD, scope=PassScope.MODULE)
+    passes.records[BRANCH_SHA] = record
+    assert (
+        after_merge_module.after_merge_skip(
+            APP, "module/Counter", git, passes, BOOKKEEPING
+        )
+        == record
+    )
+
+
+def test_after_merge_full_run_after_a_module_record_records_full(
+    tmp_path: Path,
+) -> None:
+    rig = merged_rig(tmp_path, ["src/bull/other.py"])
+    rig.passes.records[BRANCH_SHA] = replace(RECORD, scope=PassScope.MODULE)
+    run = after_merge(rig)
+    assert run.steps != ()
+    assert run.recorded is True
+    assert "module tests only" not in run.note
+    assert rig.passes.scopes == [PassScope.FULL]
 
 
 def test_after_merge_skip_reads_bookkeeping_paths_from_settings(

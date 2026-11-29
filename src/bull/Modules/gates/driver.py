@@ -28,6 +28,7 @@ from bull.Modules.gates.Contracts import (
     GateRun,
     Gates,
     PassRecords,
+    PassScope,
     StepResult,
     Verdict,
 )
@@ -52,6 +53,7 @@ _MODULE_MODES = frozenset({GateMode.MODULE, GateMode.FAST, GateMode.COVERAGE_REP
 _TAIL_LINES = 40
 _ABORT_EXIT = 2
 _NOTHING_TO_RERUN_LABEL = "no failed tests recorded; run `bull gates <M> --fast`"
+_MODULE_ONLY_NOTE = "module tests only"
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,7 @@ class _Session:
     status: Status
     settings: Settings
     adopting: bool
+    in_feature: bool = False
     memo_cache: list[Memo] = field(default_factory=list)
 
 
@@ -149,7 +152,13 @@ class LiveGates(Gates):
         if request.module is not None:
             _find_module(status, request.module)
         adopting = status.adoption is not None and status.adoption.stage <= 5
-        session = _Session(app, status, self._settings(app), adopting)
+        session = _Session(
+            app,
+            status,
+            self._settings(app),
+            adopting,
+            in_feature=status.feature is not None,
+        )
         mode = request.mode
         if mode is GateMode.FAILED:
             return self._run_failed(session, request)
@@ -206,7 +215,9 @@ class LiveGates(Gates):
         record = mode is GateMode.MODULE
         clean_before = self._git.is_clean(app.root) if record else True
         self._prepare(target)
-        scope = module if session.adopting else None
+        # Adoption and an active feature both test only the module; only adoption
+        # sets the adopt flag (see `_env`).
+        scope = module if session.adopting or session.in_feature else None
         env = self._env(session, target, scope)
         values = self._values(app, target, module)
         tally = _Tally()
@@ -230,6 +241,7 @@ class LiveGates(Gates):
             clean_before,
             (target.part.name,),
             "",
+            PassScope.MODULE if scope is not None else PassScope.FULL,
         )
 
     def _module_steps(
@@ -458,7 +470,12 @@ class LiveGates(Gates):
             self._git.current_branch(app.root),
             f"gates --after-merge {branch}",
             found.parts,
+            found.scope,
         )
+        note = "merge holds the gated code"
+        if found.scope is PassScope.MODULE:
+            note = f"{note}; {_MODULE_ONLY_NOTE}"
+
         return GateRun(
             request=request,
             verdict=Verdict.PASS,
@@ -467,7 +484,7 @@ class LiveGates(Gates):
             failed_ids={},
             coverage=(),
             recorded=True,
-            note="merge holds the gated code",
+            note=note,
         )
 
     # --- steps ----------------------------------------------------------
@@ -686,8 +703,12 @@ class LiveGates(Gates):
         clean_before: bool,
         parts_run: Sequence[str],
         note: str,
+        scope: PassScope = PassScope.FULL,
     ) -> GateRun:
-        """The run's verdict, and its pass record when `command` is given and it qualifies."""
+        """The run's verdict, and its pass record when `command` is given and it qualifies.
+
+        A recorded `MODULE`-scope pass carries the note "module tests only".
+        """
         verdict = tally.verdict()
         recorded = False
         if command is not None:
@@ -706,9 +727,10 @@ class LiveGates(Gates):
                     self._git.current_branch(app.root),
                     command,
                     parts_run,
+                    scope,
                 )
                 recorded = True
-                note = ""
+                note = _MODULE_ONLY_NOTE if scope is PassScope.MODULE else ""
         return GateRun(
             request=request,
             verdict=verdict,
