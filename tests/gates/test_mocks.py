@@ -132,7 +132,23 @@ def test_mock_pass_records_records_calls(tmp_path: Path) -> None:
     app = sample_layout(tmp_path)
     mock = MockPassRecords()
     mock.record(app, "abc", None, "cmd", ["app"])
-    assert mock.calls == [("record", (app, "abc", None, "cmd", ("app",)))]
+    assert mock.calls == [
+        ("record", (app, "abc", None, "cmd", ("app",), PassScope.FULL))
+    ]
+
+
+def test_mock_pass_records_logs_explicit_module_scope_in_calls(
+    tmp_path: Path,
+) -> None:
+    app = sample_layout(tmp_path)
+    mock = MockPassRecords()
+    mock.record(app, "abc", "module/X", "gates X", ["app"], PassScope.MODULE)
+    assert mock.calls == [
+        (
+            "record",
+            (app, "abc", "module/X", "gates X", ("app",), PassScope.MODULE),
+        )
+    ]
 
 
 def test_mock_pass_records_scope_defaults_to_full(tmp_path: Path) -> None:

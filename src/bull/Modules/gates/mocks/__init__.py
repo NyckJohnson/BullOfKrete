@@ -97,7 +97,7 @@ class MockPassRecords(PassRecords):
         parts: Sequence[str],
         scope: PassScope = PassScope.FULL,
     ) -> None:
-        self.calls.append(("record", (app, sha, branch, command, tuple(parts))))
+        self.calls.append(("record", (app, sha, branch, command, tuple(parts), scope)))
         self.records[sha] = PassRecord(
             sha, branch, command, SAMPLE_TIME, tuple(parts), scope
         )
