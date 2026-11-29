@@ -87,7 +87,8 @@ bull refuses some calls on its own. Knowing these tells you why a call was refus
 
 - **Usage guard.** While usage-check says `PAUSE`, agent launches are blocked.
 - **Approval wait.** While a module is waiting for a contract approval, agent launches are blocked.
-- **Merge guard.** A `git merge` of a branch needs a recorded full gate pass for the branch's head.
+- **Merge guard.** A `git merge` of a branch needs a recorded gate pass for the branch's head, and
+  a full one (from `bull gates --all`, or a first-build `bull gates <M>`) to merge into the trunk.
   For a module with reference tests, it also needs a recorded reference-test scan.
   It refuses a name that is both a branch and a tag, because git would use the tag. The same
   goes for `bull gates --after-merge <branch>`. Merge `refs/heads/<name>` instead.
@@ -251,8 +252,10 @@ only on a clean tree.
     - `not-in-spec`: ask the human whether to remove the code, or add it to the spec and test it.
 
    Repeat until clean.
-5. Run `bull gates <M>` without `--fast`: the whole test suite plus coverage. This is the only run
-   that records the pass the merge guard needs, and it needs a clean tree. If it fails, fix it through
+5. Run `bull gates <M>` without `--fast`. In the first build it runs the whole suite plus coverage;
+   during a feature, only the module's own tests plus coverage (an adoption keeps its scoped run with
+   the journeys). In both it is the only run that records the pass the module's merge needs, and it
+   needs a clean tree. If it fails, fix it through
    the owning subagent as in step 2 (attempts count). While fixing, `bull gates --failed` reruns only
    the failed tests; then run this step again.
 6. Run `git switch <base> && git merge --no-ff <branch>`.
@@ -301,6 +304,9 @@ on the branch `feature/<slug>/main`. It merges to the trunk only when the human 
   brief's "Agreed scope". test-writer updates the existing tests of changed behaviors and leaves the
   rest. code-writer changes the existing implementation. reviewer checks the change, and checks that
   unchanged behavior still holds.
+- **Module merges inside a feature need only the module's own pass** (Stage 5 step 5). The full
+  suite runs once, at acceptance (`bull gates --all` on the feature branch), before the merge to the
+  trunk.
 - **Verify** writes journey tests for new and changed journeys only, but runs all of them. It reviews
   the feature's diff from the trunk in the context of the whole app.
 - **Abandoning** a feature leaves the trunk untouched.
