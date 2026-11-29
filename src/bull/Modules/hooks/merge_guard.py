@@ -383,14 +383,17 @@ class MergeGuard:
     ) -> bool:
         """Whether the target is exactly a module branch of the active feature or adoption.
 
-        A feature or adoption must be active, `branch` must name a module and exist as a
-        branch, and the target's sha must be that branch's head. So revision expressions
-        (`module/Counter~1`, `@{1}`) and tag-only names never count.
+        A feature or adoption must be active, `branch` must name a module listed in the
+        status and exist as a branch, and the target's sha must be that branch's head. So
+        revision expressions (`module/Counter~1`, `@{1}`: git resolves them, but no listed
+        module carries their suffix) and tag-only names never count.
         """
         if module is None:
             return False
         status = self._status.load()
         if status.feature is None and status.adoption is None:
+            return False
+        if not any(entry.name == module for entry in status.modules):
             return False
         if not self._git.branch_exists(app.root, branch):
             return False
