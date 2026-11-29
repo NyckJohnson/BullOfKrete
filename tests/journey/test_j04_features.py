@@ -370,9 +370,20 @@ def test_module_only_pass_merges_into_the_feature_but_not_the_trunk(
     feature_sha = git_out(app, env, "rev-parse", "HEAD")
     assert _record(app, feature_sha)["scope"] == "module"
 
+    # The one-line switch-and-merge, run from the feature branch, is refused the same way.
+    merge_feature = f"git merge --no-ff {base}"
+    one_line = f"git switch main && {merge_feature}"
+    assert git_out(app, env, "branch", "--show-current") == base
+    refused_line = bull(
+        "hook", "before-shell", cwd=app, stdin=_shell_call(app, one_line)
+    )
+    assert refused_line.returncode == 2
+    line_message = refused_line.stdout + refused_line.stderr
+    assert "only a module pass" in line_message
+    assert base in line_message
+
     # The trunk refuses a merge backed only by a module pass.
     git(app, env, "switch", "main")
-    merge_feature = f"git merge --no-ff {base}"
     refused = bull(
         "hook", "before-shell", cwd=app, stdin=_shell_call(app, merge_feature)
     )
