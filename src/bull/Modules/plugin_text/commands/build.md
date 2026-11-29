@@ -23,8 +23,11 @@ the tag.
    of the loop.
    - Use `bull gates <M> --fast` while iterating on a unit. While fixing failures,
      `bull gates --failed` reruns only the tests that failed in the last run; finish with `--fast`.
-   - Only the full `bull gates <M>` (without `--fast`) records the pass the merge guard needs, and
-     only on a clean tree.
+   - In the first build `bull gates <M>` (without `--fast`) runs the whole suite plus coverage, and
+     during a feature `bull gates <M>` runs only the module's own tests plus coverage (an adoption
+     keeps its scoped run with the journeys).
+   - Only `bull gates <M>` (without `--fast`) records the pass the module's merge needs, and only on
+     a clean tree.
    - After each merge, run `bull gates --after-merge <branch>` on the base branch.
 5. **Adoption.** During an adoption, unit briefs carry the `ADOPT:` lines the orchestrator's
    **Adopting an existing app** section gives (`ADOPT: unit` with the `LEGACY FILES`), and each
