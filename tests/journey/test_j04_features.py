@@ -296,3 +296,110 @@ def test_starting_a_feature_during_an_adoption_is_refused_but_queuing_works(
     assert git_out(app, env, "branch", "--show-current") == "adopt/main"
     assert _backlog(app)["reset-button"]["state"] == "queued"
     assert _status(bull, app)["feature"] is None
+
+
+def _shell_call(app: Path, command: str) -> str:
+    """The JSON a provider sends before running a shell command."""
+    return json.dumps(
+        {
+            "cwd": str(app),
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+        }
+    )
+
+
+def _record(app: Path, sha: str) -> dict[str, Any]:
+    loaded = json.loads((app / ".bull" / "passes" / f"{sha}.json").read_text())
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def test_module_only_pass_merges_into_the_feature_but_not_the_trunk(
+    bull: BullRunner, tmp_path: Path, journey_env: dict[str, str]
+) -> None:
+    env = journey_env
+    app = new_accepted_tally_app(bull, tmp_path, env)
+    _queue_ideas(bull, app, env, tmp_path)
+    bull_ok(bull, "feature", "start", "reset-button", cwd=app)
+    base = "feature/reset-button/main"
+    assert git_out(app, env, "branch", "--show-current") == base
+
+    # A test in Store's folder is made to fail on the feature branch.
+    write_files(app, {"tests/Store/broken.test": "fail store_is_broken\n"})
+    commit_all(app, env, "test(Store): a failing test")
+
+    # Counter's module branch: only Counter's tests run, and a module pass is recorded.
+    module_branch = "feature/reset-button/module/Counter"
+    git(app, env, "switch", "-c", module_branch, base)
+    write_files(
+        app,
+        {
+            "tests/Counter/counter.test": (
+                "# counter behaviors\npass increments\n"
+                "covers src/Modules/Counter/counter.fx:2\n"
+                "pass decrements\ncovers src/Modules/Counter/counter.fx:3\n"
+                "pass resets\ncovers src/Modules/Counter/counter.fx:4\n"
+                "covers src/Modules/Counter/Contracts/counter.fx:2-4\n"
+            ),
+            "src/Modules/Counter/counter.fx": (
+                "# counter\non increment: value = value + 1\n"
+                "on decrement: value = value - 1\non reset: value = 0\n"
+            ),
+        },
+    )
+    commit_all(app, env, "feat(Counter): reset")
+    gated = bull_ok(bull, "gates", "Counter", cwd=app)
+    assert "recorded" in gated.stdout
+    assert "not recorded" not in gated.stdout
+    assert "module tests only" in gated.stdout
+    assert "store_is_broken" not in gated.stdout
+    module_sha = git_out(app, env, "rev-parse", "HEAD")
+    assert _record(app, module_sha)["scope"] == "module"
+
+    # The module merge into the feature branch is allowed.
+    git(app, env, "switch", base)
+    merge_module = f"git merge --no-ff {module_branch}"
+    allowed = bull(
+        "hook", "before-shell", cwd=app, stdin=_shell_call(app, merge_module)
+    )
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+    git(app, env, "merge", "--no-ff", "-m", "Merge Counter", module_branch)
+    bull_ok(bull, "gates", "--after-merge", module_branch, cwd=app)
+    feature_sha = git_out(app, env, "rev-parse", "HEAD")
+    assert _record(app, feature_sha)["scope"] == "module"
+
+    # The trunk refuses a merge backed only by a module pass.
+    git(app, env, "switch", "main")
+    merge_feature = f"git merge --no-ff {base}"
+    refused = bull(
+        "hook", "before-shell", cwd=app, stdin=_shell_call(app, merge_feature)
+    )
+    assert refused.returncode == 2
+    message = refused.stdout + refused.stderr
+    assert "only a module pass" in message
+    assert base in message
+
+    # The full run on the feature branch fails on Store's test.
+    git(app, env, "switch", base)
+    failed = bull("gates", "--all", cwd=app)
+    assert failed.returncode != 0
+    assert "store_is_broken" in failed.stdout + failed.stderr
+    git(app, env, "rm", "-q", "tests/Store/broken.test")
+    commit_all(app, env, "test(Store): fix the failing test")
+    full = bull_ok(bull, "gates", "--all", cwd=app)
+    assert "not recorded" not in full.stdout
+    head = git_out(app, env, "rev-parse", "HEAD")
+    assert _record(app, head)["scope"] != "module"
+
+    # With a full pass the merge to the trunk is allowed.
+    git(app, env, "switch", "main")
+    allowed_trunk = bull(
+        "hook", "before-shell", cwd=app, stdin=_shell_call(app, merge_feature)
+    )
+    assert allowed_trunk.returncode == 0, allowed_trunk.stdout + allowed_trunk.stderr
+    merged = git(
+        app, env, "merge", "--no-ff", "-m", "Merge reset-button", base, check=False
+    )
+    assert merged.returncode == 0, merged.stdout + merged.stderr
