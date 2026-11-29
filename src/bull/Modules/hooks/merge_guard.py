@@ -312,8 +312,9 @@ def _targets(command: str, depth: int) -> list[str]:
 class MergeGuard:
     """Blocks a `git merge` whose target has no recorded full gate pass at its head.
 
-    On the trunk, a pass recorded with scope `module` is not enough: merging into the trunk
-    needs a full pass. Merges into a feature or adoption base accept either scope.
+    A pass recorded with scope `module` counts only when the target is a module branch;
+    any other target (a feature or adoption base, say) needs a full pass. The rule depends
+    on the target alone, never on the branch checked out.
 
     A module branch whose module has reference tests also needs its reference-test scan
     recorded. The first blocking target blocks the whole command and appends one
@@ -362,15 +363,15 @@ class MergeGuard:
                 f"no recorded full gate pass for {ref} at {sha}: "
                 f"run `{gates}` on {ref} first"
             )
-        if record.scope is PassScope.MODULE:
-            # A module-only pass is enough inside a feature or adoption base; the trunk
-            # needs a full run. A detached HEAD is not the trunk.
-            trunk = self._refs.trunk()
-            if self._git.current_branch(app.root) == trunk:
-                return (
-                    f"{ref} at {sha} has only a module pass; merging into {trunk} "
-                    f"needs a full pass: run `bull gates --all` on {ref}"
-                )
+        if record.scope is PassScope.MODULE and module is None:
+            # A module-only pass is enough only for a module branch (which merges into a
+            # feature or adoption base); anything else, such as a feature base headed for
+            # the trunk, needs a full run. Judged by the target alone, never by the branch
+            # checked out.
+            return (
+                f"{ref} at {sha} has only a module pass; only a module branch can merge "
+                f"on one: run `bull gates --all` on {ref}"
+            )
         if module is not None and self._needs_scan(app, sha, module):
             return f"record the reference-test scan for {module} first"
         return None
