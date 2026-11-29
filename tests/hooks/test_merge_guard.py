@@ -777,6 +777,7 @@ def test_module_pass_on_a_non_module_target_is_blocked_whatever_branch_is_checke
 def test_module_pass_on_a_sha_target_is_blocked(tmp_path: Path) -> None:
     rig = _rig(tmp_path)
     rig.git.branch = "feature/x/main"
+    rig.git.heads[SHA_B] = SHA_B
     _record_scope(rig, SHA_B, "feature/x", PassScope.MODULE)
     decision = rig.guard.check(rig.app, f"git merge {SHA_B}")
     assert not decision.allow
