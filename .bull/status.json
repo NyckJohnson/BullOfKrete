@@ -765,7 +765,7 @@
         "not_in_spec": 0,
         "time": "2026-11-24T01:09:05.152704Z"
       },
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -778,7 +778,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 3,
           "files": [
             "merge_guard.py",
             "protection.py"
