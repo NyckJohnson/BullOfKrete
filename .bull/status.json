@@ -778,7 +778,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 3,
           "files": [
             "merge_guard.py",
             "protection.py"

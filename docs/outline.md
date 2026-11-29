@@ -2236,7 +2236,8 @@ the `python_service` stack.)
     gate pass for <ref> at <sha>: run `bull gates …`"; (feature faster-gates-for-low-risk-changes)
     a record whose scope is `module` counts only when the target is a module branch of the active
     feature or adoption: a feature or an adoption is active (`status.feature` or
-    `status.adoption` set), `refs.module_for_branch(<branch>)` names a module, the branch exists
+    `status.adoption` set), `refs.module_for_branch(<branch>)` names a module listed in the status
+    (`status.modules`), the branch exists
     (`git.branch_exists`), and the target's sha equals the head of `refs/heads/<branch>` (so
     revision expressions such as `module/Counter~1` or `@{1}`, and a tag-only name, don't count);
     for any other target (a feature or adoption base, the trunk, a tag or a sha) → block
