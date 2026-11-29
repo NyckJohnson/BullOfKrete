@@ -658,25 +658,9 @@ def test_module_pass_is_refused_when_merging_into_the_trunk(tmp_path: Path) -> N
     decision = rig.guard.check(rig.app, "git merge --no-ff feature/x")
     assert not decision.allow
     assert (
-        f"feature/x at {SHA_B} has only a module pass; merging into main needs a "
-        "full pass: run `bull gates --all` on feature/x"
+        f"feature/x at {SHA_B} has only a module pass; only a module branch can "
+        "merge on one: run `bull gates --all` on feature/x"
     ) in decision.message
-
-
-def test_module_pass_refusal_names_the_trunk_the_refs_report(tmp_path: Path) -> None:
-    rig = _rig(tmp_path)
-    rig.git.branch = "master"
-    rig.guard = MergeGuard(
-        rig.git,
-        rig.passes,
-        MockRefs(trunk="master"),
-        rig.store,
-        rig.events,
-    )
-    _record_scope(rig, SHA_B, "feature/x", PassScope.MODULE)
-    decision = rig.guard.check(rig.app, "git merge feature/x")
-    assert not decision.allow
-    assert "merging into master needs a full pass" in decision.message
 
 
 def test_module_pass_refusal_leaves_a_hook_block_event(tmp_path: Path) -> None:
@@ -717,11 +701,105 @@ def test_full_pass_is_allowed_when_merging_into_a_feature_or_adoption_base(
     assert rig.guard.check(rig.app, "git merge --no-ff module/Counter").allow
 
 
-def test_detached_head_counts_as_not_the_trunk(tmp_path: Path) -> None:
+def test_module_pass_on_a_module_branch_is_allowed_on_a_detached_head(
+    tmp_path: Path,
+) -> None:
     rig = _rig(tmp_path)
     rig.git.branch = None
     _record_scope(rig, SHA_A, "module/Counter", PassScope.MODULE)
     assert rig.guard.check(rig.app, "git merge --no-ff module/Counter").allow
+
+
+@pytest.mark.parametrize("current", ["main", "feature/x/main", "other", None])
+def test_module_pass_on_a_module_branch_is_allowed_whatever_branch_is_checked_out(
+    tmp_path: Path, current: str | None
+) -> None:
+    rig = _rig(tmp_path)
+    rig.git.branch = current
+    _record_scope(rig, SHA_A, "module/Counter", PassScope.MODULE)
+    assert rig.guard.check(rig.app, "git merge --no-ff module/Counter").allow
+    assert _blocks(rig) == []
+
+
+def test_module_branch_of_a_feature_prefix_counts_as_a_module_branch(
+    tmp_path: Path,
+) -> None:
+    rig = _rig(tmp_path)
+    rig.guard = MergeGuard(
+        rig.git, rig.passes, MockRefs(prefix="feature/x/"), rig.store, rig.events
+    )
+    rig.git.heads["feature/x/module/Counter"] = SHA_A
+    rig.git.branches.add("feature/x/module/Counter")
+    rig.git.branch = "main"
+    _record_scope(rig, SHA_A, "feature/x/module/Counter", PassScope.MODULE)
+    assert rig.guard.check(rig.app, "git merge feature/x/module/Counter").allow
+
+
+def test_refs_heads_of_a_module_branch_counts_as_the_module_branch(
+    tmp_path: Path,
+) -> None:
+    rig = _rig(tmp_path)
+    rig.git.branch = "main"
+    rig.git.branches.add("module/Counter")
+    rig.git.heads["refs/heads/module/Counter"] = SHA_A
+    _record_scope(rig, SHA_A, "module/Counter", PassScope.MODULE)
+    decision = rig.guard.check(rig.app, "git merge refs/heads/module/Counter")
+    assert decision.allow
+
+
+@pytest.mark.parametrize("current", ["main", "feature/x/main", "other", None])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git merge --no-ff feature/x/main",
+        "git switch main && git merge --no-ff feature/x/main",
+        "git -C /some/dir merge --no-ff feature/x/main",
+        "cd /app && git switch main && git merge feature/x/main",
+    ],
+)
+def test_module_pass_on_a_non_module_target_is_blocked_whatever_branch_is_checked_out(
+    tmp_path: Path, current: str | None, command: str
+) -> None:
+    rig = _rig(tmp_path)
+    rig.git.heads["feature/x/main"] = SHA_B
+    rig.git.branches.add("feature/x/main")
+    rig.git.branch = current
+    _record_scope(rig, SHA_B, "feature/x/main", PassScope.MODULE)
+    decision = rig.guard.check(rig.app, command)
+    assert not decision.allow
+    assert (
+        f"feature/x/main at {SHA_B} has only a module pass; only a module branch "
+        "can merge on one: run `bull gates --all` on feature/x/main"
+    ) in decision.message
+    assert len(_blocks(rig)) == 1
+
+
+def test_module_pass_on_a_sha_target_is_blocked(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    rig.git.branch = "feature/x/main"
+    _record_scope(rig, SHA_B, "feature/x", PassScope.MODULE)
+    decision = rig.guard.check(rig.app, f"git merge {SHA_B}")
+    assert not decision.allow
+    assert "only a module pass" in decision.message
+
+
+def test_module_pass_on_a_tag_target_is_blocked(tmp_path: Path) -> None:
+    rig = _rig(tmp_path)
+    rig.git.branch = "feature/x/main"
+    rig.git.heads["v1"] = SHA_B
+    _record_scope(rig, SHA_B, "feature/x", PassScope.MODULE)
+    decision = rig.guard.check(rig.app, "git merge v1")
+    assert not decision.allow
+    assert "only a module pass" in decision.message
+
+
+def test_full_pass_on_a_non_module_target_is_allowed_whatever_branch_is_checked_out(
+    tmp_path: Path,
+) -> None:
+    rig = _rig(tmp_path)
+    rig.git.branch = "other"
+    _record_scope(rig, SHA_B, "feature/x", PassScope.FULL)
+    assert rig.guard.check(rig.app, "git merge feature/x").allow
 
 
 def test_missing_pass_still_blocks_with_the_no_pass_message_on_a_feature_base(
