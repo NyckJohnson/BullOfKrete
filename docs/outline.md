@@ -2234,9 +2234,12 @@ the `python_service` stack.)
     would merge the tag: use `git merge refs/heads/<ref>`"; a target `refs/heads/<name>` is
     explicit (never ambiguous) and counts as branch `<name>` for the module-branch check; unknown ref → block "unknown ref <ref>"; no pass record for its head sha → block "no recorded full
     gate pass for <ref> at <sha>: run `bull gates …`"; (feature faster-gates-for-low-risk-changes)
-    a record whose scope is `module` counts only when the target is a module branch
-    (`refs.module_for_branch(<branch>)` names a module: a feature's or an adoption's module
-    branch); for any other target (a feature or adoption base, the trunk, a tag or a sha) → block
+    a record whose scope is `module` counts only when the target is a module branch of the active
+    feature or adoption: a feature or an adoption is active (`status.feature` or
+    `status.adoption` set), `refs.module_for_branch(<branch>)` names a module, the branch exists
+    (`git.branch_exists`), and the target's sha equals the head of `refs/heads/<branch>` (so
+    revision expressions such as `module/Counter~1` or `@{1}`, and a tag-only name, don't count);
+    for any other target (a feature or adoption base, the trunk, a tag or a sha) → block
     "<ref> at <sha> has only a module pass; only a module branch can merge on one: run `bull gates
     --all` on <ref>". The rule depends on the target alone, never on the branch checked out when the
     hook runs, so `git switch <trunk> && git merge …`, `git -C <dir> merge …` and a detached HEAD

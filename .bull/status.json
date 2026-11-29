@@ -778,14 +778,14 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "merge_guard.py",
             "protection.py"
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "tests"
         },
         {
           "attempts": 1,
