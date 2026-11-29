@@ -956,3 +956,43 @@ def test_module_pass_on_an_unprefixed_module_branch_is_blocked_during_a_feature(
     decision = rig.guard.check(rig.app, "git merge module/Counter")
     assert not decision.allow
     assert _only_module_pass("module/Counter", SHA_A) in decision.message
+
+
+# --- a module pass needs the branch's module listed in the status
+
+
+def _only_counter_listed(rig: Rig) -> None:
+    status = rig.store.status
+    modules = tuple(m for m in status.modules if m.name == "Counter")
+    assert len(modules) == 1
+    rig.store.status = dataclasses.replace(status, modules=modules)
+
+
+@pytest.mark.parametrize("target", ["module/Counter~1", "refs/heads/module/Counter~1"])
+def test_module_pass_on_a_revision_is_blocked_when_git_resolves_revisions(
+    tmp_path: Path, target: str
+) -> None:
+    rig = _rig(tmp_path)
+    _only_counter_listed(rig)
+    # Like real git: a revision expression of a branch exists and has a head.
+    rig.git.branches.add("module/Counter~1")
+    rig.git.heads["module/Counter~1"] = SHA_B
+    rig.git.heads["refs/heads/module/Counter~1"] = SHA_B
+    _record_scope(rig, SHA_B, "module/Counter", PassScope.MODULE)
+    decision = rig.guard.check(rig.app, f"git merge {target}")
+    assert not decision.allow
+    assert _only_module_pass(target, SHA_B) in decision.message
+
+
+def test_module_pass_on_a_module_branch_not_listed_in_the_status_is_blocked(
+    tmp_path: Path,
+) -> None:
+    rig = _rig(tmp_path)
+    _only_counter_listed(rig)
+    rig.git.branches.add("module/Ghost")
+    rig.git.heads["module/Ghost"] = SHA_B
+    rig.git.heads["refs/heads/module/Ghost"] = SHA_B
+    _record_scope(rig, SHA_B, "module/Ghost", PassScope.MODULE)
+    decision = rig.guard.check(rig.app, "git merge module/Ghost")
+    assert not decision.allow
+    assert _only_module_pass("module/Ghost", SHA_B) in decision.message
