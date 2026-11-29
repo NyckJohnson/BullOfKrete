@@ -736,6 +736,7 @@ def test_module_branch_of_a_feature_prefix_counts_as_a_module_branch(
         rig.git, rig.passes, MockRefs(prefix="feature/x/"), rig.store, rig.events
     )
     rig.git.heads["feature/x/module/Counter"] = SHA_A
+    rig.git.heads["refs/heads/feature/x/module/Counter"] = SHA_A
     rig.git.branches.add("feature/x/module/Counter")
     rig.git.branch = "main"
     _record_scope(rig, SHA_A, "feature/x/module/Counter", PassScope.MODULE)
