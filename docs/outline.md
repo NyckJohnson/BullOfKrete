@@ -78,6 +78,8 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
      `git merge --no-ff feature/reset-button/main` is refused while the feature head has only a
      module pass (`bull gates --after-merge` copied it); `bull gates --all` on the feature branch
      fails on `Store`'s test until it is fixed, and once it passes the merge to `main` is allowed.
+     The one-line `git switch main && git merge --no-ff feature/reset-button/main`, run from the
+     feature branch, is refused the same way while only a module pass is recorded.
 5. **Adopt an existing app** — Sam has a small app built without bull (fixture stack files and
    tests, a git repo with commits on `main`). `bull init --adopt .` detects the stack (the stack's
    `detect`), prints the detection report, writes the config, commits, records the adoption and
@@ -1799,6 +1801,8 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py | steps.py, passes.py, failed.py | driver.py, after_merge.py | journeys.py, report.py, cli.py
 - Changes (module-tag-and-branch-share-a-name): after_merge.py
 - Changes (faster-gates-for-low-risk-changes): Contracts/__init__.py, mocks/__init__.py, passes.py, driver.py, after_merge.py
+- Mocks (feature faster-gates-for-low-risk-changes, verify fix): `MockPassRecords.record` logs
+  `("record", (app, sha, branch, command, parts, scope))`, so tests can see the scope recorded.
 - Contract changes (faster-gates-for-low-risk-changes): new `PassScope` enum (`FULL = "full"`,
   `MODULE = "module"`); `PassRecord` gains `scope: PassScope`; `PassRecords.record` gains a last
   parameter `scope: PassScope = PassScope.FULL`.
@@ -2230,10 +2234,13 @@ the `python_service` stack.)
     would merge the tag: use `git merge refs/heads/<ref>`"; a target `refs/heads/<name>` is
     explicit (never ambiguous) and counts as branch `<name>` for the module-branch check; unknown ref → block "unknown ref <ref>"; no pass record for its head sha → block "no recorded full
     gate pass for <ref> at <sha>: run `bull gates …`"; (feature faster-gates-for-low-risk-changes)
-    when the current branch is the trunk (`refs.trunk`), a record whose scope is `module` → block
-    "<ref> at <sha> has only a module pass; merging into <trunk> needs a full pass: run `bull gates
-    --all` on <ref>" (merges into a feature or adoption base accept either scope; a detached HEAD
-    counts as not the trunk); a module branch whose module has reference
+    a record whose scope is `module` counts only when the target is a module branch
+    (`refs.module_for_branch(<branch>)` names a module: a feature's or an adoption's module
+    branch); for any other target (a feature or adoption base, the trunk, a tag or a sha) → block
+    "<ref> at <sha> has only a module pass; only a module branch can merge on one: run `bull gates
+    --all` on <ref>". The rule depends on the target alone, never on the branch checked out when the
+    hook runs, so `git switch <trunk> && git merge …`, `git -C <dir> merge …` and a detached HEAD
+    are judged the same way; a module branch whose module has reference
     tests and no scan → block "record the reference-test scan for <M> first" (the module's
     `reference_tests` and scan are read from the `.bull/status.json` at the target's head sha, via
     gitrepo `show_file`, because the scan is recorded on the module branch and reaches the base only
@@ -3121,3 +3128,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-28: gui, appinit coverage triage (forget fix) — auto-approved (defensive): `apps forget` whose path can't be resolved (`OSError`, or `RuntimeError` for a symlink loop) counts as not listed → the usual "not registered" BullError, nothing written.
 - 2026-11-28: gui verify review findings — (1) hooks: session start's activity write is best effort, so a failed write no longer replaces the start-up context with "could not run"; (2) appinit: `bull open --tmux` refuses a launch argument or app path ending in `;` (tmux would split the command there); (3) status: `bull status asking` with neither a question nor `--clear` says "give a question or --clear (not both)". Each module reopened for its fix on its own branch, as for the forget fix. No contract change. The journey gate's "0 tests run" count stays queued as journey-gate-test-count — approved by Nicholas Johnson
 - 2026-11-28: feature faster-gates-for-low-risk-changes — split in four (human): this feature keeps only the module-only merge pass; merge-queue-and-night-run, tweak-flow and push-after-merge are queued after it. Human decided: while a feature is active, `bull gates <M>` (and `--coverage-report`) runs only the module's tests with coverage (`BULL_SCOPE_MODULE`, already honored by every stack) and records a pass with scope `module`; the merge guard accepts it for merges into the feature base and requires a `full` pass to merge into the trunk, so acceptance's `bull gates --all` is the full run; `--after-merge` copies the branch record's scope and its fallback stays `--all`. The first build and adoptions are unchanged. Contract change: gates `PassScope`, `PassRecord.scope`, `PassRecords.record(..., scope)`; gate-pass record gains `scope` (missing → `full`, format stays 1). Journey 4 gains the module-only variant. gates, hooks (merge_guard.py), plugin_text — approved by Nicholas Johnson
+- 2026-11-28: feature faster-gates-for-low-risk-changes verify review — the merge guard decided "module pass not enough" by the branch checked out at hook time, so the one-line `git switch main && git merge feature/<slug>/main` (and `git -C`, a detached HEAD) let a module-only pass reach the trunk. Human decided: the rule depends on the merge target alone — a `module`-scope record counts only when the target is a module branch of the active feature or adoption (`refs.module_for_branch`); every other target needs a full pass. Journey 4 adds the one-line case. Also (review): `MockPassRecords` logs the recorded scope. hooks unit 2 and gates unit 1 reopened; no contract change. Adoption runs keep recording `module` scope, as specified. — approved by Nicholas Johnson
