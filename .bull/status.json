@@ -10,7 +10,9 @@
   ],
   "feature": {
     "applied_contracts": [],
-    "checkpoints": [],
+    "checkpoints": [
+      "outline-approved"
+    ],
     "slug": "merge-queue-and-night-run",
     "stage": 2
   },
@@ -57,10 +59,10 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py",
@@ -68,7 +70,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -336,7 +338,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T02:14:55.211878Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -346,7 +348,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -357,7 +359,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -368,7 +370,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -402,7 +404,7 @@
       "part": "app",
       "reference_tests": true,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -412,7 +414,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -423,7 +425,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -433,7 +435,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -648,6 +650,53 @@
       "depends": [
         "foundation",
         "gitrepo",
+        "memo",
+        "status",
+        "features",
+        "gates"
+      ],
+      "name": "mergequeue",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "pending",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py",
+            "mocks/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "bookkeeping.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "queue.py",
+            "fix.py",
+            "cli.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "foundation",
+        "gitrepo",
         "stacks"
       ],
       "name": "stacktest",
@@ -807,7 +856,7 @@
         "not_in_spec": 0,
         "time": "2026-11-23T21:43:12.502406Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -827,7 +876,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 2,
@@ -851,10 +900,10 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "done"
+          "state": "pending"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "commands/adopt.md",
             "commands/resume.md",
@@ -863,7 +912,7 @@
           ],
           "kind": "code",
           "number": 5,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 2,
@@ -1023,6 +1072,7 @@
         "interfaces",
         "adoption",
         "gates",
+        "mergequeue",
         "stacktest",
         "stackflow",
         "hooks",
@@ -1034,7 +1084,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1055,7 +1105,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
