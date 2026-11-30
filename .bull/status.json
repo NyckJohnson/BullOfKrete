@@ -8,19 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [
-      "gates"
-    ],
-    "checkpoints": [
-      "outline-approved",
-      "setup",
-      "skeleton",
-      "ui-approved"
-    ],
-    "slug": "faster-gates-for-low-risk-changes",
-    "stage": 6
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
@@ -1371,40 +1359,8 @@
       ]
     }
   ],
-  "pause": {
-    "reason": "5-hour usage at 86%; feature faster-gates at acceptance (hands-on passed)",
-    "since": "2026-11-30T01:06:20.420855Z",
-    "unit": null
-  },
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "mocks-check"
-      },
-      {
-        "done": true,
-        "name": "journey-4"
-      },
-      {
-        "done": true,
-        "name": "all-journeys"
-      },
-      {
-        "done": true,
-        "name": "app-review"
-      },
-      {
-        "done": true,
-        "name": "fixes"
-      },
-      {
-        "done": true,
-        "name": "hands-on"
-      }
-    ],
-    "label": "verify"
-  },
+  "pause": null,
+  "plan": null,
   "stage": 6,
   "waiting": null
 }

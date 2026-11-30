@@ -329,6 +329,11 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   idle/working from the `stop` and `human-reply` hooks. `bull status --json` and `bull apps --json`
   are public formats with `schema_version` 1. `bull open --tmux` runs the session in tmux
   `bull-<folder>-<hash>` (attaches if running; tmux optional, listed by `doctor`). Journey 14.
+- faster-gates-for-low-risk-changes (accepted 2026-11-29): during a feature, `bull gates <M>` runs
+  only the module's own tests plus coverage (with lint, api, interface) on a clean tree, and the
+  merge guard accepts that module pass for a merge into the feature branch. The first build and
+  adoptions keep the full-suite rule. The full suite runs once, at the feature's acceptance
+  (`bull gates --all` on the feature branch), before the merge to the trunk.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
