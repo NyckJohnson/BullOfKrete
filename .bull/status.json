@@ -1364,11 +1364,7 @@
       ]
     }
   ],
-  "pause": {
-    "reason": "weekly usage 95%; merge-queue-and-night-run stage 1 discuss: decisions recorded, outline next",
-    "since": "2026-11-30T05:59:34.952540Z",
-    "unit": null
-  },
+  "pause": null,
   "plan": null,
   "stage": 6,
   "waiting": null
