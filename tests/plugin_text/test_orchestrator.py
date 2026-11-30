@@ -285,7 +285,7 @@ def test_progress_gauge_uses_status_plan_and_tick() -> None:
     [
         ("usage guard", "pause"),
         ("approval wait", "waiting"),
-        ("merge guard", "full gate pass", "reference tests", "scan"),
+        ("merge guard", "recorded gate pass", "reference tests", "scan"),
         ("test protection", "code-writer", "test files"),
         ("reference protection", "test-writer", "reference"),
     ],
@@ -609,8 +609,9 @@ def _triage_step() -> str:
     """Normalized text of the loop's coverage-triage step (up to the full-gates step)."""
     norm = _norm(section(r"stage 5 loop"))
     start = norm.index("coverage triage.")
-    end = norm.index("bull gates <m>` without".replace("`", ""), start)
-    return norm[start:end]
+    end = re.compile(r"bull gates <m>(?! --)").search(norm, start)
+    assert end is not None
+    return norm[start : end.start()]
 
 
 def _refscan_step() -> str:
@@ -722,6 +723,45 @@ def test_full_gates_run_sits_between_coverage_triage_and_the_merge() -> None:
     end = norm.index("git merge --no-ff")
     assert re.search(r"bull gates <[^>]+>(?!\s*--)", norm[start:end])
     has_all(section(r"stage 5 loop"), "records the pass", "clean tree")
+
+
+def _full_gates_step() -> str:
+    """Normalized text between the end of coverage triage and the merge command."""
+    norm = _norm(section(r"stage 5 loop"))
+    start = norm.index("repeat until clean")
+    return norm[start : norm.index("git merge --no-ff", start)]
+
+
+def test_merge_guard_needs_a_recorded_pass_and_a_full_one_for_the_trunk() -> None:
+    guards = _norm(section(r"safeguards"))
+    start = guards.index("merge guard")
+    has_all(
+        guards[start:],
+        "recorded gate pass for the branch's head",
+        "a full one",
+        "bull gates --all",
+        "first-build",
+        "bull gates <m>",
+        "trunk",
+    )
+
+
+def test_step_5_runs_the_whole_suite_plus_coverage_in_the_first_build() -> None:
+    step = _full_gates_step()
+    has_all(step, "whole suite", "coverage", "first build")
+
+
+def test_step_5_runs_only_the_modules_own_tests_during_a_feature() -> None:
+    step = _full_gates_step()
+    has_all(step, "during a feature", "module's own tests", "coverage")
+
+
+def test_step_5_adoption_keeps_its_scoped_run_with_journeys() -> None:
+    has_all(_full_gates_step(), "adoption", "scoped run", "journeys")
+
+
+def test_step_5_run_records_the_pass_the_merge_needs() -> None:
+    has_all(_full_gates_step(), "records the pass", "merge needs", "clean tree")
 
 
 def test_merge_is_a_no_ff_merge_of_the_module_branch_into_the_base() -> None:
@@ -841,6 +881,24 @@ def test_feature_cycle_verify_and_abandon() -> None:
         "diff",
         "abandon",
         "untouched",
+    )
+
+
+def test_feature_cycle_module_merges_need_only_the_modules_own_pass() -> None:
+    has_all(
+        section(r"feature cycle"),
+        "module merges inside a feature",
+        "module's own pass",
+    )
+
+
+def test_feature_cycle_full_suite_runs_once_at_acceptance_before_the_trunk() -> None:
+    has_all(
+        section(r"feature cycle"),
+        "full suite",
+        "once",
+        "acceptance",
+        "before the merge to the trunk",
     )
 
 

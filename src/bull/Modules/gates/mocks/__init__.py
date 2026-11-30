@@ -14,6 +14,7 @@ from bull.Modules.gates.Contracts import (
     Gates,
     PassRecord,
     PassRecords,
+    PassScope,
     StepResult,
     Verdict,
 )
@@ -94,9 +95,12 @@ class MockPassRecords(PassRecords):
         branch: str | None,
         command: str,
         parts: Sequence[str],
+        scope: PassScope = PassScope.FULL,
     ) -> None:
-        self.calls.append(("record", (app, sha, branch, command, tuple(parts))))
-        self.records[sha] = PassRecord(sha, branch, command, SAMPLE_TIME, tuple(parts))
+        self.calls.append(("record", (app, sha, branch, command, tuple(parts), scope)))
+        self.records[sha] = PassRecord(
+            sha, branch, command, SAMPLE_TIME, tuple(parts), scope
+        )
 
     def get(self, app: AppLayout, sha: str) -> PassRecord | None:
         self.calls.append(("get", (app, sha)))

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from bull.Modules.events.Contracts import EventKind, EventLog
 from bull.Modules.foundation.Contracts import AppLayout
-from bull.Modules.gates.Contracts import PassRecords
+from bull.Modules.gates.Contracts import PassRecords, PassScope
 from bull.Modules.gitrepo.Contracts import Git
 from bull.Modules.hooks.Contracts import HookDecision
 from bull.Modules.status.Contracts import Refs, StatusStore
@@ -312,6 +312,10 @@ def _targets(command: str, depth: int) -> list[str]:
 class MergeGuard:
     """Blocks a `git merge` whose target has no recorded full gate pass at its head.
 
+    A pass recorded with scope `module` counts only when the target is exactly the head
+    of a module branch of the active feature or adoption; any other target (a feature or adoption base, say) needs a full pass. The rule depends
+    on the target alone, never on the branch checked out.
+
     A module branch whose module has reference tests also needs its reference-test scan
     recorded. The first blocking target blocks the whole command and appends one
     `hook_block` event; an allowed command has an empty message and appends nothing.
@@ -352,15 +356,48 @@ class MergeGuard:
         if sha is None:
             return f"unknown ref {ref}: nothing to merge"
         module = self._refs.module_for_branch(branch)
-        if self._passes.get(app, sha) is None:
+        record = self._passes.get(app, sha)
+        if record is None:
             gates = f"bull gates {module}" if module is not None else "bull gates --all"
             return (
                 f"no recorded full gate pass for {ref} at {sha}: "
                 f"run `{gates}` on {ref} first"
             )
+        if record.scope is PassScope.MODULE and not self._is_track_module_branch(
+            app, branch, module, sha
+        ):
+            # A module-only pass is enough only for a module branch of the active feature
+            # or adoption (which merges into its base); anything else, such as a feature
+            # base headed for the trunk, needs a full run. Judged by the target alone,
+            # never by the branch checked out.
+            return (
+                f"{ref} at {sha} has only a module pass; only a module branch can merge "
+                f"on one: run `bull gates --all` on {ref}"
+            )
         if module is not None and self._needs_scan(app, sha, module):
             return f"record the reference-test scan for {module} first"
         return None
+
+    def _is_track_module_branch(
+        self, app: AppLayout, branch: str, module: str | None, sha: str
+    ) -> bool:
+        """Whether the target is exactly a module branch of the active feature or adoption.
+
+        A feature or adoption must be active, `branch` must name a module listed in the
+        status and exist as a branch, and the target's sha must be that branch's head. So
+        revision expressions (`module/Counter~1`, `@{1}`: git resolves them, but no listed
+        module carries their suffix) and tag-only names never count.
+        """
+        if module is None:
+            return False
+        status = self._status.load()
+        if status.feature is None and status.adoption is None:
+            return False
+        if not any(entry.name == module for entry in status.modules):
+            return False
+        if not self._git.branch_exists(app.root, branch):
+            return False
+        return self._git.head(app.root, f"{_HEADS_PREFIX}{branch}") == sha
 
     def _is_branch_and_tag(self, app: AppLayout, name: str) -> bool:
         """Whether `name` is a branch and also, exactly, a tag."""

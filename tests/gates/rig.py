@@ -21,6 +21,7 @@ from bull.Modules.gates.Contracts import (
     GateRequest,
     GateRun,
     PassRecord,
+    PassScope,
     StepResult,
 )
 from bull.Modules.gates.driver import LiveGates
@@ -43,7 +44,12 @@ from bull.Modules.stacks.mocks import (
     MockStackRegistry,
     sample_stack,
 )
-from bull.Modules.status.Contracts import ModuleState, ModuleStatus, Track
+from bull.Modules.status.Contracts import (
+    ActiveFeature,
+    ModuleState,
+    ModuleStatus,
+    Track,
+)
 from bull.Modules.status.mocks import MockRefs, MockStatusStore, sample_status
 
 DEFAULT_RUN = TestRun(count=10, failed=())
@@ -152,6 +158,7 @@ class FakePasses:
     def __init__(self) -> None:
         self.records: dict[str, PassRecord] = {}
         self.recorded: list[tuple[str, str | None, str, tuple[str, ...]]] = []
+        self.scopes: list[PassScope] = []
 
     def record(
         self,
@@ -160,8 +167,10 @@ class FakePasses:
         branch: str | None,
         command: str,
         parts: Sequence[str],
+        scope: PassScope = PassScope.FULL,
     ) -> None:
         self.recorded.append((sha, branch, command, tuple(parts)))
+        self.scopes.append(scope)
 
     def get(self, app: AppLayout, sha: str) -> PassRecord | None:
         return self.records.get(sha)
@@ -318,6 +327,7 @@ def make_rig(
     modules: Sequence[tuple[str, str]] = (("Counter", "app"),),
     explicit_parts: bool = False,
     adoption_stage: int | None = None,
+    feature_stage: int | None = None,
     interface_entries: Sequence[InterfaceEntry] = (),
     environ: Mapping[str, str] | None = None,
 ) -> Rig:
@@ -371,6 +381,11 @@ def make_rig(
             for name, part in modules
         ),
         adoption=Track(adoption_stage, ()) if adoption_stage is not None else None,
+        feature=(
+            ActiveFeature("faster-gates", Track(feature_stage, ()), ())
+            if feature_stage is not None
+            else None
+        ),
     )
     store = MockStatusStore(status)
     memo = replace(sample_memo(), interfaces=tuple(interface_entries))

@@ -262,6 +262,26 @@ def test_build_only_the_full_gates_record_the_pass() -> None:
     has_all("build", "bull gates <m>", "records")
 
 
+def _sentence_with(name: str, *terms: str) -> bool:
+    return any(all(t in x for t in terms) for x in sentences(name))
+
+
+def test_build_names_the_whole_suite_pass_for_the_first_build() -> None:
+    assert _sentence_with(
+        "build", "bull gates <m>", "whole suite", "coverage", "first build"
+    )
+
+
+def test_build_names_the_modules_own_tests_pass_during_a_feature() -> None:
+    assert _sentence_with(
+        "build", "own tests", "coverage", "during a feature", "bull gates <m>"
+    ) or _sentence_with("build", "own tests", "coverage", "feature", "records")
+
+
+def test_build_says_that_pass_is_the_one_the_modules_merge_needs() -> None:
+    assert _sentence_with("build", "bull gates <m>", "records", "merge")
+
+
 def test_build_runs_after_merge_gates_following_a_merge() -> None:
     has_all("build", "--after-merge")
 
@@ -712,6 +732,19 @@ def test_feature_acceptance_runs_all_gates_on_the_feature_branch_then_merges() -
         "git switch <trunk>",
         "git merge --no-ff feature/<slug>/main",
     )
+
+
+def test_feature_acceptance_gates_all_is_the_first_full_run() -> None:
+    assert _sentence_with("feature", "bull gates --all", "first full run")
+
+
+def test_feature_acceptance_failures_in_other_modules_go_to_the_owning_module() -> None:
+    norm = _norm(_body("feature"))
+    i = norm.find("first full run")
+    assert i >= 0
+    window = norm[i : i + 600]
+    for term in ("other modules", "owning module", "verify"):
+        assert term in window, f"missing {term!r} near the first full run note"
 
 
 def test_feature_accepted_tag_comes_after_the_merge() -> None:

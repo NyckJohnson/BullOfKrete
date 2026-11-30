@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from bull.Modules.foundation.mocks import MockClock, MockFiles, sample_layout
-from bull.Modules.gates.Contracts import PassRecord
+from bull.Modules.gates.Contracts import PassRecord, PassScope
 from bull.Modules.gates.passes import LivePassRecords
 
 APP = sample_layout(Path("/tmp/apps/tally"))
@@ -49,7 +49,7 @@ def test_record_writes_the_documented_json_shape() -> None:
     records, files, _ = make()
     records.record(APP, SHA, "module/gates", "gates gates", ["app", "web"])
     doc = json.loads(files.texts[PATH])
-    assert doc == valid_doc()
+    assert doc == {**valid_doc(), "scope": "full"}
 
 
 def test_record_with_no_branch_writes_null() -> None:
@@ -188,5 +188,70 @@ def test_get_mistyped_field_is_none(field: str, value: object) -> None:
     records, files, _ = make()
     doc = valid_doc()
     doc[field] = value
+    put(files, doc)
+    assert records.get(APP, SHA) is None
+
+
+def test_record_writes_full_scope_by_default() -> None:
+    records, files, _ = make()
+    records.record(APP, SHA, None, "c", ["app"])
+    assert json.loads(files.texts[PATH])["scope"] == "full"
+
+
+def test_record_writes_module_scope_by_value() -> None:
+    records, files, _ = make()
+    records.record(APP, SHA, "module/gates", "gates gates", ["app"], PassScope.MODULE)
+    doc = json.loads(files.texts[PATH])
+    assert doc["scope"] == "module"
+    assert doc["format"] == 1
+
+
+def test_record_writes_full_scope_when_given() -> None:
+    records, files, _ = make()
+    records.record(APP, SHA, None, "c", ["app"], PassScope.FULL)
+    assert json.loads(files.texts[PATH])["scope"] == "full"
+
+
+def test_get_returns_module_scope_after_recording_it() -> None:
+    records, _, _ = make()
+    records.record(APP, SHA, None, "c", ["app"], PassScope.MODULE)
+    got = records.get(APP, SHA)
+    assert got is not None
+    assert got.scope is PassScope.MODULE
+
+
+def test_get_returns_full_scope_after_recording_default() -> None:
+    records, _, _ = make()
+    records.record(APP, SHA, None, "c", ["app"])
+    got = records.get(APP, SHA)
+    assert got is not None
+    assert got.scope is PassScope.FULL
+
+
+def test_get_file_without_scope_reads_as_full() -> None:
+    records, files, _ = make()
+    put(files, valid_doc())
+    got = records.get(APP, SHA)
+    assert got is not None
+    assert got.scope is PassScope.FULL
+
+
+def test_get_reads_module_scope_from_file() -> None:
+    records, files, _ = make()
+    doc = valid_doc()
+    doc["scope"] = "module"
+    put(files, doc)
+    got = records.get(APP, SHA)
+    assert got is not None
+    assert got.scope is PassScope.MODULE
+
+
+@pytest.mark.parametrize(
+    "scope", ["partial", "", "FULL", "Module", 1, None, ["full"], True]
+)
+def test_get_unknown_scope_is_none(scope: object) -> None:
+    records, files, _ = make()
+    doc = valid_doc()
+    doc["scope"] = scope
     put(files, doc)
     assert records.get(APP, SHA) is None

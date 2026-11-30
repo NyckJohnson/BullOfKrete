@@ -142,7 +142,9 @@ scope".
    2. Run `bull feature accept`.
    3. Add the feature to the memo's "Features" section.
    4. Commit `docs: feature <slug> accepted`.
-   5. Run `bull gates --all` on the feature branch. All must pass.
+   5. Run `bull gates --all` on the feature branch. All must pass. This `bull gates --all` is the
+      feature's first full run, so failures in other modules' tests can show up here, and they go
+      to the owning module as in verify.
    6. Run `git switch <trunk>`, then `git merge --no-ff feature/<slug>/main`.
    7. Run `git tag feature/<slug>/accepted`. The tag is written out because `bull feature accept`
       has ended the feature, so `bull status ref` no longer gives the `feature/<slug>/` prefix.

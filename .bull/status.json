@@ -8,12 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [],
-    "checkpoints": [],
-    "slug": "faster-gates-for-low-risk-changes",
-    "stage": 1
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
@@ -771,7 +766,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 3,
           "files": [
             "merge_guard.py",
             "protection.py"

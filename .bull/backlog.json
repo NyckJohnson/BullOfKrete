@@ -2,6 +2,30 @@
   "format": 1,
   "items": [
     {
+      "added": "2026-11-28T22:50:57Z",
+      "brief": "docs/features/merge-queue-and-night-run.md",
+      "description": "accepted features wait in a queue; bull queue run and a scheduled /bull:night test, fix and merge them; feature start --from a queued branch",
+      "slug": "merge-queue-and-night-run",
+      "state": "queued",
+      "title": "Merge queue and night run"
+    },
+    {
+      "added": "2026-11-28T22:50:57Z",
+      "brief": "docs/features/tweak-flow.md",
+      "description": "/bull:tweak, testless rounds on screens and styles, then the normal build steps for touched files",
+      "slug": "tweak-flow",
+      "state": "queued",
+      "title": "Tweak flow"
+    },
+    {
+      "added": "2026-11-28T22:50:57Z",
+      "brief": "docs/features/push-after-merge.md",
+      "description": "push the trunk and new tags to the remote after merges, with version bumping and README updates; details to discuss",
+      "slug": "push-after-merge",
+      "state": "queued",
+      "title": "Push after merge"
+    },
+    {
       "added": "2026-11-24T00:13:48Z",
       "brief": "docs/features/module-tag-and-branch-share-a-name.md",
       "description": "a module's finished tag has the same name as its branch, so git picks the tag on a re-merge after a verify fix and silently merges nothing (hit 2026-11-23 in accept-tests-for-defensive-error); give tags a distinct name, refuse ambiguous merge names, or use a fresh branch for verify fixes",
@@ -46,7 +70,7 @@
       "brief": "docs/features/faster-gates-for-low-risk-changes.md",
       "description": "Only test what changed until the end, e.g. stop running the full suite for visual changes. Conflicts\nwith today's rule that every module merge needs a recorded full-suite pass on a clean tree (the\nmerge guard). Discuss how far that relaxes, e.g. the full suite once per feature or before\nacceptance instead of once per module (decided 2026-11-19: decide at this feature's discuss).",
       "slug": "faster-gates-for-low-risk-changes",
-      "state": "active",
+      "state": "accepted",
       "title": "Faster gates for low-risk changes"
     },
     {
@@ -264,6 +288,14 @@
       "slug": "gui-docs-mode",
       "state": "queued",
       "title": "GUI docs mode"
+    },
+    {
+      "added": "2026-11-28T23:04:33Z",
+      "brief": "docs/features/find-redundant-tests.md",
+      "description": "report tests whose covered lines are entirely covered by other tests (per-test coverage), possibly mutation testing; details to discuss",
+      "slug": "find-redundant-tests",
+      "state": "queued",
+      "title": "Find redundant tests"
     }
   ]
 }

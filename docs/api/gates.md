@@ -48,17 +48,21 @@ GateRun.failed_ids: Mapping[str, tuple[str, ...]]
 GateRun.coverage: tuple[CoverageReport, ...]
 GateRun.recorded: bool
 GateRun.note: str
+class PassScope(Enum)
+PassScope.FULL
+PassScope.MODULE
 @dataclass(frozen=True) class PassRecord
 PassRecord.sha: str
 PassRecord.branch: str | None
 PassRecord.command: str
 PassRecord.time: datetime
 PassRecord.parts: tuple[str, ...]
+PassRecord.scope: PassScope
 class Gates(Protocol)
 Gates.def run(app: AppLayout, request: GateRequest) -> GateRun
 Gates.def coverage(app: AppLayout, module: str) -> CoverageReport
 Gates.def render(run: GateRun) -> str
 class PassRecords(Protocol)
-PassRecords.def record(app: AppLayout, sha: str, branch: str | None, command: str, parts: Sequence[str]) -> None
+PassRecords.def record(app: AppLayout, sha: str, branch: str | None, command: str, parts: Sequence[str], scope: PassScope=PassScope.FULL) -> None
 PassRecords.def get(app: AppLayout, sha: str) -> PassRecord | None
 ```
