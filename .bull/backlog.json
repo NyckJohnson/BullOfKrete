@@ -6,7 +6,7 @@
       "brief": "docs/features/merge-queue-and-night-run.md",
       "description": "accepted features wait in a queue; bull queue run and a scheduled /bull:night test, fix and merge them; feature start --from a queued branch",
       "slug": "merge-queue-and-night-run",
-      "state": "queued",
+      "state": "active",
       "title": "Merge queue and night run"
     },
     {
