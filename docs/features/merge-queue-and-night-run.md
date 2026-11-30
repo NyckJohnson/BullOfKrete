@@ -52,6 +52,20 @@ Decided at this feature's discuss (human, 2026-11-29):
   fix goes on, and how that fits "one active feature at a time"); the queue's command names next to
   the backlog's existing "queued" state.
 
+Decided at the outline (human, 2026-11-30):
+
+- **Fixing a failed queued branch: reopen it.** `bull queue fix <slug>` makes the failed feature the
+  active feature again at stage 6 (verify), switches to `feature/<slug>/main` and merges the trunk
+  into it; the fix goes through the owning module as a verify fix; accepting again puts it back in
+  the merge queue. Refused while another feature is active.
+- **Names: `bull queue`.** `bull queue` (list), `queue move <slug> <pos>`, `queue remove <slug>`,
+  `queue run [<slug>]`, `queue fix <slug>`. A feature waiting to merge stays `accepted` in the
+  backlog; a new item state `merged` marks it once it is on the trunk. The merge queue's order is the
+  order of the `accepted` items in the backlog (no new file). Docs say "the backlog" for ideas and
+  "the merge queue" for branches.
+- (Orchestrator, not objected) `bull feature accept` also commits on the trunk, ending the feature
+  there and adding it to the merge queue, since the trunk recorded the feature as active at start.
+
 ## Agreed scope
 
 1. **Accepting queues instead of merging.** `bull feature accept` ends the feature and adds its
