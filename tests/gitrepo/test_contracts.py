@@ -23,6 +23,12 @@ PROTOCOL_METHODS = [
     "parents",
     "submodules",
     "active_hooks",
+    "merge",
+    "abort_merge",
+    "merge_text",
+    "fast_forward",
+    "is_ancestor",
+    "merge_base",
 ]
 
 

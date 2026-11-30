@@ -510,3 +510,297 @@ def test_active_hooks_empty_when_hooks_folder_is_missing(
 ) -> None:
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
     assert git.active_hooks(repo) == []
+
+
+# --- feature merge-queue-and-night-run: merge, abort_merge, merge_text,
+# --- fast_forward, is_ancestor, merge_base
+
+
+def commit_on(
+    root: Path, branch: str, name: str, text: str, create: bool = False
+) -> str:
+    if create:
+        sh(root, "switch", "-c", branch)
+    else:
+        sh(root, "switch", branch)
+    write(root, name, text)
+    sh(root, "add", "-A")
+    sh(root, "commit", "-m", f"{branch} {name}")
+    return sh(root, "rev-parse", "HEAD")
+
+
+def conflicting_branches(root: Path, *names: str) -> None:
+    """Branches `side` and `main` that both change each of `names` differently."""
+    for name in names:
+        write(root, name, "base\n")
+    sh(root, "add", "-A")
+    sh(root, "commit", "-m", "base files")
+    sh(root, "switch", "-c", "side")
+    for name in names:
+        write(root, name, "side\n")
+    sh(root, "add", "-A")
+    sh(root, "commit", "-m", "side change")
+    sh(root, "switch", "main")
+    for name in names:
+        write(root, name, "main\n")
+    sh(root, "add", "-A")
+    sh(root, "commit", "-m", "main change")
+
+
+def test_merge_clean_returns_no_conflicts_and_leaves_merge_in_progress(
+    git: LiveGit, repo: Path
+) -> None:
+    commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    assert git.merge(repo, "side") == []
+    assert (repo / "b.txt").exists()
+    assert (repo / ".git" / "MERGE_HEAD").exists()
+
+
+def test_merge_commit_all_concludes_as_a_merge_commit_with_two_parents(
+    git: LiveGit, repo: Path
+) -> None:
+    main_head = sh(repo, "rev-parse", "main")
+    side_head = commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    git.merge(repo, "side")
+    sha = git.commit_all(repo, "merge side")
+    assert sha is not None
+    assert git.parents(repo, sha) == [main_head, side_head]
+
+
+def test_merge_returns_conflicted_paths_sorted(git: LiveGit, repo: Path) -> None:
+    conflicting_branches(repo, "z.txt", "m.txt", "b.txt")
+    assert git.merge(repo, "side") == ["b.txt", "m.txt", "z.txt"]
+
+
+def test_merge_with_conflicts_stays_in_progress_and_commit_all_concludes_it(
+    git: LiveGit, repo: Path
+) -> None:
+    conflicting_branches(repo, "c.txt")
+    assert git.merge(repo, "side") == ["c.txt"]
+    assert (repo / ".git" / "MERGE_HEAD").exists()
+    write(repo, "c.txt", "resolved\n")
+    sha = git.commit_all(repo, "merge side")
+    assert sha is not None
+    assert len(git.parents(repo, sha)) == 2
+    assert not (repo / ".git" / "MERGE_HEAD").exists()
+
+
+def test_merge_of_a_ref_already_contained_raises_already_merged(
+    git: LiveGit, repo: Path
+) -> None:
+    commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    git.merge(repo, "side")
+    git.commit_all(repo, "merge side")
+    with pytest.raises(GitError) as info:
+        git.merge(repo, "side")
+    assert "already merged" in str(info.value)
+
+
+def test_merge_of_head_itself_raises_already_merged(git: LiveGit, repo: Path) -> None:
+    with pytest.raises(GitError) as info:
+        git.merge(repo, "main")
+    assert "already merged" in str(info.value)
+
+
+def test_abort_merge_restores_the_branch_and_ends_the_merge(
+    git: LiveGit, repo: Path
+) -> None:
+    conflicting_branches(repo, "c.txt")
+    before = sh(repo, "rev-parse", "HEAD")
+    git.merge(repo, "side")
+    git.abort_merge(repo)
+    assert not (repo / ".git" / "MERGE_HEAD").exists()
+    assert sh(repo, "rev-parse", "HEAD") == before
+    assert (repo / "c.txt").read_text() == "main\n"
+    assert git.is_clean(repo) is True
+
+
+def test_abort_merge_without_a_merge_in_progress_is_a_no_op(
+    git: LiveGit, repo: Path
+) -> None:
+    before = sh(repo, "rev-parse", "HEAD")
+    git.abort_merge(repo)
+    assert sh(repo, "rev-parse", "HEAD") == before
+    assert git.is_clean(repo) is True
+
+
+def test_merge_text_clean_merges_both_sides(git: LiveGit, repo: Path) -> None:
+    base = "a\nb\nc\nd\ne\n"
+    ours = "A\nb\nc\nd\ne\n"
+    theirs = "a\nb\nc\nd\nE\n"
+    text, clean = git.merge_text(repo, base, ours, theirs)
+    assert clean is True
+    assert text == "A\nb\nc\nd\nE\n"
+
+
+def test_merge_text_conflict_carries_markers_and_is_not_clean(
+    git: LiveGit, repo: Path
+) -> None:
+    text, clean = git.merge_text(repo, "x\n", "ours-line\n", "theirs-line\n")
+    assert clean is False
+    assert "<<<<<<<" in text
+    assert "=======" in text
+    assert ">>>>>>>" in text
+    assert "ours-line" in text
+    assert "theirs-line" in text
+
+
+def test_merge_text_labels_the_sides_ours_and_theirs(git: LiveGit, repo: Path) -> None:
+    text, _ = git.merge_text(repo, "x\n", "o\n", "t\n")
+    assert "<<<<<<< ours" in text
+    assert ">>>>>>> theirs" in text
+
+
+def test_merge_text_leaves_the_repo_untouched(git: LiveGit, repo: Path) -> None:
+    git.merge_text(repo, "x\n", "o\n", "t\n")
+    git.merge_text(repo, "x\n", "x\n", "t\n")
+    assert git.is_clean(repo) is True
+    assert sorted(p.name for p in repo.iterdir()) == [".git", "a.txt"]
+
+
+def test_merge_text_works_outside_a_repo(git: LiveGit, tmp_path: Path) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    text, clean = git.merge_text(plain, "x\n", "x\n", "t\n")
+    assert (text, clean) == ("t\n", True)
+
+
+def test_fast_forward_moves_the_checked_out_branch_and_working_tree(
+    git: LiveGit, repo: Path
+) -> None:
+    side_head = commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    git.fast_forward(repo, "main", "side")
+    assert sh(repo, "rev-parse", "main") == side_head
+    assert (repo / "b.txt").read_text() == "b\n"
+    assert git.current_branch(repo) == "main"
+
+
+def test_fast_forward_moves_a_branch_that_is_not_checked_out(
+    git: LiveGit, repo: Path
+) -> None:
+    side_head = commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "-c", "other", "main")
+    git.fast_forward(repo, "main", "side")
+    assert sh(repo, "rev-parse", "main") == side_head
+    assert git.current_branch(repo) == "other"
+    assert not (repo / "b.txt").exists()
+
+
+def test_fast_forward_accepts_a_sha_as_target(git: LiveGit, repo: Path) -> None:
+    side_head = commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    git.fast_forward(repo, "main", side_head)
+    assert sh(repo, "rev-parse", "main") == side_head
+
+
+@pytest.mark.parametrize("checked_out", [True, False])
+def test_fast_forward_refuses_a_non_ancestor_and_moves_nothing(
+    git: LiveGit, repo: Path, checked_out: bool
+) -> None:
+    commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    main_head = commit_on(repo, "main", "c.txt", "c\n")
+    if not checked_out:
+        sh(repo, "switch", "side")
+    with pytest.raises(GitError) as info:
+        git.fast_forward(repo, "main", "side")
+    assert "not a fast-forward" in str(info.value)
+    assert sh(repo, "rev-parse", "main") == main_head
+
+
+def test_is_ancestor_true_for_an_older_commit(git: LiveGit, repo: Path) -> None:
+    first = sh(repo, "rev-parse", "HEAD")
+    commit_on(repo, "main", "b.txt", "b\n")
+    assert git.is_ancestor(repo, first, "main") is True
+    assert git.is_ancestor(repo, "main", "main") is True
+
+
+def test_is_ancestor_false_for_a_newer_or_diverged_commit(
+    git: LiveGit, repo: Path
+) -> None:
+    first = sh(repo, "rev-parse", "HEAD")
+    commit_on(repo, "main", "b.txt", "b\n")
+    commit_on(repo, "side", "c.txt", "c\n", create=True)
+    assert git.is_ancestor(repo, "main", first) is False
+    sh(repo, "switch", "main")
+    assert git.is_ancestor(repo, "side", "main") is False
+
+
+def test_is_ancestor_unknown_ref_raises_git_error(git: LiveGit, repo: Path) -> None:
+    with pytest.raises(GitError):
+        git.is_ancestor(repo, "ghost", "main")
+    with pytest.raises(GitError):
+        git.is_ancestor(repo, "main", "ghost")
+
+
+def test_merge_base_returns_the_common_ancestor_sha(git: LiveGit, repo: Path) -> None:
+    first = sh(repo, "rev-parse", "HEAD")
+    commit_on(repo, "main", "b.txt", "b\n")
+    sh(repo, "switch", "-c", "side", first)
+    commit_on(repo, "side", "c.txt", "c\n")
+    sh(repo, "switch", "main")
+    assert git.merge_base(repo, "main", "side") == first
+
+
+def test_merge_base_of_unrelated_histories_is_none(git: LiveGit, repo: Path) -> None:
+    sh(repo, "switch", "--orphan", "island")
+    write(repo, "z.txt", "z\n")
+    sh(repo, "add", "z.txt")
+    sh(repo, "commit", "-m", "island")
+    assert git.merge_base(repo, "main", "island") is None
+
+
+# --- error behaviors (merge-queue-and-night-run)
+
+
+def test_merge_failing_without_unmerged_paths_raises_git_error(
+    git: LiveGit, repo: Path
+) -> None:
+    commit_on(repo, "side", "b.txt", "from side\n", create=True)
+    sh(repo, "switch", "main")
+    write(repo, "b.txt", "untracked local\n")
+    with pytest.raises(GitError):
+        git.merge(repo, "side")
+    assert (repo / "b.txt").read_text() == "untracked local\n"
+    assert not (repo / ".git" / "MERGE_HEAD").exists()
+
+
+def test_merge_text_hard_failure_of_merge_file_raises_git_error(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(GitError):
+        failing_git(returncode=255).merge_text(tmp_path, "x\n", "o\n", "t\n")
+
+
+def test_fast_forward_of_a_missing_branch_raises_and_moves_nothing(
+    git: LiveGit, repo: Path
+) -> None:
+    side_head = commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    main_head = sh(repo, "rev-parse", "main")
+    with pytest.raises(GitError):
+        git.fast_forward(repo, "no-such-branch", side_head)
+    assert sh(repo, "rev-parse", "main") == main_head
+    assert git.branch_exists(repo, "no-such-branch") is False
+    assert not (repo / "b.txt").exists()
+
+
+def test_fast_forward_to_an_unresolvable_ref_raises_and_moves_nothing(
+    git: LiveGit, repo: Path
+) -> None:
+    main_head = sh(repo, "rev-parse", "main")
+    with pytest.raises(GitError):
+        git.fast_forward(repo, "main", "no-such-ref")
+    assert sh(repo, "rev-parse", "main") == main_head
+    assert git.is_clean(repo) is True
+
+
+def test_merge_base_with_an_unknown_ref_raises_git_error(
+    git: LiveGit, repo: Path
+) -> None:
+    with pytest.raises(GitError):
+        git.merge_base(repo, "main", "no-such-ref")
