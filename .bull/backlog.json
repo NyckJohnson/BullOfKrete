@@ -2,6 +2,14 @@
   "format": 1,
   "items": [
     {
+      "added": "2026-11-30T05:59:18Z",
+      "brief": "docs/features/night-run.md",
+      "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
+      "slug": "night-run",
+      "state": "queued",
+      "title": "Night run"
+    },
+    {
       "added": "2026-11-28T22:50:57Z",
       "brief": "docs/features/merge-queue-and-night-run.md",
       "description": "accepted features wait in a queue; bull queue run and a scheduled /bull:night test, fix and merge them; feature start --from a queued branch",
