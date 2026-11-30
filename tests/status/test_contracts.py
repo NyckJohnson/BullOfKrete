@@ -200,6 +200,7 @@ def test_optional_status_parts_can_be_none() -> None:
                 "clear_plan",
                 "start_feature",
                 "end_feature",
+                "resume_feature",
                 "mark_contract_applied",
                 "reopen",
                 "add_modules",
