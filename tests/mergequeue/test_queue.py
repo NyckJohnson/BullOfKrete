@@ -20,7 +20,7 @@ import pytest
 
 from bull.Modules.features.Contracts import BacklogItem, ItemState
 from bull.Modules.features.mocks import MockBacklog, MockFeatureCycle, sample_item
-from bull.Modules.foundation.Contracts import BullError
+from bull.Modules.foundation.Contracts import BullError, FileFormatError
 from bull.Modules.foundation.mocks import MockClock, MockFiles, sample_layout
 from bull.Modules.gates.Contracts import (
     Gate,
@@ -35,6 +35,7 @@ from bull.Modules.gitrepo.Contracts import GitError
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA, MockGit
 from bull.Modules.mergequeue.Contracts import (
     EntryResult,
+    FixResult,
     MergedFile,
     Outcome,
     QueueRun,
@@ -789,3 +790,94 @@ def test_render_a_held_line_gives_the_reason() -> None:
 
 def test_render_an_empty_run_says_the_queue_is_empty() -> None:
     assert Rig().queue.render(QueueRun(())).strip() == "The merge queue is empty."
+
+
+# --- guards (coverage triage) -------------------------------------------------------------
+
+
+def test_run_with_a_cycle_in_bases_terminates_and_tries_each_entry_at_most_once() -> (
+    None
+):
+    rig = Rig(queued("a", "b"), queued("b", "a"))
+    run = rig.queue.run()
+    seen = slugs(run)
+    assert len(seen) == len(set(seen))
+    assert set(seen) <= {"a", "b"}
+    assert len(rig.gates.calls) <= 2
+    assert rig.git.branch == "main"
+
+
+def test_run_with_gates_aborted_and_no_failing_step_says_gates_aborted() -> None:
+    rig = Rig(queued("a"))
+    rig.gates.result = GateRun(
+        GateRequest(GateMode.ALL), Verdict.ABORTED, (), 0, {}, (), False, ""
+    )
+    [result] = rig.queue.run().results
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == ("gates aborted",)
+    assert not rig.calls("fast_forward")
+
+
+def test_run_with_gates_failed_and_no_failing_step_says_gates_failed() -> None:
+    rig = Rig(queued("a"))
+    rig.gates.result = GateRun(
+        GateRequest(GateMode.ALL), Verdict.FAIL, (), 0, {}, (), False, ""
+    )
+    [result] = rig.queue.run().results
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == ("gates failed",)
+
+
+@pytest.mark.parametrize("text", ["{not json", '{"format": 1}', '{"items": "x"}'])
+def test_run_with_a_malformed_merged_backlog_aborts_the_merge_and_raises(
+    text: str,
+) -> None:
+    rig = Rig(queued("a"))
+    rig.book.merged[BACKLOG] = MergedFile(text, ())
+    with pytest.raises(FileFormatError):
+        rig.queue.run()
+    assert rig.calls("abort_merge")
+    assert rig.git.branch == "main"
+    assert not rig.calls("fast_forward")
+
+
+def test_run_aborts_the_merge_and_reraises_when_the_commit_fails() -> None:
+    rig = Rig(queued("a"))
+
+    def boom(root, message):  # type: ignore[no-untyped-def]  # test stand-in
+        raise GitError("commit exploded")
+
+    rig.git.commit_all = boom  # type: ignore[method-assign]  # stand-in for the mock
+    with pytest.raises(GitError, match="commit exploded"):
+        rig.queue.run()
+    assert rig.calls("abort_merge")
+    assert rig.git.branch == "main"
+
+
+def test_run_aborts_the_merge_and_reraises_when_a_file_write_fails() -> None:
+    rig = Rig(queued("a"))
+
+    def boom(path, text):  # type: ignore[no-untyped-def]  # test stand-in
+        raise BullError("disk full")
+
+    rig.files.write_atomic = boom  # type: ignore[method-assign]  # stand-in for the mock
+    with pytest.raises(BullError, match="disk full"):
+        rig.queue.run()
+    assert rig.calls("abort_merge")
+    assert rig.git.branch == "main"
+
+
+def test_fix_on_the_queue_returns_the_fix_result() -> None:
+    rig = Rig(queued("a"))
+    result = rig.queue.fix("a")
+    assert result == FixResult("a", "feature/a/main", ())
+
+
+def test_run_with_a_slug_in_a_base_cycle_terminates_and_tries_each_entry_once() -> None:
+    rig = Rig(queued("a", "b"), queued("b", "a"))
+    run = rig.queue.run("a")
+    seen = slugs(run)
+    assert len(seen) == len(set(seen))
+    assert set(seen) <= {"a", "b"}
+    assert len(rig.gates.calls) <= 2
+    assert rig.git.branch == "main"

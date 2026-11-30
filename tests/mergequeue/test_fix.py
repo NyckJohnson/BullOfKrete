@@ -304,3 +304,24 @@ def test_a_bookkeeping_conflict_is_listed_and_the_merge_left_in_progress() -> No
     assert rig.written(MEMO) == "<<<<"
     assert not rig.calls("abort_merge")
     assert all(not m.startswith("Merge") for m, _ in rig.log)
+
+
+# --- guards (coverage triage) --------------------------------------------------------------
+
+
+def test_a_missing_feature_branch_is_refused_before_any_change() -> None:
+    rig = Rig()
+    rig.git.branches.discard(BRANCH)
+    with pytest.raises(BullError, match="is missing"):
+        rig.fix()
+    assert not rig.wrote_anything()
+
+
+def test_a_bookkeeping_merge_error_aborts_the_merge_and_reraises() -> None:
+    rig = Rig()
+    rig.book.error = BullError("bookkeeping exploded")
+    with pytest.raises(BullError, match="bookkeeping exploded"):
+        rig.fix()
+    assert rig.calls("abort_merge")
+    assert [m for m, _ in rig.log] == [MESSAGE, MESSAGE]
+    assert [b for _, b in rig.log] == ["main", BRANCH]

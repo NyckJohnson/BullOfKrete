@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from bull.Modules.foundation.Contracts import BullError, FileFormatError
 from bull.Modules.gitrepo.mocks import MockGit
 from bull.Modules.memo.Contracts import BuildEntry, Memo, ModuleEntry
 from bull.Modules.memo.mocks import MockMemoReader, sample_memo
@@ -419,3 +420,102 @@ def test_memo_all_sides_missing_gives_empty_clean_result(tmp_path: Path) -> None
     merged = book.merge(MEMO, None, None, None)
     assert merged.conflicts == ()
     assert merged.text.strip() == ""
+
+
+# ---------------------------------------------------------------------- guards
+
+
+def test_merge_of_a_path_that_is_not_bookkeeping_is_refused(tmp_path: Path) -> None:
+    book, _, _ = make(tmp_path)
+    with pytest.raises(BullError, match="not a bookkeeping file"):
+        book.merge("src/app.py", "a", "b", "c")
+
+
+@pytest.mark.parametrize("path", [STATUS, BACKLOG])
+@pytest.mark.parametrize("side", ["base", "ours", "theirs"])
+def test_json_side_that_does_not_parse_is_a_file_format_error_naming_the_path(
+    tmp_path: Path, path: str, side: str
+) -> None:
+    book, _, _ = make(tmp_path)
+    good = backlog() if path == BACKLOG else status()
+    sides = {"base": good, "ours": good, "theirs": good}
+    sides[side] = "{not json"
+    with pytest.raises(FileFormatError) as e:
+        book.merge(path, sides["base"], sides["ours"], sides["theirs"], memo="m")
+    assert path in e.value.message
+
+
+@pytest.mark.parametrize("path", [STATUS, BACKLOG])
+def test_json_side_that_is_not_an_object_is_a_file_format_error(
+    tmp_path: Path, path: str
+) -> None:
+    book, _, _ = make(tmp_path)
+    good = backlog() if path == BACKLOG else status()
+    with pytest.raises(FileFormatError) as e:
+        book.merge(path, good, good, "[1, 2]", memo="m")
+    assert path in e.value.message
+
+
+@pytest.mark.parametrize(("path", "key"), [(BACKLOG, "items"), (STATUS, "modules")])
+def test_items_or_modules_that_is_not_a_list_is_a_file_format_error(
+    tmp_path: Path, path: str, key: str
+) -> None:
+    book, _, _ = make(tmp_path)
+    good = json.loads(backlog() if path == BACKLOG else status())
+    bad = dict(good)
+    bad[key] = {"x": 1}
+    with pytest.raises(FileFormatError) as e:
+        book.merge(path, dump(good), dump(good), dump(bad), memo="m")
+    assert path in e.value.message
+
+
+@pytest.mark.parametrize(
+    ("path", "key", "record"),
+    [
+        (BACKLOG, "items", {"title": "no slug"}),
+        (BACKLOG, "items", {"slug": 7}),
+        (STATUS, "modules", {"state": "done"}),
+        (STATUS, "modules", {"name": None}),
+    ],
+)
+def test_a_record_without_a_string_slug_or_name_is_a_file_format_error(
+    tmp_path: Path, path: str, key: str, record: dict[str, Any]
+) -> None:
+    book, _, _ = make(tmp_path)
+    good = json.loads(backlog() if path == BACKLOG else status())
+    bad = dict(good)
+    bad[key] = [record]
+    with pytest.raises(FileFormatError) as e:
+        book.merge(path, dump(good), dump(good), dump(bad), memo="m")
+    assert path in e.value.message
+
+
+def test_status_both_changed_without_a_memo_keeps_ours_and_names_the_module(
+    tmp_path: Path,
+) -> None:
+    book, _, _ = make(tmp_path)
+    base = status(module("A", "pending"))
+    ours = status(module("A", "done", attempts_note="ours"))
+    theirs = status(module("A", "done", attempts_note="theirs"))
+    merged = book.merge(STATUS, base, ours, theirs, memo=None)
+    assert len(merged.conflicts) == 1
+    assert "A" in merged.conflicts[0]
+    mod = json.loads(merged.text)["modules"][0]
+    assert mod["state"] == "done"
+    assert mod["attempts_note"] == "ours"
+
+
+def test_status_both_changed_and_missing_from_the_merged_memo_keeps_ours(
+    tmp_path: Path,
+) -> None:
+    book, _, reader = make(tmp_path)
+    reader.memo = memo_of(["Other"], {"Other": (("o.py",),)})
+    base = status(module("A", "pending"))
+    ours = status(module("A", "done", attempts_note="ours"))
+    theirs = status(module("A", "done", attempts_note="theirs"))
+    merged = book.merge(STATUS, base, ours, theirs, memo="m")
+    assert len(merged.conflicts) == 1
+    assert "A" in merged.conflicts[0]
+    mod = json.loads(merged.text)["modules"][0]
+    assert mod["state"] == "done"
+    assert mod["attempts_note"] == "ours"
