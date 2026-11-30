@@ -752,3 +752,55 @@ def test_merge_base_of_unrelated_histories_is_none(git: LiveGit, repo: Path) -> 
     sh(repo, "add", "z.txt")
     sh(repo, "commit", "-m", "island")
     assert git.merge_base(repo, "main", "island") is None
+
+
+# --- error behaviors (merge-queue-and-night-run)
+
+
+def test_merge_failing_without_unmerged_paths_raises_git_error(
+    git: LiveGit, repo: Path
+) -> None:
+    commit_on(repo, "side", "b.txt", "from side\n", create=True)
+    sh(repo, "switch", "main")
+    write(repo, "b.txt", "untracked local\n")
+    with pytest.raises(GitError):
+        git.merge(repo, "side")
+    assert (repo / "b.txt").read_text() == "untracked local\n"
+    assert not (repo / ".git" / "MERGE_HEAD").exists()
+
+
+def test_merge_text_hard_failure_of_merge_file_raises_git_error(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(GitError):
+        failing_git(returncode=255).merge_text(tmp_path, "x\n", "o\n", "t\n")
+
+
+def test_fast_forward_of_a_missing_branch_raises_and_moves_nothing(
+    git: LiveGit, repo: Path
+) -> None:
+    side_head = commit_on(repo, "side", "b.txt", "b\n", create=True)
+    sh(repo, "switch", "main")
+    main_head = sh(repo, "rev-parse", "main")
+    with pytest.raises(GitError):
+        git.fast_forward(repo, "no-such-branch", side_head)
+    assert sh(repo, "rev-parse", "main") == main_head
+    assert git.branch_exists(repo, "no-such-branch") is False
+    assert not (repo / "b.txt").exists()
+
+
+def test_fast_forward_to_an_unresolvable_ref_raises_and_moves_nothing(
+    git: LiveGit, repo: Path
+) -> None:
+    main_head = sh(repo, "rev-parse", "main")
+    with pytest.raises(GitError):
+        git.fast_forward(repo, "main", "no-such-ref")
+    assert sh(repo, "rev-parse", "main") == main_head
+    assert git.is_clean(repo) is True
+
+
+def test_merge_base_with_an_unknown_ref_raises_git_error(
+    git: LiveGit, repo: Path
+) -> None:
+    with pytest.raises(GitError):
+        git.merge_base(repo, "main", "no-such-ref")
