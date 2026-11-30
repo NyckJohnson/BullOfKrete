@@ -82,6 +82,7 @@ def register(
                     "slug": i.slug,
                     "state": i.state.value,
                     "title": i.title,
+                    "from": i.base,
                 }
                 for i in items
             ]
@@ -115,12 +116,23 @@ def register(
     leaf("drop", "Drop a queued idea", run_drop).add_argument("slug")
 
     def run_start(args: argparse.Namespace, out: TextIO) -> int:
-        item = cycle().start(args.slug)
-        out.write(f"Started {item.slug}\n")
+        if args.base is None:
+            item = cycle().start(args.slug)
+            out.write(f"Started {item.slug}\n")
+            return 0
+        item = cycle().start(args.slug, args.base)
+        # A named slug is the one started; without one, the cycle picked it.
+        out.write(f"Started {args.slug or item.slug} from {args.base}\n")
         return 0
 
-    leaf("start", "Start a queued feature", run_start).add_argument(
-        "slug", nargs="?", default=None
+    start = leaf("start", "Start a queued feature", run_start)
+    start.add_argument("slug", nargs="?", default=None)
+    start.add_argument(
+        "--from",
+        dest="base",
+        default=None,
+        metavar="QUEUED_SLUG",
+        help="Start from a feature in the merge queue (default: the trunk)",
     )
 
     def run_plan(args: argparse.Namespace, out: TextIO) -> int:
@@ -130,10 +142,17 @@ def register(
     leaf("plan", "Reopen and add modules from the memo", run_plan)
 
     def run_accept(args: argparse.Namespace, out: TextIO) -> int:
-        out.write(f"Accepted {cycle().accept().slug}\n")
+        features = cycle()
+        slug = features.accept().slug
+        queue = [i.slug for i in features.merge_queue()]
+        position = queue.index(slug) + 1 if slug in queue else len(queue) + 1
+        out.write(
+            f"{slug} is in the merge queue at position {position}; "
+            f"run `bull queue run {slug}` to merge it now\n"
+        )
         return 0
 
-    leaf("accept", "Accept the active feature", run_accept)
+    leaf("accept", "Accept the active feature and queue it for merge", run_accept)
 
     def run_abandon(args: argparse.Namespace, out: TextIO) -> int:
         out.write(f"Abandoned {cycle().abandon().slug}\n")

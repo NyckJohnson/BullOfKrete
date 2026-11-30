@@ -62,6 +62,27 @@ def _with_feature(status: Status, slug: str, stage: int, *checkpoints: str) -> S
     return replace(status, feature=ActiveFeature(slug, Track(stage, checkpoints), ()))
 
 
+class RecordingGit(MockGit):
+    """MockGit that also notes the branch each commit lands on."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.commit_log: list[tuple[str | None, str]] = []
+
+    def commit_all(self, root: Any, message: str) -> str | None:
+        self.commit_log.append((self.branch, message))
+        return super().commit_all(root, message)
+
+
+def _queue_item(
+    slug: str, state: str = "accepted", base: str | None = None
+) -> dict[str, str | None]:
+    raw: dict[str, str | None] = dict(_raw(slug, state))
+    if base is not None:
+        raw["from"] = base
+    return raw
+
+
 class Rig:
     def __init__(
         self,
@@ -69,7 +90,7 @@ class Rig:
         status: Status | None = None,
     ) -> None:
         self.files = MockFiles()
-        self.git = MockGit()
+        self.git = RecordingGit()
         self.memo = MockMemoReader()
         self.store = MockStatusStore(status if status is not None else _accepted_app())
         self.refs = MockRefs()
@@ -266,6 +287,199 @@ def test_start_is_refused_for_a_slug_that_is_not_queued() -> None:
     with pytest.raises(BullError):
         rig.cycle.start("old")
     assert rig.states() == {"old": "dropped", "next": "queued"}
+
+
+def _publish_trunk_backlog(rig: Rig, items: list[dict[str, Any]]) -> None:
+    rig.git.files_at[("main", BACKLOG_PATH)] = json.dumps({"format": 1, "items": items})
+
+
+# --- merge_queue --------------------------------------------------------------------------
+
+
+def test_merge_queue_lists_accepted_items_in_file_order() -> None:
+    rig = Rig()
+    _publish_trunk_backlog(
+        rig,
+        [
+            _raw("b", "accepted"),
+            _raw("x", "queued"),
+            _raw("a", "accepted"),
+            _raw("m", "merged"),
+            _raw("d", "dropped"),
+        ],
+    )
+    assert [i.slug for i in rig.cycle.merge_queue()] == ["b", "a"]
+
+
+def test_merge_queue_skips_accepted_items_that_have_the_accepted_tag() -> None:
+    rig = Rig()
+    _publish_trunk_backlog(rig, [_raw("old", "accepted"), _raw("new", "accepted")])
+    rig.git.tag_names.append("feature/old/accepted")
+    assert [i.slug for i in rig.cycle.merge_queue()] == ["new"]
+
+
+def test_merge_queue_reads_the_trunk_backlog_with_git_show_not_the_local_file() -> None:
+    rig = Rig([_raw("local-only", "accepted")])
+    rig.on_feature_branch()
+    _publish_trunk_backlog(rig, [_raw("on-trunk", "accepted")])
+    assert [i.slug for i in rig.cycle.merge_queue()] == ["on-trunk"]
+    assert (ROOT, "main", BACKLOG_PATH) in rig.git_calls("show_file")
+
+
+def test_merge_queue_is_the_same_from_any_branch() -> None:
+    rig = Rig()
+    _publish_trunk_backlog(rig, [_raw("a", "accepted"), _raw("q")])
+    on_trunk = rig.cycle.merge_queue()
+    rig.on_feature_branch()
+    assert rig.cycle.merge_queue() == on_trunk
+
+
+def test_merge_queue_carries_the_from_of_an_item() -> None:
+    rig = Rig()
+    _publish_trunk_backlog(rig, [_queue_item("a"), _queue_item("b", base="a")])
+    queue = rig.cycle.merge_queue()
+    assert [(i.slug, i.base) for i in queue] == [("a", None), ("b", "a")]
+
+
+def test_merge_queue_is_empty_when_nothing_is_accepted() -> None:
+    rig = Rig()
+    _publish_trunk_backlog(rig, [_raw("q")])
+    assert rig.cycle.merge_queue() == []
+
+
+def test_merge_queue_is_empty_when_the_trunk_has_no_backlog() -> None:
+    assert Rig().cycle.merge_queue() == []
+
+
+# --- start with a base --------------------------------------------------------------------
+
+
+def _based_rig() -> Rig:
+    rig = Rig([_raw("base-feat", "accepted"), _raw("child")])
+    _publish_trunk_backlog(rig, rig.backlog())
+    rig.git.branches.add("feature/base-feat/main")
+    return rig
+
+
+def test_start_with_base_records_from_and_activates_the_item() -> None:
+    rig = _based_rig()
+    item = rig.cycle.start("child", "base-feat")
+    assert item.slug == "child"
+    assert item.state is ItemState.ACTIVE
+    assert item.base == "base-feat"
+    stored = {i["slug"]: i for i in rig.backlog()}
+    assert stored["child"]["state"] == "active"
+    assert stored["child"]["from"] == "base-feat"
+    assert stored["base-feat"]["state"] == "accepted"
+
+
+def test_start_with_base_creates_the_branch_from_the_base_branch_and_switches() -> None:
+    rig = _based_rig()
+    rig.cycle.start("child", "base-feat")
+    assert rig.git.branch == "feature/child/main"
+    created = rig.git_calls("create_branch")
+    assert len(created) == 1
+    assert created[0][1] == "feature/child/main"
+    assert created[0][2] == "feature/base-feat/main"
+
+
+def test_start_with_base_commits_on_the_trunk_then_on_the_new_branch() -> None:
+    rig = _based_rig()
+    rig.cycle.start("child", "base-feat")
+    assert rig.git.commit_log == [
+        ("main", "chore: start feature child"),
+        ("feature/child/main", "chore: start feature child from base-feat"),
+    ]
+
+
+def test_start_with_base_marks_the_feature_started_in_status() -> None:
+    rig = _based_rig()
+    rig.cycle.start("child", "base-feat")
+    assert ("child",) in rig.store_calls("start_feature")
+    assert rig.store.status.feature is not None
+    assert rig.store.status.feature.slug == "child"
+
+
+def _branch_hook(rig: Rig, hook: Any) -> None:
+    original = rig.git.create_branch
+
+    def create_branch(root: Any, name: str, start: str, switch: bool = True) -> None:
+        original(root, name, start, switch)
+        hook()
+
+    rig.git.create_branch = create_branch  # type: ignore[method-assign]
+
+
+def test_start_with_base_repeats_the_status_change_on_the_new_branch() -> None:
+    rig = _based_rig()
+    _branch_hook(rig, lambda: setattr(rig.store, "status", _accepted_app()))
+    rig.cycle.start("child", "base-feat")
+    assert rig.store_calls("start_feature") == [("child",), ("child",)]
+
+
+def test_start_with_base_does_not_repeat_the_status_change_when_already_active() -> (
+    None
+):
+    rig = _based_rig()
+    rig.cycle.start("child", "base-feat")
+    assert rig.store_calls("start_feature") == [("child",)]
+
+
+def test_start_with_base_adds_the_item_to_the_new_branchs_backlog() -> None:
+    rig = _based_rig()
+    _branch_hook(rig, lambda: rig.set_backlog([_raw("base-feat", "accepted")]))
+    rig.cycle.start("child", "base-feat")
+    stored = {i["slug"]: i for i in rig.backlog()}
+    assert stored["child"]["state"] == "active"
+    assert stored["child"]["from"] == "base-feat"
+    assert stored["base-feat"]["state"] == "accepted"
+
+
+def test_start_with_base_takes_the_first_queued_item_when_no_slug() -> None:
+    rig = _based_rig()
+    assert rig.cycle.start(None, "base-feat").slug == "child"
+
+
+@pytest.mark.parametrize("case", ["not-accepted", "no-branch", "tagged", "unknown"])
+def test_start_with_a_base_outside_the_merge_queue_is_refused_before_any_write(
+    case: str,
+) -> None:
+    rig = _based_rig()
+    base = "base-feat"
+    if case == "not-accepted":
+        rig.set_backlog([_raw("base-feat", "queued"), _raw("child")])
+        _publish_trunk_backlog(rig, rig.backlog())
+    elif case == "no-branch":
+        rig.git.branches.discard("feature/base-feat/main")
+    elif case == "tagged":
+        rig.git.tag_names.append("feature/base-feat/accepted")
+    else:
+        base = "ghost"
+    before = rig.files.texts[LAYOUT.backlog_file]
+    with pytest.raises(BullError) as caught:
+        rig.cycle.start("child", base)
+    assert f"{base} is not in the merge queue" in caught.value.message
+    assert "bull queue" in caught.value.fix
+    assert rig.store_calls("start_feature") == []
+    assert rig.git_calls("commit_all") == []
+    assert rig.git_calls("create_branch") == []
+    assert rig.files.texts[LAYOUT.backlog_file] == before
+
+
+def test_start_with_base_keeps_the_other_refusals() -> None:
+    rig = _based_rig()
+    rig.git.clean = False
+    with pytest.raises(BullError):
+        rig.cycle.start("child", "base-feat")
+    assert rig.git_calls("commit_all") == []
+
+
+def test_start_without_base_records_no_from() -> None:
+    rig = Rig()
+    item = rig.cycle.start()
+    assert item.base is None
+    assert all("from" not in i or i["from"] is None for i in rig.backlog())
+    assert rig.git.commit_log == [("main", "chore: start feature reset-button")]
 
 
 # --- plan --------------------------------------------------------------------------------
@@ -516,9 +730,11 @@ def test_plan_is_refused_when_no_feature_is_active() -> None:
 
 def _accepting_rig(stage: int = 6, *checkpoints: str) -> Rig:
     rig = Rig(
-        [_raw("reset-button", "active"), _raw("dark-mode")],
+        [_raw("old", "accepted"), _raw("reset-button", "active"), _raw("dark-mode")],
         _with_feature(_accepted_app(), "reset-button", stage, *checkpoints),
     )
+    rig.files.texts[LAYOUT.memo_file] = "# memo\n"
+    rig.git.branches.add("main")
     rig.on_feature_branch()
     return rig
 
@@ -528,8 +744,12 @@ def test_accept_marks_the_item_accepted_and_ends_the_feature() -> None:
     item = rig.cycle.accept()
     assert item.slug == "reset-button"
     assert item.state is ItemState.ACCEPTED
-    assert rig.states() == {"reset-button": "accepted", "dark-mode": "queued"}
-    assert rig.store_calls("end_feature") == [()]
+    assert rig.states() == {
+        "old": "accepted",
+        "reset-button": "accepted",
+        "dark-mode": "queued",
+    }
+    assert rig.store_calls("end_feature") != []
     assert rig.store.status.feature is None
 
 
@@ -550,6 +770,7 @@ def test_accept_is_refused_unless_stage_6_with_accepted_recorded(
         rig.cycle.accept()
     assert rig.states()["reset-button"] == "active"
     assert rig.store_calls("end_feature") == []
+    assert rig.git_calls("commit_all") == []
 
 
 def test_accept_is_refused_when_no_feature_is_active() -> None:
@@ -559,14 +780,97 @@ def test_accept_is_refused_when_no_feature_is_active() -> None:
         rig.cycle.accept()
 
 
-def test_accept_changes_only_the_backlog_and_status() -> None:
+def test_accept_is_refused_off_the_feature_branch() -> None:
+    rig = _accepting_rig(6, "accepted")
+    rig.git.branch = "main"
+    with pytest.raises(BullError):
+        rig.cycle.accept()
+    assert rig.states()["reset-button"] == "active"
+    assert rig.store_calls("end_feature") == []
+    assert rig.git_calls("commit_all") == []
+
+
+def test_accept_is_refused_on_a_dirty_tree() -> None:
+    rig = _accepting_rig(6, "accepted")
+    rig.git.clean = False
+    with pytest.raises(BullError):
+        rig.cycle.accept()
+    assert rig.states()["reset-button"] == "active"
+    assert rig.store_calls("end_feature") == []
+    assert rig.git_calls("commit_all") == []
+
+
+def test_accept_commits_on_the_feature_branch_then_on_the_trunk() -> None:
     rig = _accepting_rig(6, "accepted")
     rig.cycle.accept()
-    written = [args[0] for name, args in rig.files.calls if name.startswith("write")]
-    assert set(written) <= {LAYOUT.backlog_file}
-    assert rig.git_calls("commit_all") == []
-    assert rig.git_calls("switch") == []
-    assert rig.git_calls("tag") == []
+    assert rig.git.commit_log == [
+        ("feature/reset-button/main", "docs: feature reset-button accepted"),
+        ("main", "docs: feature reset-button queued for merge"),
+    ]
+
+
+def test_accept_ends_on_the_trunk() -> None:
+    rig = _accepting_rig(6, "accepted")
+    rig.cycle.accept()
+    assert rig.git.branch == "main"
+    assert "main" in [args[1] for args in rig.git_calls("switch")]
+
+
+def test_accept_places_the_item_after_the_trunks_last_accepted_item() -> None:
+    rig = Rig(
+        [
+            _raw("old", "accepted"),
+            _raw("reset-button", "active"),
+            _raw("dark-mode"),
+            _raw("later", "accepted"),
+        ],
+        _with_feature(_accepted_app(), "reset-button", 6, "accepted"),
+    )
+    rig.on_feature_branch()
+    rig.cycle.accept()
+    assert [i["slug"] for i in rig.backlog()] == [
+        "old",
+        "dark-mode",
+        "later",
+        "reset-button",
+    ]
+    assert rig.states()["reset-button"] == "accepted"
+
+
+def test_accept_ends_the_feature_on_the_trunk_when_it_is_still_active_there() -> None:
+    rig = _accepting_rig(6, "accepted")
+    original = rig.git.switch
+
+    def switch(root: Any, name: str) -> None:
+        original(root, name)
+        if name == "main":
+            rig.store.status = _with_feature(
+                _accepted_app(), "reset-button", 6, "accepted"
+            )
+
+    rig.git.switch = switch  # type: ignore[method-assign]
+    rig.cycle.accept()
+    assert rig.store_calls("end_feature") == [(), ()]
+    assert rig.store.status.feature is None
+
+
+def test_accept_ends_the_feature_once_when_the_trunk_has_no_active_feature() -> None:
+    rig = _accepting_rig(6, "accepted")
+    rig.cycle.accept()
+    assert len(rig.store_calls("end_feature")) == 1
+
+
+def test_accept_runs_no_gates_and_merges_nothing() -> None:
+    rig = _accepting_rig(6, "accepted")
+    rig.cycle.accept()
+    for name in ("merge", "fast_forward", "tag", "create_branch"):
+        assert rig.git_calls(name) == []
+
+
+def test_accept_leaves_the_feature_branch_in_place() -> None:
+    rig = _accepting_rig(6, "accepted")
+    rig.cycle.accept()
+    assert "feature/reset-button/main" in rig.git.branches
 
 
 # --- abandon -----------------------------------------------------------------------------
@@ -677,6 +981,7 @@ def test_accept_is_refused_when_the_active_slug_is_not_in_the_backlog() -> None:
     with pytest.raises(BullError):
         rig.cycle.accept()
     assert rig.store_calls("end_feature") == []
+    assert rig.git_calls("commit_all") == []
 
 
 def test_abandon_is_refused_when_the_active_slug_is_not_in_the_backlog() -> None:

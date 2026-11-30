@@ -1,4 +1,4 @@
-"""The feature cycle: start, plan, accept and abandon."""
+"""The feature cycle: start, plan, accept, abandon and the merge queue."""
 
 from __future__ import annotations
 
@@ -69,15 +69,22 @@ class LiveFeatureCycle(FeatureCycle):
             raise BullError(f"Not on `{branch}` (on `{current or 'no branch'}`).", fix)
 
     def _set_state(
-        self, items: list[BacklogItem], slug: str, state: ItemState
+        self,
+        items: list[BacklogItem],
+        slug: str,
+        state: ItemState,
+        base: str | None = None,
     ) -> tuple[list[BacklogItem], BacklogItem]:
-        """`items` with `slug` set to `state`, and the changed item.
+        """`items` with `slug` set to `state` (and its `from` to `base`, when given),
+        and the changed item.
 
         Raises `BullError` when `slug` isn't in the backlog.
         """
         for n, item in enumerate(items):
             if item.slug == slug:
-                changed = replace(item, state=state)
+                changed = replace(
+                    item, state=state, base=item.base if base is None else base
+                )
                 return [*items[:n], changed, *items[n + 1 :]], changed
         raise BullError(
             f"Feature {slug!r} is not in the backlog.", "Run `bull feature list`."
@@ -86,11 +93,13 @@ class LiveFeatureCycle(FeatureCycle):
     # --- start -----------------------------------------------------------------------
 
     def start(self, slug: str | None = None, base: str | None = None) -> BacklogItem:
-        if base is not None:
-            raise NotImplementedError(
-                f"{type(self).__name__}.start with base"
-                " (feature merge-queue-and-night-run)"
-            )
+        """Starts `slug` (default: the first queued item) on the trunk.
+
+        With `base`, the item records it as its `from`, and the feature branch is created
+        from `feature/<base>/main`, where the same item and status changes are committed.
+        Raises `BullError` (before any write) when the app, branch, tree or backlog
+        don't allow a start, or `base` is not in the merge queue.
+        """
         root = self._app.root
         status = self._store.load()
         # Adoption first: an adoption in progress has no `app-accepted` yet, so checking
@@ -132,15 +141,61 @@ class LiveFeatureCycle(FeatureCycle):
             raise BullError(
                 f"Branch `{branch}` already exists.", "Delete or rename that branch."
             )
+        if base is not None:
+            self._require_queued_base(base)
 
-        items, item = self._set_state(items, slug, ItemState.ACTIVE)
+        items, item = self._set_state(items, slug, ItemState.ACTIVE, base)
         # Record the feature first: if the store refuses, the backlog is left untouched.
         self._store.start_feature(slug)
         write_backlog(self._app, self._files, items)
         # Commit on the trunk first so the feature branch starts with the item active.
         self._git.commit_all(root, f"chore: start feature {slug}")
-        self._git.create_branch(root, branch, trunk, True)
+        if base is None:
+            self._git.create_branch(root, branch, trunk, True)
+            return item
+
+        # The queued branch's own backlog and status don't know about this start yet.
+        self._git.create_branch(root, branch, _feature_branch(base), True)
+        self._record_item(item)
+        current = self._store.load().feature
+        if current is None or current.slug != slug:
+            self._store.start_feature(slug)
+        self._git.commit_all(root, f"chore: start feature {slug} from {base}")
         return item
+
+    def _require_queued_base(self, base: str) -> None:
+        """Raises `BullError` unless `base` is in the merge queue with its branch."""
+        in_queue = any(i.slug == base for i in self.merge_queue())
+        if not in_queue or not self._git.branch_exists(
+            self._app.root, _feature_branch(base)
+        ):
+            raise BullError(
+                f"{base} is not in the merge queue.",
+                "Run `bull queue` to see the queued features.",
+            )
+
+    def _record_item(self, item: BacklogItem, after_accepted: bool = False) -> None:
+        """Writes `item` into the current branch's backlog, replacing the item with the
+        same slug or appending it when this branch's backlog doesn't have it.
+
+        With `after_accepted`, the item is moved to just after the last other
+        `accepted` item (first when there is none), so the merge queue keeps
+        acceptance order.
+        """
+        items = read_backlog(self._app, self._files)
+        index = next((n for n, i in enumerate(items) if i.slug == item.slug), None)
+        if index is None:
+            items.append(item)
+        else:
+            items[index] = item
+        if after_accepted:
+            others = [i for i in items if i.slug != item.slug]
+            last = max(
+                (n for n, i in enumerate(others) if i.state is ItemState.ACCEPTED),
+                default=-1,
+            )
+            items = [*others[: last + 1], item, *others[last + 1 :]]
+        write_backlog(self._app, self._files, items)
 
     # --- plan ------------------------------------------------------------------------
 
@@ -187,18 +242,44 @@ class LiveFeatureCycle(FeatureCycle):
     # --- accept ----------------------------------------------------------------------
 
     def accept(self) -> BacklogItem:
+        """Ends the active feature and adds its branch to the merge queue.
+
+        On the feature branch the item becomes `accepted` and the feature ends; then
+        the same is recorded on the trunk, with the item placed after the trunk's last
+        accepted item. Runs no gates and merges nothing; ends on the trunk. Raises
+        `BullError` (before any write) unless the feature is at stage 6 with `accepted`
+        recorded, the current branch is its branch, the tree is clean and the item is
+        in the backlog.
+        """
         feature = self._active_feature()
+        slug = feature.slug
         track = feature.track
         if track.stage != _FINAL_STAGE or _ACCEPTED_FEATURE not in track.checkpoints:
             raise BullError(
-                f"Feature {feature.slug!r} is not accepted yet.",
+                f"Feature {slug!r} is not accepted yet.",
                 "Finish its stage 6 and record the `accepted` checkpoint.",
             )
+        branch = _feature_branch(slug)
+        self._require_branch(branch, f"Run `git switch {branch}`.")
+        root = self._app.root
+        if not self._git.is_clean(root):
+            raise BullError(
+                "The working tree has uncommitted changes.", "Commit or stash them."
+            )
         items, item = self._set_state(
-            read_backlog(self._app, self._files), feature.slug, ItemState.ACCEPTED
+            read_backlog(self._app, self._files), slug, ItemState.ACCEPTED
         )
+
         write_backlog(self._app, self._files, items)
         self._store.end_feature()
+        self._git.commit_all(root, f"docs: feature {slug} accepted")
+
+        self._git.switch(root, self._refs.trunk())
+        current = self._store.load().feature
+        if current is not None and current.slug == slug:
+            self._store.end_feature()
+        self._record_item(item, after_accepted=True)
+        self._git.commit_all(root, f"docs: feature {slug} queued for merge")
         return item
 
     # --- abandon ---------------------------------------------------------------------
@@ -222,9 +303,16 @@ class LiveFeatureCycle(FeatureCycle):
         return item
 
     def merge_queue(self) -> list[BacklogItem]:
-        raise NotImplementedError(
-            f"{type(self).__name__}.merge_queue (feature merge-queue-and-night-run)"
-        )
+        """The trunk's `accepted` items, in file order, without a
+        `feature/<slug>/accepted` tag; read with `git show`, so it is the same from any
+        branch. Raises `FileFormatError` when the trunk's backlog is invalid."""
+        tagged = set(self._git.tags(self._app.root, "feature/*/accepted"))
+        return [
+            i
+            for i in self._branch_items(self._refs.trunk())
+            if i.state is ItemState.ACCEPTED
+            and f"feature/{i.slug}/accepted" not in tagged
+        ]
 
     def _branch_items(self, branch: str) -> list[BacklogItem]:
         """The backlog items committed on `branch`; none when it has no backlog file.
