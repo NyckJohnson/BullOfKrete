@@ -400,6 +400,41 @@ def test_start_with_base_marks_the_feature_started_in_status() -> None:
     assert rig.store.status.feature.slug == "child"
 
 
+def _branch_hook(rig: Rig, hook: Any) -> None:
+    original = rig.git.create_branch
+
+    def create_branch(root: Any, name: str, start: str, switch: bool = True) -> None:
+        original(root, name, start, switch)
+        hook()
+
+    rig.git.create_branch = create_branch  # type: ignore[method-assign]
+
+
+def test_start_with_base_repeats_the_status_change_on_the_new_branch() -> None:
+    rig = _based_rig()
+    _branch_hook(rig, lambda: setattr(rig.store, "status", _accepted_app()))
+    rig.cycle.start("child", "base-feat")
+    assert rig.store_calls("start_feature") == [("child",), ("child",)]
+
+
+def test_start_with_base_does_not_repeat_the_status_change_when_already_active() -> (
+    None
+):
+    rig = _based_rig()
+    rig.cycle.start("child", "base-feat")
+    assert rig.store_calls("start_feature") == [("child",)]
+
+
+def test_start_with_base_adds_the_item_to_the_new_branchs_backlog() -> None:
+    rig = _based_rig()
+    _branch_hook(rig, lambda: rig.set_backlog([_raw("base-feat", "accepted")]))
+    rig.cycle.start("child", "base-feat")
+    stored = {i["slug"]: i for i in rig.backlog()}
+    assert stored["child"]["state"] == "active"
+    assert stored["child"]["from"] == "base-feat"
+    assert stored["base-feat"]["state"] == "accepted"
+
+
 def test_start_with_base_takes_the_first_queued_item_when_no_slug() -> None:
     rig = _based_rig()
     assert rig.cycle.start(None, "base-feat").slug == "child"
@@ -800,6 +835,29 @@ def test_accept_places_the_item_after_the_trunks_last_accepted_item() -> None:
         "reset-button",
     ]
     assert rig.states()["reset-button"] == "accepted"
+
+
+def test_accept_ends_the_feature_on_the_trunk_when_it_is_still_active_there() -> None:
+    rig = _accepting_rig(6, "accepted")
+    original = rig.git.switch
+
+    def switch(root: Any, name: str) -> None:
+        original(root, name)
+        if name == "main":
+            rig.store.status = _with_feature(
+                _accepted_app(), "reset-button", 6, "accepted"
+            )
+
+    rig.git.switch = switch  # type: ignore[method-assign]
+    rig.cycle.accept()
+    assert rig.store_calls("end_feature") == [(), ()]
+    assert rig.store.status.feature is None
+
+
+def test_accept_ends_the_feature_once_when_the_trunk_has_no_active_feature() -> None:
+    rig = _accepting_rig(6, "accepted")
+    rig.cycle.accept()
+    assert len(rig.store_calls("end_feature")) == 1
 
 
 def test_accept_runs_no_gates_and_merges_nothing() -> None:

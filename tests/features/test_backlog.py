@@ -481,7 +481,9 @@ def test_place_refuses_an_unknown_slug_or_after(slug: str, after: str) -> None:
     assert files.texts[LAYOUT.backlog_file] == before
 
 
-@pytest.mark.parametrize(("slug", "after"), [("a", None), ("b", "a"), ("c", "b")])
+@pytest.mark.parametrize(
+    ("slug", "after"), [("a", None), ("b", "a"), ("c", "b"), ("b", "b")]
+)
 def test_place_that_leaves_the_order_unchanged_writes_nothing(
     slug: str, after: str | None
 ) -> None:
