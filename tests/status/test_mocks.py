@@ -212,6 +212,22 @@ def test_feature_start_end_and_mark_contract_applied() -> None:
     assert store.end_feature().feature is None
 
 
+def test_resume_feature_opens_the_feature_at_stage_six_for_a_verify_fix() -> None:
+    store = MockStatusStore()
+    feature = store.resume_feature("dark").feature
+    assert feature is not None and feature.slug == "dark"
+    assert feature.track.stage == 6
+    assert feature.track.checkpoints == (
+        "outline-approved",
+        "setup",
+        "skeleton",
+        "ui-approved",
+    )
+    assert "accepted" not in feature.track.checkpoints
+    assert feature.applied_contracts == ()
+    assert ("resume_feature", ("dark",)) in store.calls
+
+
 def test_mark_contract_applied_without_a_feature_changes_nothing() -> None:
     store = MockStatusStore()
     assert store.mark_contract_applied("Counter").feature is None
