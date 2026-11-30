@@ -740,7 +740,8 @@ def test_is_ancestor_unknown_ref_raises_git_error(git: LiveGit, repo: Path) -> N
 def test_merge_base_returns_the_common_ancestor_sha(git: LiveGit, repo: Path) -> None:
     first = sh(repo, "rev-parse", "HEAD")
     commit_on(repo, "main", "b.txt", "b\n")
-    commit_on(repo, "side", "c.txt", "c\n", create=True)
+    sh(repo, "switch", "-c", "side", first)
+    commit_on(repo, "side", "c.txt", "c\n")
     sh(repo, "switch", "main")
     assert git.merge_base(repo, "main", "side") == first
 
