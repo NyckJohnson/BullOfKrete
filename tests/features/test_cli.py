@@ -303,6 +303,18 @@ def test_start_with_slug_passes_it_on(rig: Rig) -> None:
     assert rig.cycle.calls == [("start", ("dark-mode",))]
 
 
+def test_start_from_passes_the_queued_slug_as_the_base(rig: Rig) -> None:
+    code, text = rig.run("start", "dark-mode", "--from", "reset-button")
+    assert code == 0
+    assert rig.cycle.calls == [("start", ("dark-mode", "reset-button"))]
+    assert "dark-mode" in text
+
+
+def test_start_from_without_a_slug_uses_the_first_queued(rig: Rig) -> None:
+    rig.run("start", "--from", "reset-button")
+    assert rig.cycle.calls == [("start", (None, "reset-button"))]
+
+
 def test_plan_calls_the_cycle_and_reports_the_plan(rig: Rig) -> None:
     code, text = rig.run("plan")
     assert code == 0
@@ -313,8 +325,27 @@ def test_plan_calls_the_cycle_and_reports_the_plan(rig: Rig) -> None:
 def test_accept_calls_the_cycle(rig: Rig) -> None:
     code, text = rig.run("accept")
     assert code == 0
-    assert rig.cycle.calls == [("accept", ())]
+    assert rig.cycle.calls[0] == ("accept", ())
     assert "reset-button" in text
+
+
+def test_accept_reports_the_merge_queue_position_and_the_command_to_merge(
+    rig: Rig,
+) -> None:
+    _, text = rig.run("accept")
+    assert (
+        "reset-button is in the merge queue at position 1; "
+        "run `bull queue run reset-button` to merge it now"
+    ) in text
+
+
+def test_accept_reports_a_later_position_for_a_later_queue_entry(rig: Rig) -> None:
+    rig.cycle.item = sample_item("dark-mode", "Dark mode")
+    _, text = rig.run("accept")
+    assert (
+        "dark-mode is in the merge queue at position 2; "
+        "run `bull queue run dark-mode` to merge it now"
+    ) in text
 
 
 def test_abandon_calls_the_cycle(rig: Rig) -> None:
@@ -415,3 +446,39 @@ def test_plan_output_says_nothing_to_reopen_when_everything_is_empty(rig: Rig) -
         ),
     )
     assert lines == ["Nothing to reopen or add.", "Skeleton needed: no"]
+
+
+# --- list: merged items and from (merge queue) -------------------------------------------
+
+
+def _with_merged_and_based(rig: Rig) -> None:
+    rig.backlog.backlog = [
+        replace(sample_item("landed", "Landed"), state=ItemState.MERGED),
+        sample_item("reset-button", "Reset button"),
+        replace(sample_item("child", "Child"), base="landed"),
+    ]
+
+
+def test_list_shows_merged_items_with_a_dash_position(rig: Rig) -> None:
+    _with_merged_and_based(rig)
+    _, text = rig.run("list")
+    landed = next(line for line in text.splitlines() if "landed" in line)
+    assert landed.split()[0] == "-"
+    assert "merged" in landed
+    first = next(line for line in text.splitlines() if "reset-button" in line)
+    assert first.split()[0] == "1"
+
+
+def test_list_json_has_null_position_for_merged_items(rig: Rig) -> None:
+    _with_merged_and_based(rig)
+    data = json.loads(rig.run("list", "--json")[1])
+    assert data[0]["state"] == "merged"
+    assert data[0]["position"] is None
+    assert [d["position"] for d in data[1:]] == [1, 2]
+
+
+def test_list_json_adds_from_null_when_not_set_and_the_base_when_set(rig: Rig) -> None:
+    _with_merged_and_based(rig)
+    data = json.loads(rig.run("list", "--json")[1])
+    assert [d["from"] for d in data] == [None, None, "landed"]
+    assert all("from" in d for d in data)
