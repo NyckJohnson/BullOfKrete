@@ -359,7 +359,7 @@ def test_other_section_clean_merge_uses_git_merge_text(tmp_path: Path) -> None:
     assert merged.conflicts == ()
     assert "MERGED BODY" in merged.text
     call = next(c for c in git.calls if c[0] == "merge_text")
-    _, base_arg, ours_arg, theirs_arg = call[1][1:]
+    _, base_arg, ours_arg, theirs_arg = call[1]
     assert "old" in str(base_arg)
     assert "ours" in str(ours_arg)
     assert "theirs" in str(theirs_arg)
