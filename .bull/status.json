@@ -1371,7 +1371,11 @@
       ]
     }
   ],
-  "pause": null,
+  "pause": {
+    "reason": "5-hour usage at 86%; feature faster-gates at acceptance (hands-on passed)",
+    "since": "2026-11-30T01:06:20.420855Z",
+    "unit": null
+  },
   "plan": {
     "items": [
       {
@@ -1395,7 +1399,7 @@
         "name": "fixes"
       },
       {
-        "done": false,
+        "done": true,
         "name": "hands-on"
       }
     ],
