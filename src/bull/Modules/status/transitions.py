@@ -410,6 +410,11 @@ def end_feature(status: Status) -> Status:
     return replace(status, feature=None)
 
 
+def resume_feature(status: Status, slug: str) -> Status:
+    """Reopen queued feature `slug` at stage 6 (feature merge-queue-and-night-run)."""
+    raise NotImplementedError("resume_feature (feature merge-queue-and-night-run)")
+
+
 def mark_contract_applied(status: Status, module: str) -> Status:
     """Record that the active feature's contract changes for `module` are applied."""
     feature = status.feature

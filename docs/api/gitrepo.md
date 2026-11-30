@@ -23,4 +23,10 @@ Git.def show_file(root: Path, ref: str, path: str) -> str | None
 Git.def parents(root: Path, ref: str) -> list[str]
 Git.def submodules(root: Path) -> list[str]
 Git.def active_hooks(root: Path) -> list[str]
+Git.def merge(root: Path, ref: str) -> list[str]
+Git.def abort_merge(root: Path) -> None
+Git.def merge_text(root: Path, base: str, ours: str, theirs: str) -> tuple[str, bool]
+Git.def fast_forward(root: Path, branch: str, to: str) -> None
+Git.def is_ancestor(root: Path, a: str, b: str) -> bool
+Git.def merge_base(root: Path, a: str, b: str) -> str | None
 ```

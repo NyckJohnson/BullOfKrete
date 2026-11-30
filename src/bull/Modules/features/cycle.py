@@ -85,7 +85,12 @@ class LiveFeatureCycle(FeatureCycle):
 
     # --- start -----------------------------------------------------------------------
 
-    def start(self, slug: str | None = None) -> BacklogItem:
+    def start(self, slug: str | None = None, base: str | None = None) -> BacklogItem:
+        if base is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__}.start with base"
+                " (feature merge-queue-and-night-run)"
+            )
         root = self._app.root
         status = self._store.load()
         # Adoption first: an adoption in progress has no `app-accepted` yet, so checking
@@ -215,6 +220,11 @@ class LiveFeatureCycle(FeatureCycle):
         write_backlog(self._app, self._files, items)
         self._store.end_feature()
         return item
+
+    def merge_queue(self) -> list[BacklogItem]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.merge_queue (feature merge-queue-and-night-run)"
+        )
 
     def _branch_items(self, branch: str) -> list[BacklogItem]:
         """The backlog items committed on `branch`; none when it has no backlog file.

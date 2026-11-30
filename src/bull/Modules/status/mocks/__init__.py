@@ -239,6 +239,13 @@ class MockStatusStore(StatusStore):
         self.status = replace(self.status, feature=None)
         return self.status
 
+    def resume_feature(self, slug: str) -> Status:
+        self.calls.append(("resume_feature", (slug,)))
+        checkpoints = ("outline-approved", "setup", "skeleton", "ui-approved")
+        feature = ActiveFeature(slug, Track(6, checkpoints), ())
+        self.status = replace(self.status, feature=feature)
+        return self.status
+
     def mark_contract_applied(self, module: str) -> Status:
         self.calls.append(("mark_contract_applied", (module,)))
         feature = self.status.feature

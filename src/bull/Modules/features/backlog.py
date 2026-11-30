@@ -197,3 +197,16 @@ class LiveBacklog(Backlog):
                 for i in items
             ]
         )
+
+    # feature merge-queue-and-night-run (stubs until its unit is built):
+    def set_state(
+        self, slug: str, state: ItemState, base: str | None = None
+    ) -> BacklogItem:
+        raise NotImplementedError(
+            f"{type(self).__name__}.set_state (feature merge-queue-and-night-run)"
+        )
+
+    def place(self, slug: str, after: str | None) -> None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.place (feature merge-queue-and-night-run)"
+        )

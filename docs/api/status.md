@@ -103,6 +103,7 @@ StatusStore.def tick(item: str) -> Status
 StatusStore.def clear_plan() -> Status
 StatusStore.def start_feature(slug: str) -> Status
 StatusStore.def end_feature() -> Status
+StatusStore.def resume_feature(slug: str) -> Status
 StatusStore.def mark_contract_applied(module: str) -> Status
 StatusStore.def reopen(module: str, files: Sequence[str]) -> Status
 StatusStore.def add_modules(entries: Sequence[ModuleEntry]) -> Status

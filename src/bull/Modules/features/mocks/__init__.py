@@ -81,6 +81,28 @@ class MockBacklog(Backlog):
             for i in self.backlog
         ]
 
+    # feature merge-queue-and-night-run:
+    def set_state(
+        self, slug: str, state: ItemState, base: str | None = None
+    ) -> BacklogItem:
+        self.calls.append(("set_state", (slug, state, base)))
+        index = next(n for n, i in enumerate(self.backlog) if i.slug == slug)
+        item = self.backlog[index]
+        item = replace(item, state=state, base=item.base if base is None else base)
+        self.backlog[index] = item
+        return item
+
+    def place(self, slug: str, after: str | None) -> None:
+        self.calls.append(("place", (slug, after)))
+        item = next(i for i in self.backlog if i.slug == slug)
+        self.backlog.remove(item)
+        at = (
+            0
+            if after is None
+            else 1 + next(n for n, i in enumerate(self.backlog) if i.slug == after)
+        )
+        self.backlog.insert(at, item)
+
 
 class MockIdeaReader(IdeaReader):
     def __init__(self) -> None:
@@ -113,11 +135,24 @@ class MockFeatureCycle(FeatureCycle):
             contract_changes=("Counter",),
             skeleton_needed=True,
         )
+        self.queue: list[BacklogItem] = [
+            replace(
+                sample_item("reset-button", "Reset button"), state=ItemState.ACCEPTED
+            ),
+            replace(
+                sample_item("dark-mode", "Dark mode"),
+                state=ItemState.ACCEPTED,
+                base="reset-button",
+            ),
+        ]
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
-    def start(self, slug: str | None = None) -> BacklogItem:
-        self.calls.append(("start", (slug,)))
+    def start(self, slug: str | None = None, base: str | None = None) -> BacklogItem:
+        # Recorded as (slug,) without a base, as before the merge queue.
+        self.calls.append(("start", (slug,) if base is None else (slug, base)))
         self.item = replace(self.item, state=ItemState.ACTIVE)
+        if base is not None:
+            self.item = replace(self.item, base=base)
         return self.item
 
     def plan(self) -> FeaturePlan:
@@ -133,3 +168,7 @@ class MockFeatureCycle(FeatureCycle):
         self.calls.append(("abandon", ()))
         self.item = replace(self.item, state=ItemState.ABANDONED)
         return self.item
+
+    def merge_queue(self) -> list[BacklogItem]:
+        self.calls.append(("merge_queue", ()))
+        return list(self.queue)

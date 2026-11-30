@@ -196,3 +196,36 @@ class LiveGit(Git):
             and not entry.name.endswith(".sample")
             and os.access(entry, os.X_OK)
         )
+
+    # feature merge-queue-and-night-run (stubs until its unit is built):
+    def merge(self, root: Path, ref: str) -> list[str]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.merge (feature merge-queue-and-night-run)"
+        )
+
+    def abort_merge(self, root: Path) -> None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.abort_merge (feature merge-queue-and-night-run)"
+        )
+
+    def merge_text(
+        self, root: Path, base: str, ours: str, theirs: str
+    ) -> tuple[str, bool]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.merge_text (feature merge-queue-and-night-run)"
+        )
+
+    def fast_forward(self, root: Path, branch: str, to: str) -> None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.fast_forward (feature merge-queue-and-night-run)"
+        )
+
+    def is_ancestor(self, root: Path, a: str, b: str) -> bool:
+        raise NotImplementedError(
+            f"{type(self).__name__}.is_ancestor (feature merge-queue-and-night-run)"
+        )
+
+    def merge_base(self, root: Path, a: str, b: str) -> str | None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.merge_base (feature merge-queue-and-night-run)"
+        )

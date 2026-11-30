@@ -299,6 +299,11 @@ class LiveStatusStore(StatusStore):
     def end_feature(self) -> Status:
         return self._change("end_feature", transitions.end_feature)
 
+    def resume_feature(self, slug: str) -> Status:
+        return self._change(
+            "resume_feature", lambda s: transitions.resume_feature(s, slug), slug=slug
+        )
+
     def mark_contract_applied(self, module: str) -> Status:
         return self._change(
             "mark_contract_applied",

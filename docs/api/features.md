@@ -10,6 +10,7 @@ ItemState.ACTIVE
 ItemState.ACCEPTED
 ItemState.ABANDONED
 ItemState.DROPPED
+ItemState.MERGED
 @dataclass(frozen=True) class BacklogItem
 BacklogItem.slug: str
 BacklogItem.title: str
@@ -17,6 +18,7 @@ BacklogItem.description: str
 BacklogItem.state: ItemState
 BacklogItem.added: datetime
 BacklogItem.brief: str
+BacklogItem.base: str | None
 @dataclass(frozen=True) class Idea
 Idea.title: str
 Idea.description: str
@@ -31,12 +33,15 @@ Backlog.def add(idea: Idea, top: bool=False) -> BacklogItem
 Backlog.def import_ideas(ideas: Sequence[Idea]) -> list[BacklogItem]
 Backlog.def move(slug: str, position: int) -> None
 Backlog.def drop(slug: str) -> None
+Backlog.def set_state(slug: str, state: ItemState, base: str | None=None) -> BacklogItem
+Backlog.def place(slug: str, after: str | None) -> None
 class IdeaReader(Protocol)
 IdeaReader.def read(text: str, section: str | None=None) -> list[Idea]
 IdeaReader.def slug(title: str, taken: Collection[str]) -> str
 class FeatureCycle(Protocol)
-FeatureCycle.def start(slug: str | None=None) -> BacklogItem
+FeatureCycle.def start(slug: str | None=None, base: str | None=None) -> BacklogItem
 FeatureCycle.def plan() -> FeaturePlan
 FeatureCycle.def accept() -> BacklogItem
 FeatureCycle.def abandon() -> BacklogItem
+FeatureCycle.def merge_queue() -> list[BacklogItem]
 ```

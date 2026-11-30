@@ -2283,7 +2283,7 @@ the `python_service` stack.)
   its collaborators; bookkeeping.py `LiveBookkeeping(git: Git, root: Path, memo_reader:
   MemoReader)`. cli.py `register(commands, queue: Callable[[], MergeQueue])`.
 - Reference tests: none.
-- Contract: (written at the feature's skeleton)
+- Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
 
 ### stacktest
 - Purpose: a stack's self-test: the static shape check and the real run of `cases.json` against its

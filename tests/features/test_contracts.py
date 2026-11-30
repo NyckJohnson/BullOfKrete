@@ -32,7 +32,8 @@ def test_item_state_values_match_backlog_json(member: ItemState, value: str) -> 
 
 
 def test_item_state_has_exactly_five_members() -> None:
-    assert len(list(ItemState)) == 5
+    # contract updated (feature merge-queue-and-night-run): MERGED is the sixth member
+    assert len(list(ItemState)) == 6
 
 
 def test_item_state_rejects_unknown_value() -> None:
