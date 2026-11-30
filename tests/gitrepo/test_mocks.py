@@ -144,3 +144,71 @@ def test_mock_tag_resolves_to_the_sha_of_its_ref() -> None:
     assert git.head(ROOT, "v1") == sha
     git.tag(ROOT, "v2")
     assert git.head(ROOT, "v2") == git.head(ROOT)
+
+
+# --- feature merge-queue-and-night-run
+
+
+def test_mock_merge_returns_sorted_conflicts_and_records_the_call() -> None:
+    git = MockGit()
+    assert git.merge(ROOT, "feature/x/main") == []
+    git.merge_conflicts = ["b.txt", "a.txt"]
+    assert git.merge(ROOT, "feature/x/main") == ["a.txt", "b.txt"]
+    assert ("merge", (ROOT, "feature/x/main")) in git.calls
+
+
+def test_mock_merge_raises_the_configured_error() -> None:
+    git = MockGit()
+    git.merge_error = GitError("already merged")
+    with pytest.raises(GitError):
+        git.merge(ROOT, "side")
+
+
+def test_mock_abort_merge_is_recorded() -> None:
+    git = MockGit()
+    git.abort_merge(ROOT)
+    assert ("abort_merge", (ROOT,)) in git.calls
+
+
+def test_mock_merge_text_uses_the_configured_answer() -> None:
+    git = MockGit()
+    git.merged_text = ("<<<<<<<\n", False)
+    assert git.merge_text(ROOT, "b", "o", "t") == ("<<<<<<<\n", False)
+
+
+def test_mock_merge_text_defaults_to_the_changed_side_and_is_clean() -> None:
+    git = MockGit()
+    assert git.merge_text(ROOT, "b", "b", "t") == ("t", True)
+    assert git.merge_text(ROOT, "b", "o", "b") == ("o", True)
+
+
+def test_mock_fast_forward_moves_the_branch_head() -> None:
+    git = MockGit()
+    git.create_branch(ROOT, "side", "main", switch=False)
+    sha = git.commit_all(ROOT, "work")
+    git.heads["side"] = sha or ""
+    git.fast_forward(ROOT, "main", "side")
+    assert git.head(ROOT, "main") == sha
+    assert ("fast_forward", (ROOT, "main", "side")) in git.calls
+
+
+def test_mock_fast_forward_raises_the_configured_error() -> None:
+    git = MockGit()
+    git.fast_forward_error = GitError("not a fast-forward")
+    with pytest.raises(GitError):
+        git.fast_forward(ROOT, "main", "side")
+    assert git.head(ROOT, "main") == SAMPLE_SHA
+
+
+def test_mock_is_ancestor_follows_the_ancestor_attribute() -> None:
+    git = MockGit()
+    assert git.is_ancestor(ROOT, "a", "b") is True
+    git.ancestor = False
+    assert git.is_ancestor(ROOT, "a", "b") is False
+
+
+def test_mock_merge_base_follows_base_sha() -> None:
+    git = MockGit()
+    assert git.merge_base(ROOT, "a", "b") == SAMPLE_SHA
+    git.base_sha = None
+    assert git.merge_base(ROOT, "a", "b") is None
