@@ -133,3 +133,66 @@ def test_cycle_accept_marks_accepted() -> None:
 
 def test_cycle_abandon_marks_abandoned() -> None:
     assert MockFeatureCycle().abandon().state is ItemState.ABANDONED
+
+
+def test_backlog_set_state_changes_state_and_keeps_position() -> None:
+    b = MockBacklog()
+    item = b.set_state("reset-button", ItemState.ACCEPTED)
+    assert b.calls[-1] == ("set_state", ("reset-button", ItemState.ACCEPTED, None))
+    assert item.state is ItemState.ACCEPTED
+    assert b.items()[0] == item
+
+
+def test_backlog_set_state_sets_base_when_given() -> None:
+    b = MockBacklog()
+    item = b.set_state("dark-mode", ItemState.ACTIVE, "reset-button")
+    assert item.base == "reset-button"
+    assert b.items()[1].base == "reset-button"
+
+
+def test_backlog_set_state_keeps_base_when_none_given() -> None:
+    b = MockBacklog()
+    b.set_state("dark-mode", ItemState.ACTIVE, "reset-button")
+    item = b.set_state("dark-mode", ItemState.MERGED)
+    assert item.state is ItemState.MERGED
+    assert item.base == "reset-button"
+
+
+def test_backlog_place_after_a_slug() -> None:
+    b = MockBacklog()
+    b.add(Idea("Export", "csv"))
+    b.place("reset-button", "dark-mode")
+    assert b.calls[-1] == ("place", ("reset-button", "dark-mode"))
+    assert [i.slug for i in b.items()] == ["dark-mode", "reset-button", "export"]
+
+
+def test_backlog_place_with_none_puts_item_first() -> None:
+    b = MockBacklog()
+    b.place("dark-mode", None)
+    assert [i.slug for i in b.items()] == ["dark-mode", "reset-button"]
+
+
+def test_cycle_start_with_base_records_it_and_sets_base() -> None:
+    c = MockFeatureCycle()
+    item = c.start("dark-mode", "reset-button")
+    assert item.state is ItemState.ACTIVE
+    assert item.base == "reset-button"
+    assert c.calls[-1] == ("start", ("dark-mode", "reset-button"))
+
+
+def test_cycle_start_without_base_leaves_base_none() -> None:
+    assert MockFeatureCycle().start("reset-button").base is None
+
+
+def test_cycle_merge_queue_returns_accepted_items_and_records_call() -> None:
+    c = MockFeatureCycle()
+    queue = c.merge_queue()
+    assert queue == c.queue
+    assert all(i.state is ItemState.ACCEPTED for i in queue)
+    assert c.calls[-1] == ("merge_queue", ())
+
+
+def test_cycle_merge_queue_returns_a_copy() -> None:
+    c = MockFeatureCycle()
+    c.merge_queue().clear()
+    assert len(c.merge_queue()) == 2

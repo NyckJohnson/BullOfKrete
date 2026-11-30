@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 from datetime import UTC, datetime
 
 import pytest
 
-from bull.Modules.features.Contracts import BacklogItem, FeaturePlan, Idea, ItemState
+from bull.Modules.features.Contracts import (
+    Backlog,
+    BacklogItem,
+    FeatureCycle,
+    FeaturePlan,
+    Idea,
+    ItemState,
+)
 
 NOW = datetime(2026, 11, 7, tzinfo=UTC)
 
@@ -24,6 +32,7 @@ def _item() -> BacklogItem:
         (ItemState.ACCEPTED, "accepted"),
         (ItemState.ABANDONED, "abandoned"),
         (ItemState.DROPPED, "dropped"),
+        (ItemState.MERGED, "merged"),
     ],
 )
 def test_item_state_values_match_backlog_json(member: ItemState, value: str) -> None:
@@ -31,8 +40,8 @@ def test_item_state_values_match_backlog_json(member: ItemState, value: str) -> 
     assert ItemState(value) is member
 
 
-def test_item_state_has_exactly_five_members() -> None:
-    # contract updated (feature merge-queue-and-night-run): MERGED is the sixth member
+def test_item_state_has_exactly_six_members() -> None:
+    # feature merge-queue-and-night-run: MERGED is the sixth member
     assert len(list(ItemState)) == 6
 
 
@@ -81,3 +90,37 @@ def test_feature_plan_is_frozen() -> None:
     plan = FeaturePlan({}, (), (), False)
     with pytest.raises(dataclasses.FrozenInstanceError):
         plan.skeleton_needed = True  # type: ignore[misc]
+
+
+def test_backlog_item_base_is_last_field_and_defaults_to_none() -> None:
+    fields = dataclasses.fields(BacklogItem)
+    assert fields[-1].name == "base"
+    assert fields[-1].default is None
+    assert _item().base is None
+
+
+def test_backlog_item_holds_a_base() -> None:
+    item = dataclasses.replace(_item(), base="other")
+    assert item.base == "other"
+
+
+def test_backlog_set_state_takes_slug_state_and_optional_base() -> None:
+    params = inspect.signature(Backlog.set_state).parameters
+    assert list(params) == ["self", "slug", "state", "base"]
+    assert params["base"].default is None
+
+
+def test_backlog_place_takes_slug_and_after() -> None:
+    params = inspect.signature(Backlog.place).parameters
+    assert list(params) == ["self", "slug", "after"]
+
+
+def test_cycle_start_takes_slug_then_optional_base() -> None:
+    params = inspect.signature(FeatureCycle.start).parameters
+    assert list(params) == ["self", "slug", "base"]
+    assert params["slug"].default is None
+    assert params["base"].default is None
+
+
+def test_cycle_declares_merge_queue() -> None:
+    assert list(inspect.signature(FeatureCycle.merge_queue).parameters) == ["self"]
