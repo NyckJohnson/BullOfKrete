@@ -714,6 +714,33 @@ def test_start_feature_writes_the_feature_track_and_logs() -> None:
     assert whats(env) == ["start_feature"]
 
 
+def test_resume_feature_writes_the_stage_6_feature_track_and_logs() -> None:
+    env = Env()
+    env.seed(accepted())
+    result = env.store.resume_feature("dark-mode")
+    expected = ActiveFeature(
+        "dark-mode",
+        Track(6, ("outline-approved", "setup", "skeleton", "ui-approved")),
+        (),
+    )
+    assert result.feature == expected
+    assert model.status_from_json(env.on_disk()).feature == expected
+    assert whats(env) == ["resume_feature"]
+
+
+def test_resume_feature_with_a_feature_active_is_refused_and_writes_nothing() -> None:
+    env = Env()
+    env.seed(replace(accepted(), feature=ActiveFeature("one", Track(2, ()), ())))
+    before = env.files.texts[LAYOUT.status_file]
+    env.events.events.clear()
+    env.files.calls.clear()
+    with pytest.raises(StatusError):
+        env.store.resume_feature("two")
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
 def test_end_feature_clears_the_feature_and_logs() -> None:
     env = Env()
     env.seed(replace(accepted(), feature=ActiveFeature("one", Track(2, ()), ())))
