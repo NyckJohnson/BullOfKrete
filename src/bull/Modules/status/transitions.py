@@ -384,8 +384,9 @@ def clear_plan(status: Status) -> Status:
 # --- features -----------------------------------------------------------------------------
 
 
-def start_feature(status: Status, slug: str) -> Status:
-    """Start feature `slug` at stage 1; needs `app-accepted`, no adoption, no feature."""
+def _check_feature_can_start(status: Status) -> None:
+    """Raise `StatusError` unless a feature may become active: no adoption, `app-accepted`
+    recorded, and no other feature active. Shared by `start_feature` and `resume_feature`."""
     if status.adoption is not None:
         raise StatusError(
             "a feature cannot start during an adoption", "finish the adoption first"
@@ -400,6 +401,11 @@ def start_feature(status: Status, slug: str) -> Status:
             f"feature {status.feature.slug} is still active",
             "accept or abandon it before starting another",
         )
+
+
+def start_feature(status: Status, slug: str) -> Status:
+    """Start feature `slug` at stage 1; needs `app-accepted`, no adoption, no feature."""
+    _check_feature_can_start(status)
     return replace(status, feature=ActiveFeature(slug, Track(1, ()), ()))
 
 
@@ -410,9 +416,20 @@ def end_feature(status: Status) -> Status:
     return replace(status, feature=None)
 
 
+_RESUMED_FEATURE_CHECKPOINTS = ("outline-approved", "setup", "skeleton", "ui-approved")
+"""Checkpoints a resumed feature already holds: everything before acceptance."""
+
+
 def resume_feature(status: Status, slug: str) -> Status:
-    """Reopen queued feature `slug` at stage 6 (feature merge-queue-and-night-run)."""
-    raise NotImplementedError("resume_feature (feature merge-queue-and-night-run)")
+    """Reopen queued feature `slug` as the active feature at stage 6, for a verify fix.
+
+    Refused exactly as `start_feature` is. The track carries every checkpoint before
+    acceptance (`outline-approved`, `setup`, `skeleton`, `ui-approved`) and no applied
+    contracts.
+    """
+    _check_feature_can_start(status)
+    track = Track(MAX_STAGE, _RESUMED_FEATURE_CHECKPOINTS)
+    return replace(status, feature=ActiveFeature(slug, track, ()))
 
 
 def mark_contract_applied(status: Status, module: str) -> Status:
