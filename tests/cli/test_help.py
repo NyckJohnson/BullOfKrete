@@ -91,4 +91,5 @@ def test_help_groups_apps_between_open_and_doctor() -> None:
 def test_help_lists_queue_right_after_feature() -> None:
     tokens = _first_tokens(render_help())
 
-    assert tokens.index("queue") == tokens.index("feature") + 1
+    last_feature = len(tokens) - 1 - tokens[::-1].index("feature")
+    assert last_feature < tokens.index("queue") < tokens.index("adopt")

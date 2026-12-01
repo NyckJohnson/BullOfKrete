@@ -1109,7 +1109,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "wiring.py",
             "main.py",
@@ -1118,7 +1118,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "tests"
+          "state": "done"
         }
       ]
     },

@@ -157,7 +157,7 @@ def test_building_the_queue_command_does_not_build_the_queue(
 
     def recording(self: LiveMergeQueue, *args: object, **kwargs: object) -> None:
         built.append(self)
-        original(self, *args, **kwargs)  # type: ignore[arg-type]
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args to the real __init__
 
     monkeypatch.setattr(LiveMergeQueue, "__init__", recording)
 

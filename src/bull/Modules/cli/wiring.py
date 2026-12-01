@@ -74,6 +74,10 @@ from bull.Modules.memo import cli as memo_cli
 from bull.Modules.memo.Contracts import Memo, Templates
 from bull.Modules.memo.parser import LiveMemoReader
 from bull.Modules.memo.templates import LiveTemplates
+from bull.Modules.mergequeue import cli as mergequeue_cli
+from bull.Modules.mergequeue.bookkeeping import LiveBookkeeping
+from bull.Modules.mergequeue.Contracts import MergeQueue
+from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
 from bull.Modules.parts.parts import LiveParts
@@ -277,6 +281,7 @@ class _LiveWiring:
             ideas=lambda: self.ideas,
             cycle=self._cycle,
         )
+        mergequeue_cli.register(commands, queue=self._queue)
         adoption_cli.register(commands, self._adoption, self.layouts)
         gates_cli.register(
             commands,
@@ -500,6 +505,21 @@ class _LiveWiring:
             self.memo_reader,
             self._store(app),
             self._refs(app),
+        )
+
+    def _queue(self) -> MergeQueue:
+        app = self._app()
+        return LiveMergeQueue(
+            app,
+            self.git,
+            self.files,
+            self.clock,
+            self._refs(app),
+            self._store(app),
+            self._backlog(),
+            self._cycle(),
+            self._gates(),
+            LiveBookkeeping(self.git, app.root, self.memo_reader),
         )
 
     def _gates(self) -> Gates:
