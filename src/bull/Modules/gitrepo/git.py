@@ -122,7 +122,9 @@ class LiveGit(Git):
     def commit_all(self, root: Path, message: str) -> str | None:
         self._run(root, "add", "-A")
         staged = self._run(root, "status", "--porcelain", "--untracked-files=no")
-        if staged.strip() == "":
+        # A merge in progress always concludes as a merge commit, even when the merged
+        # tree equals HEAD (git commits it without `--allow-empty` while MERGE_HEAD exists).
+        if staged.strip() == "" and self._resolve(root, "MERGE_HEAD") is None:
             return None
         self._run(root, "commit", "--quiet", "-m", message)
         return self._resolve(root, "HEAD")
