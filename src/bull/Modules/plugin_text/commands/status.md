@@ -17,7 +17,9 @@ Report where the pipeline stands, in a few lines. Change nothing.
 3. Add a line for each of these that applies:
    - **an active feature**: its slug and its stage;
    - **an adoption** in progress: its stage;
-   - **a backlog**: how many features are queued and the first one, from `bull feature list`.
+   - **a backlog**: how many features are queued and the first one, from `bull feature list`;
+   - **a merge queue**: how many accepted features wait to merge and the first one, from
+     `bull queue`.
 
 In a stack repo, `bull status` reports the stack instead: give its stage, the checkpoints it has
 reached, and its next step. Skip the plan usage line there.
