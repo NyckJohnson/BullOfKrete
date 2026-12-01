@@ -20,7 +20,7 @@ import pytest
 
 from bull.Modules.features.Contracts import BacklogItem, ItemState
 from bull.Modules.features.mocks import MockBacklog, MockFeatureCycle, sample_item
-from bull.Modules.foundation.Contracts import BullError, FileFormatError
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.foundation.mocks import MockClock, MockFiles, sample_layout
 from bull.Modules.gates.Contracts import (
     Gate,
@@ -829,42 +829,141 @@ def test_run_with_gates_failed_and_no_failing_step_says_gates_failed() -> None:
 
 
 @pytest.mark.parametrize("text", ["{not json", '{"format": 1}', '{"items": "x"}'])
-def test_run_with_a_malformed_merged_backlog_aborts_the_merge_and_raises(
+def test_run_with_a_malformed_merged_backlog_fails_the_entry_and_aborts_the_merge(
     text: str,
 ) -> None:
     rig = Rig(queued("a"))
     rig.book.merged[BACKLOG] = MergedFile(text, ())
-    with pytest.raises(FileFormatError):
-        rig.queue.run()
+    [result] = rig.queue.run().results
+    assert result.outcome is Outcome.FAILED
+    assert result.detail
     assert rig.calls("abort_merge")
     assert rig.git.branch == "main"
     assert not rig.calls("fast_forward")
 
 
-def test_run_aborts_the_merge_and_reraises_when_the_commit_fails() -> None:
+def test_run_fails_the_entry_and_aborts_the_merge_when_the_commit_fails() -> None:
     rig = Rig(queued("a"))
 
     def boom(root, message):  # type: ignore[no-untyped-def]  # test stand-in
         raise GitError("commit exploded")
 
     rig.git.commit_all = boom  # type: ignore[method-assign]  # stand-in for the mock
-    with pytest.raises(GitError, match="commit exploded"):
-        rig.queue.run()
+    [result] = rig.queue.run().results
+    assert result.outcome is Outcome.FAILED
+    assert "commit exploded" in " ".join(result.detail)
     assert rig.calls("abort_merge")
     assert rig.git.branch == "main"
 
 
-def test_run_aborts_the_merge_and_reraises_when_a_file_write_fails() -> None:
+def test_run_fails_the_entry_and_aborts_the_merge_when_a_file_write_fails() -> None:
     rig = Rig(queued("a"))
 
     def boom(path, text):  # type: ignore[no-untyped-def]  # test stand-in
         raise BullError("disk full")
 
     rig.files.write_atomic = boom  # type: ignore[method-assign]  # stand-in for the mock
-    with pytest.raises(BullError, match="disk full"):
-        rig.queue.run()
+    [result] = rig.queue.run().results
+    assert result.outcome is Outcome.FAILED
+    assert "disk full" in " ".join(result.detail)
     assert rig.calls("abort_merge")
     assert rig.git.branch == "main"
+
+
+# --- run: an error inside one entry (verify fix) ---------------------------------------------
+
+
+def test_run_fails_only_the_entry_whose_merge_raises_and_keeps_going() -> None:
+    rig = Rig(queued("a"), queued("b"), queued("c"))
+    real = rig.git.merge
+
+    def merge(root, ref):  # type: ignore[no-untyped-def]  # test stand-in
+        if ref == "feature/b/main":
+            raise GitError("Already up to date: already merged")
+        return real(root, ref)
+
+    rig.git.merge = merge  # type: ignore[method-assign]  # stand-in for the mock
+    run = rig.queue.run()
+    by_slug = {r.slug: r for r in run.results}
+    assert by_slug["a"].outcome is Outcome.MERGED
+    assert by_slug["a"].sha is not None
+    assert by_slug["b"].outcome is Outcome.FAILED
+    assert "already merged" in " ".join(by_slug["b"].detail)
+    assert by_slug["c"].outcome is Outcome.MERGED
+    assert "feature/b/accepted" not in rig.git.tag_names
+    assert rig.git.branch == "main"
+
+
+def test_run_aborts_a_merge_in_progress_when_the_entry_errors_after_it() -> None:
+    rig = Rig(queued("a"))
+    rig.gates.run = lambda app, request: (_ for _ in ()).throw(  # type: ignore[method-assign]
+        BullError("gates cannot run")
+    )
+    [result] = rig.queue.run().results
+    assert result.outcome is Outcome.FAILED
+    assert "gates cannot run" in " ".join(result.detail)
+    assert rig.git.branch == "main"
+    assert not rig.calls("fast_forward")
+    assert rig.git.heads["main"] == SAMPLE_SHA
+
+
+def test_run_fails_the_entry_when_creating_the_queue_branch_raises() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    real = rig.git.create_branch
+    seen: list[str] = []
+
+    def create(root, name, start, switch=True):  # type: ignore[no-untyped-def]  # test stand-in
+        seen.append(name)
+        if len(seen) == 1:
+            raise GitError("cannot create branch")
+        real(root, name, start, switch)
+
+    rig.git.create_branch = create  # type: ignore[method-assign]  # stand-in for the mock
+    run = rig.queue.run()
+    by_slug = {r.slug: r for r in run.results}
+    assert by_slug["a"].outcome is Outcome.FAILED
+    assert "cannot create branch" in " ".join(by_slug["a"].detail)
+    assert by_slug["b"].outcome is Outcome.MERGED
+    assert rig.git.branch == "main"
+
+
+def test_run_keeps_an_earlier_merged_result_when_a_later_entry_errors() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    calls = {"n": 0}
+    real = rig.gates.run
+
+    def run(app, request):  # type: ignore[no-untyped-def]  # test stand-in
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise BullError("gates exploded")
+        return real(app, request)
+
+    rig.gates.run = run  # type: ignore[method-assign]  # stand-in for the mock
+    results = rig.queue.run().results
+    assert [(r.slug, r.outcome) for r in results] == [
+        ("a", Outcome.MERGED),
+        ("b", Outcome.FAILED),
+    ]
+    assert "gates exploded" in " ".join(results[1].detail)
+    assert "feature/a/accepted" in rig.git.tag_names
+    assert rig.git.branch == "main"
+
+
+def test_run_holds_the_dependents_of_an_entry_that_errors() -> None:
+    rig = Rig(queued("a"), queued("b", "a"), queued("c"))
+    real = rig.git.merge
+
+    def merge(root, ref):  # type: ignore[no-untyped-def]  # test stand-in
+        if ref == "feature/a/main":
+            raise GitError("already merged")
+        return real(root, ref)
+
+    rig.git.merge = merge  # type: ignore[method-assign]  # stand-in for the mock
+    by_slug = {r.slug: r for r in rig.queue.run().results}
+    assert by_slug["a"].outcome is Outcome.FAILED
+    assert by_slug["b"].outcome is Outcome.HELD
+    assert by_slug["b"].detail == ("waits for a",)
+    assert by_slug["c"].outcome is Outcome.MERGED
 
 
 def test_fix_on_the_queue_returns_the_fix_result() -> None:

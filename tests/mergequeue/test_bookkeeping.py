@@ -296,6 +296,13 @@ def test_status_missing_base_and_theirs_count_as_empty(tmp_path: Path) -> None:
     assert [m["name"] for m in data["modules"]] == ["A"]
 
 
+def test_status_format_is_1_when_ours_is_missing(tmp_path: Path) -> None:
+    book, _, _ = make(tmp_path)
+    theirs = status(module("A"))
+    merged = book.merge(STATUS, None, None, theirs)
+    assert json.loads(merged.text)["format"] == 1
+
+
 def test_status_module_added_on_their_side_is_kept(tmp_path: Path) -> None:
     book, _, _ = make(tmp_path)
     base = status(module("A"))
