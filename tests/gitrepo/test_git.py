@@ -569,6 +569,20 @@ def test_merge_commit_all_concludes_as_a_merge_commit_with_two_parents(
     assert git.parents(repo, sha) == [main_head, side_head]
 
 
+def test_merge_commit_all_commits_even_when_merged_tree_equals_head(
+    git: LiveGit, repo: Path
+) -> None:
+    commit_on(repo, "side", "b.txt", "b\n", create=True)
+    main_head = commit_on(repo, "main", "b.txt", "b\n")
+    assert git.merge(repo, "side") == []
+    assert (repo / ".git" / "MERGE_HEAD").exists()
+    sha = git.commit_all(repo, "merge side")
+    assert sha is not None
+    assert sha != main_head
+    assert len(git.parents(repo, sha)) == 2
+    assert not (repo / ".git" / "MERGE_HEAD").exists()
+
+
 def test_merge_returns_conflicted_paths_sorted(git: LiveGit, repo: Path) -> None:
     conflicting_branches(repo, "z.txt", "m.txt", "b.txt")
     assert git.merge(repo, "side") == ["b.txt", "m.txt", "z.txt"]
