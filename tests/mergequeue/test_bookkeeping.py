@@ -519,3 +519,37 @@ def test_status_both_changed_and_missing_from_the_merged_memo_keeps_ours(
     mod = json.loads(merged.text)["modules"][0]
     assert mod["state"] == "done"
     assert mod["attempts_note"] == "ours"
+
+
+def test_heading_line_inside_a_fenced_block_stays_in_its_section(
+    tmp_path: Path,
+) -> None:
+    book, _, _ = make(tmp_path)
+    fenced = ["- one", "```", "## not a heading", "```"]
+    base = memo_text(("Decisions log", fenced))
+    ours = memo_text(("Decisions log", [*fenced, "- ours added"]))
+    theirs = memo_text(("Decisions log", [*fenced, "- theirs added"]))
+    merged = book.merge(MEMO, base, ours, theirs)
+    assert merged.conflicts == ()
+    lines = merged.text.splitlines()
+    assert lines.count("## not a heading") == 1
+    assert lines.count("## Decisions log") == 1
+    fence_at = lines.index("## not a heading")
+    assert lines[fence_at - 1] == "```"
+    assert lines[fence_at + 1] == "```"
+    assert lines.index("- one") < fence_at < lines.index("- ours added")
+    assert lines.index("- ours added") < lines.index("- theirs added")
+
+
+def test_heading_after_a_part_without_trailing_newline_starts_its_own_line(
+    tmp_path: Path,
+) -> None:
+    book, _, _ = make(tmp_path)
+    base = memo_text(("Purpose", ["same"]))
+    ours = base.rstrip("\n")
+    theirs = memo_text(("Purpose", ["same"]), ("Extra", ["only theirs here"]))
+    merged = book.merge(MEMO, base, ours, theirs)
+    assert merged.conflicts == ()
+    assert "\n## Extra\n" in merged.text
+    assert "same## Extra" not in merged.text
+    assert "only theirs here" in merged.text
