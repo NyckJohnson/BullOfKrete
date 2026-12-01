@@ -27,6 +27,7 @@ from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
 from bull.Modules.hooks.dispatch import LiveHooks
 from bull.Modules.hooks.mocks import MockHooks
 from bull.Modules.interfaces.interfaces import LiveInterfaces
+from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.settings.loader import LiveSettingsLoader
 from bull.Modules.stackflow.mocks import MockStackWorkflow
 from bull.Modules.stacks.Contracts import Stack
@@ -44,6 +45,7 @@ _COMMANDS = [
     "doctor",
     "status",
     "feature",
+    "queue",
     "adopt",
     "gates",
     "coverage",
@@ -128,6 +130,40 @@ def test_the_command_table_holds_every_command_of_the_commands_table(
     command: str,
 ) -> None:
     assert command in _table().choices
+
+
+@pytest.mark.parametrize("leaf", ["move", "remove", "run", "fix"])
+def test_the_queue_command_has_every_subcommand_of_the_commands_table(
+    leaf: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parser = argparse.ArgumentParser(prog="bull")
+    commands = parser.add_subparsers(dest="command")
+    wiring.get_wiring().register_commands(commands)
+
+    with pytest.raises(SystemExit) as raised:
+        parser.parse_args(["queue", leaf, "--help"])
+
+    assert raised.value.code == 0
+    assert capsys.readouterr().out != ""
+
+
+def test_building_the_queue_command_does_not_build_the_queue(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _folder(isolated / "app", _APP_STATUS)
+    monkeypatch.chdir(app)
+    built: list[object] = []
+    original = LiveMergeQueue.__init__
+
+    def recording(self: LiveMergeQueue, *args: object, **kwargs: object) -> None:
+        built.append(self)
+        original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(LiveMergeQueue, "__init__", recording)
+
+    _table()
+
+    assert built == []
 
 
 @pytest.mark.parametrize("leaf", _STACK_LEAVES)
@@ -726,6 +762,7 @@ def test_memo_parses_the_apps_outline_and_is_empty_when_missing(
         ("_adoption", LiveAdoption),
         ("_backlog", LiveBacklog),
         ("_cycle", LiveFeatureCycle),
+        ("_queue", LiveMergeQueue),
         ("_gates", LiveGates),
         ("_snapshots", LiveApiSnapshots),
     ],
