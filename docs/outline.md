@@ -2601,10 +2601,8 @@ the `python_service` stack.)
     module's own tests plus coverage during a feature (an adoption keeps its scoped run with
     journeys); in both it is the run that records the pass the module's merge needs. The Feature
     cycle section adds that module merges inside a feature need only the module's own pass, and
-    the full suite runs once, at acceptance, before the merge to the trunk. `commands/build.md`
-    says the same where it names the pass; `commands/feature.md` stage 6 notes that acceptance's
-    `bull gates --all` is the feature's first full run, so failures in other modules' tests can
-    show up there, and they go to the owning module as in verify.
+    the full suite runs later (in the merge queue, since merge-queue-and-night-run).
+    `commands/build.md` says the same where it names the pass.
   - The merge queue (feature merge-queue-and-night-run):
     - orchestrator.md: the Files table and Feature cycle say that acceptance puts the feature's
       branch in the merge queue instead of merging it; a new feature can start while branches

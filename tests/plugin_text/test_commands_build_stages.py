@@ -724,35 +724,89 @@ def test_feature_acceptance_adds_the_feature_to_the_memos_features_section() -> 
     in_order("feature", "bull feature accept", "docs: feature <slug> accepted")
 
 
-def test_feature_acceptance_runs_all_gates_on_the_feature_branch_then_merges() -> None:
-    in_order(
-        "feature",
-        "bull feature accept",
-        "bull gates --all",
-        "git switch <trunk>",
-        "git merge --no-ff feature/<slug>/main",
-    )
-
-
-def test_feature_acceptance_gates_all_is_the_first_full_run() -> None:
-    assert _sentence_with("feature", "bull gates --all", "first full run")
-
-
-def test_feature_acceptance_failures_in_other_modules_go_to_the_owning_module() -> None:
+def test_feature_acceptance_runs_no_full_suite_merge_or_tag() -> None:
     norm = _norm(_body("feature"))
-    i = norm.find("first full run")
-    assert i >= 0
-    window = norm[i : i + 600]
-    for term in ("other modules", "owning module", "verify"):
-        assert term in window, f"missing {term!r} near the first full run note"
+    assert "git merge --no-ff" not in norm
+    assert "git tag feature/<slug>/accepted" not in norm
+    assert "git switch <trunk> && git merge" not in norm
+    assert any(
+        "bull gates --all" in x and NEGATION.search(x) for x in sentences("feature")
+    )
+    assert any("merge" in x and NEGATION.search(x) for x in sentences("feature"))
+    assert any(
+        "tag" in x and NEGATION.search(x) and "accept" in x
+        for x in sentences("feature")
+    )
 
 
-def test_feature_accepted_tag_comes_after_the_merge() -> None:
+def test_feature_acceptance_tells_the_queue_position_and_queue_run_merges_now() -> None:
+    has_all("feature", "queue position", "bull queue run <slug>", "merges it now")
+    in_order(
+        "feature", "bull feature accept", "queue position", "bull queue run <slug>"
+    )
+
+
+def test_feature_acceptance_ends_on_the_trunk_after_feature_accept() -> None:
+    assert any(
+        "bull feature accept" in x and "trunk" in x for x in sentences("feature")
+    )
+
+
+def test_feature_start_compares_the_idea_with_the_merge_queue() -> None:
+    has_all("feature", "bull queue", "merge queue")
+    in_order("feature", "bull feature start", "bull queue")
+
+
+def test_feature_start_suggests_from_when_a_queued_feature_looks_related() -> None:
+    has_all("feature", "bull feature start <slug> --from <queued slug>")
+    has_all("feature", "same files", "contract", "new behavior")
+
+
+def test_feature_start_from_suggestion_is_the_humans_decision() -> None:
+    assert any(
+        "--from" in x and ("human decide" in x or "human decides" in x)
+        for x in sentences("feature")
+    )
+
+
+def test_feature_has_a_fix_a_queued_feature_step() -> None:
+    has_all("feature", "fix a queued feature", "bull queue fix <slug>")
+
+
+def test_feature_fix_step_follows_a_failed_queue_run() -> None:
     in_order(
         "feature",
-        "git merge --no-ff feature/<slug>/main",
-        "git tag feature/<slug>/accepted",
+        "fix a queued feature",
+        "bull queue run",
+        "bull queue fix <slug>",
     )
+    assert any(
+        "bull queue fix <slug>" in x and "fail" in x for x in sentences("feature")
+    )
+
+
+def test_feature_fix_step_sends_conflicts_to_the_owning_modules_subagents() -> None:
+    norm = _norm(_body("feature"))
+    i = norm.find("bull queue fix <slug>")
+    assert i >= 0
+    window = norm[i : i + 1500]
+    for term in ("conflict", "code-writer", "test-writer", "verify fix", "commit"):
+        assert term in window, f"missing {term!r} in the fix step"
+
+
+def test_feature_fix_step_runs_all_gates_on_the_feature_branch_then_accepts_again() -> (
+    None
+):
+    norm = _norm(_body("feature"))
+    i = norm.find("bull queue fix <slug>")
+    assert i >= 0
+    window = norm[i:]
+    j = window.find("bull gates --all")
+    assert j >= 0
+    assert "feature branch" in window[j - 300 : j + 300]
+    assert "owning module" in window[j : j + 500]
+    assert "verify" in window[j : j + 500]
+    assert "accept again" in window[j:]
 
 
 def test_feature_stopping_points_and_fresh_session_suggestion() -> None:
@@ -798,17 +852,6 @@ def test_feature_verify_does_not_run_verifys_backlog_step() -> None:
 
 def test_feature_never_tags_app_accepted() -> None:
     assert "git tag app-accepted" not in _norm(_raw("feature"))
-
-
-def test_feature_accepted_tag_is_written_out_because_ref_has_no_prefix_any_more() -> (
-    None
-):
-    norm = _norm(_body("feature"))
-    i = norm.find("git tag feature/<slug>/accepted")
-    assert i >= 0
-    window = norm[max(0, i - 400) : i + 400]
-    assert "ref" in window
-    assert "ended" in window or "no longer" in window
 
 
 def test_feature_no_setup_needed_puts_the_note_in_the_commit_message() -> None:
