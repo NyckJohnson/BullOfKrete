@@ -1431,7 +1431,7 @@
   "plan": {
     "items": [
       {
-        "done": false,
+        "done": true,
         "name": "mocks-check"
       },
       {
