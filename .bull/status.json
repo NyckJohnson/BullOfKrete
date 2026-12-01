@@ -1427,11 +1427,7 @@
       ]
     }
   ],
-  "pause": {
-    "reason": "usage pause before mergequeue memo-merge tests",
-    "since": "2026-12-01T00:08:03.219569Z",
-    "unit": null
-  },
+  "pause": null,
   "plan": null,
   "stage": 6,
   "waiting": null
