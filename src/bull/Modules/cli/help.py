@@ -37,9 +37,16 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
             'bull feature add "<Title>: <desc>" [--top]',
             "bull feature import <file> [--section <heading>] [--dry-run]",
             "bull feature list [--json] | move <slug> <pos> | drop <slug>",
-            "bull feature start [<slug>] | plan | accept | abandon",
+            "bull feature start [<slug>] [--from <queued slug>] | plan | accept | abandon",
         ),
         "Backlog and feature cycle",
+    ),
+    (
+        (
+            "bull queue [--json] | move <slug> <pos> | remove <slug>",
+            "bull queue run [<slug>] [--json] | fix <slug>",
+        ),
+        "The merge queue: accepted features waiting to merge",
     ),
     (("bull adopt start | legacy [--json] | finish | abandon",), "Adoption"),
     (
