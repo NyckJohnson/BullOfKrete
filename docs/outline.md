@@ -209,9 +209,9 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     `.bull/status.json`, `.bull/backlog.json` and the memo's decisions log and Features section are
     resolved by bull; every item reads `merged`. Ends when `main` holds all three features, `bull
     feature list` shows them `merged` and `bull queue` is empty.
-    - Failure path: `dark-mode` makes a `Store` test fail once merged after `reset-button`. `bull
-      queue run` merges `reset-button`, reports `dark-mode` failed (the `tests` gate, the test id,
-      the branch `queue/<date>/dark-mode`) and leaves it queued; `main` stays at the reset-button
+    - Failure path: `dark-mode` fails a gate (a test or coverage) once merged after
+      `reset-button`. `bull queue run` merges `reset-button`, reports `dark-mode` failed (the gate
+      and its labels, the branch `queue/<date>/dark-mode`) and leaves it queued; `main` stays at the reset-button
       merge; exit 1. `bull queue fix dark-mode` makes it the active feature at stage 6 on
       `feature/dark-mode/main` with `main` merged in; after the fix and `bull feature accept`,
       `bull queue run dark-mode` merges it.
@@ -738,7 +738,9 @@ the `python_service` stack.)
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
   - is_clean: false with staged, unstaged or untracked (not ignored) changes; ignored files don't
     count.
-  - commit_all: stages everything (`git add -A`) and commits; nothing to commit → None.
+  - commit_all: stages everything (`git add -A`) and commits; nothing to commit → None. (Feature
+    merge-queue-and-night-run, verify) With a merge in progress it always commits, concluding the
+    merge as a merge commit even when the merged tree equals HEAD.
   - tag on an existing tag name → `GitError` naming it. tags(pattern) sorted.
   - changed_paths(a, b): paths that differ between two commits (`--name-only`), sorted.
   - show_file: content of `path` at `ref`; missing → None.
@@ -2242,6 +2244,9 @@ the `python_service` stack.)
     - PASS → `git.fast_forward(<trunk>, <queue branch>)`, tag `feature/<slug>/accepted` at the new
       head, MERGED with that sha. The next entry's queue branch starts from it.
     - Queue branches are never deleted.
+    - (Verify) An error inside one entry (a `BullError`, e.g. its branch already merged, a failing
+      branch creation or gates that can't run) → that entry FAILED with the error message as its
+      detail (any merge aborted, the trunk unmoved); later entries still run or are held as above.
   - render: one line per result: "merged <slug> (<short sha>, tag feature/<slug>/accepted)",
     "failed <slug> on <queue branch>: <detail>; fix with `bull queue fix <slug>`", "conflict <slug>:
     <paths>; fix with `bull queue fix <slug>`", "held <slug>: <reason>"; then "<n> merged, <m> left
@@ -2262,7 +2267,8 @@ the `python_service` stack.)
     JSON as **Data models** fixes it, writing it as bull writes JSON:
     - `.bull/backlog.json`: items by slug; an item changed on one side only → that side's; changed
       on both → ours; order: ours, then items only theirs has, in their order.
-    - `.bull/status.json`: every field except `modules` from ours. Modules by name: changed on one
+    - `.bull/status.json`: every field except `modules` from ours (`format` is 1 even when ours is
+      missing). Modules by name: changed on one
       side only → that side's; changed on both → rebuilt from the merged memo (`memo`): one unit per
       `Files:` group, every unit `done` with attempts 1, the module `done`, its scan kept from
       ours, which needs both sides' entries `done` (else a conflict "module <M> is not done on both
@@ -2623,6 +2629,8 @@ the `python_service` stack.)
       conflicts it reports go to the owning module's subagents (code to code-writer, tests to
       test-writer) as a verify fix, then the merge is committed; `bull gates --all` on the feature
       branch, failures to the owning module as in verify; then accept again.
+    - orchestrator.md (verify): the merge-queue text says `bull queue move`, `remove`, `run` and
+      `fix` run on the trunk with a clean tree.
     - commands/status.md: also shows the merge queue (`bull queue`).
     - Text-rule tests: `queue` is a top-level command, with subcommands `move`, `remove`, `run`,
       `fix`.
@@ -3412,3 +3420,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-30: merge-queue-and-night-run, gitrepo coverage triage — auto-approved (defensive): `fast_forward` with a missing branch or a `to` that doesn't resolve → `GitError` ("no branch …" / "unknown ref …"), checked before anything moves.
 - 2026-11-30: merge-queue-and-night-run, mergequeue coverage triage — auto-approved (defensive): bookkeeping path not in `paths()` → BullError; malformed JSON sides / non-list `items`/`modules` / records without `slug`/`name` → FileFormatError; module changed on both sides with no memo or missing from the merged memo → ours kept + conflict; run: base cycle stops the walk, gates non-PASS without labelled steps → "gates aborted"/"gates failed", malformed merged backlog → FileFormatError, any error after `git.merge` on a queue branch → `abort_merge` and re-raise; fix: missing feature branch → BullError before any change, bookkeeping-merge error → `abort_merge` and re-raise.
 - 2026-11-30: merge-queue-and-night-run, mergequeue coverage triage — not in spec, human decided keep: the memo merge doesn't treat a `## ` line inside a ``` fence as a heading, and rejoins sections so each heading starts its own line. Specified and tested. — approved by Nicholas Johnson
+- 2026-12-01: feature merge-queue-and-night-run verify review findings — human decided (as recommended): fix now (1) mergequeue: an error inside one `queue run` entry marks that entry failed with the error and the run continues, instead of aborting the run and losing its report; (2) gitrepo: `commit_all` with a merge in progress always concludes it as a merge commit, so `bull queue fix` never leaves a merge half-finished; (5) mergequeue: a merged `status.json` always has `format` 1; (6) plugin_text: orchestrator.md says the `bull queue` subcommands run on the trunk with a clean tree; (7) journey 15's gate-failure path is worded as "fails a gate (a test or coverage)", matching what the fixture stack can express. Later, queued as bookkeeping-merge-hardening: (3) a backlog item changed differently on both sides reports a conflict; (4) appended Decisions log/Features lines kept as written. No contract change. gitrepo, mergequeue, plugin_text reopened for the fixes — approved by Nicholas Johnson
