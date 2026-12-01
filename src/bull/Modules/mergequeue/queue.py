@@ -286,20 +286,28 @@ class LiveMergeQueue(MergeQueue):
             return EntryResult(slug, Outcome.HELD, None, None, (reason,))
         root = self._app.root
         feature = _branch(slug)
-        if not self._git.branch_exists(root, feature):
-            return EntryResult(
-                slug, Outcome.FAILED, None, None, (f"branch {feature} is missing",)
-            )
-        queue_branch = self._new_queue_branch(slug)
-        self._git.create_branch(root, queue_branch, trunk)
-        conflicts = self._merge(slug, queue_branch)
-        if conflicts:
-            return EntryResult(slug, Outcome.CONFLICT, queue_branch, None, conflicts)
-        run = self._gates.run(self._app, GateRequest(GateMode.ALL))
-        if run.verdict is not Verdict.PASS:
-            detail = _failure_detail(run)
-            return EntryResult(slug, Outcome.FAILED, queue_branch, None, detail)
-        self._git.fast_forward(root, trunk, queue_branch)
+        queue_branch: str | None = None
+        try:
+            if not self._git.branch_exists(root, feature):
+                return EntryResult(
+                    slug, Outcome.FAILED, None, None, (f"branch {feature} is missing",)
+                )
+            name = self._new_queue_branch(slug)
+            self._git.create_branch(root, name, trunk)
+            queue_branch = name
+            conflicts = self._merge(slug, name)
+            if conflicts:
+                return EntryResult(slug, Outcome.CONFLICT, name, None, conflicts)
+            run = self._gates.run(self._app, GateRequest(GateMode.ALL))
+            if run.verdict is not Verdict.PASS:
+                detail = _failure_detail(run)
+                return EntryResult(slug, Outcome.FAILED, name, None, detail)
+            # The trunk moves only here; nothing after it can leave it half-done.
+            self._git.fast_forward(root, trunk, name)
+        except BullError as e:
+            # An error inside this entry fails only this entry (`_merge` has already aborted
+            # any merge in progress); `run` carries on with the next one.
+            return EntryResult(slug, Outcome.FAILED, queue_branch, None, (e.message,))
         sha = self._git.head(root, trunk)
         self._git.tag(root, _accepted_tag(slug), trunk)
         return EntryResult(slug, Outcome.MERGED, queue_branch, sha, ())
