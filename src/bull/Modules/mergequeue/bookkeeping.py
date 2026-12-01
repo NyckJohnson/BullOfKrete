@@ -121,6 +121,7 @@ class LiveBookkeeping(Bookkeeping):
         order += [n for n in merged if n not in order]
 
         result: _Json = {k: v for k, v in o.items() if k != "modules"}
+        result.setdefault("format", 1)
         result["modules"] = [merged[n] for n in order]
         return MergedFile(_dump(result), tuple(conflicts))
 
