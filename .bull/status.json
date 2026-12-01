@@ -1435,15 +1435,15 @@
         "name": "mocks-check"
       },
       {
-        "done": false,
+        "done": true,
         "name": "journey-4"
       },
       {
-        "done": false,
+        "done": true,
         "name": "journey-15"
       },
       {
-        "done": false,
+        "done": true,
         "name": "journeys-all"
       },
       {
