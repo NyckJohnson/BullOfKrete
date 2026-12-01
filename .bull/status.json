@@ -1428,7 +1428,39 @@
     }
   ],
   "pause": null,
-  "plan": null,
+  "plan": {
+    "items": [
+      {
+        "done": false,
+        "name": "mocks-check"
+      },
+      {
+        "done": false,
+        "name": "journey-4"
+      },
+      {
+        "done": false,
+        "name": "journey-15"
+      },
+      {
+        "done": false,
+        "name": "journeys-all"
+      },
+      {
+        "done": false,
+        "name": "app-review"
+      },
+      {
+        "done": false,
+        "name": "fixes"
+      },
+      {
+        "done": false,
+        "name": "hands-on"
+      }
+    ],
+    "label": "verify"
+  },
   "stage": 6,
   "waiting": null
 }
