@@ -547,6 +547,10 @@ def test_status_has_a_line_for_feature_adoption_and_backlog() -> None:
     has_all("status", "feature", "adoption", "backlog", "bull feature list")
 
 
+def test_status_has_a_line_for_the_merge_queue_read_from_bull_queue() -> None:
+    has_all("status", "merge queue", "bull queue")
+
+
 def test_status_in_a_stack_repo_reports_stage_checkpoints_and_next_step() -> None:
     has_all("status", "stack repo", "checkpoints")
 
