@@ -64,7 +64,7 @@ A module never depends on a module in another part. Parts talk to each other onl
 | `docs/api/<Module>.md` | A module's contract snapshot | `bull api` only |
 | `docs/api/interfaces/<Name>.md` | An interface's snapshot | `bull api` only |
 | `.bull/status.json` | Stage, module and unit states, attempts | bull only |
-| `.bull/backlog.json` | The feature backlog | bull only |
+| `.bull/backlog.json` | The feature backlog, and the merge queue of accepted features (`bull queue`) | bull only |
 | `.bull/config.toml` | The app's settings | The human, with `bull config set` |
 | `.bull/parts/<part>.toml` | A part's settings | The human, with `bull config set` |
 | `.bull/usage.json` | Plan usage | The status line only |
@@ -289,7 +289,8 @@ the human.
 After `app-accepted`, `/bull:feature` adds features. It queues ideas (one idea, or every idea in a
 Markdown file) in a backlog kept in `.bull/backlog.json`, each with a brief in `docs/features/`.
 Features run one active at a time. The active feature runs stages 1 to 6, scoped to what it changes,
-on the branch `feature/<slug>/main`. It merges to the trunk only when the human accepts it. The
+on the branch `feature/<slug>/main`. When the human accepts it, acceptance puts its branch in the
+merge queue instead of merging it, so a new feature can start while accepted branches wait. The
 `/bull:feature` command has the steps. Here is what differs from the first build:
 
 - **Stage and checkpoints belong to the feature.** `bull status stage` and `bull status checkpoint`
@@ -305,11 +306,20 @@ on the branch `feature/<slug>/main`. It merges to the trunk only when the human 
   rest. code-writer changes the existing implementation. reviewer checks the change, and checks that
   unchanged behavior still holds.
 - **Module merges inside a feature need only the module's own pass** (Stage 5 step 5). The full
-  suite runs once, at acceptance (`bull gates --all` on the feature branch), before the merge to the
-  trunk.
+  suite runs in the merge queue, not at acceptance.
 - **Verify** writes journey tests for new and changed journeys only, but runs all of them. It reviews
   the feature's diff from the trunk in the context of the whole app.
 - **Abandoning** a feature leaves the trunk untouched.
+- **A feature can build on a queued one.** `bull feature start <slug> --from <queued slug>` starts
+  it from the queued feature's branch instead of the trunk.
+- **The merge queue.** `bull queue` lists the accepted features waiting to merge; `bull queue move`
+  and `bull queue remove` change it. `bull queue run [<slug>]` merges each branch in order on a
+  `queue/<date>/<slug>` branch from the trunk and runs `bull gates --all` there. On a pass it
+  fast-forwards the trunk and tags `feature/<slug>/accepted`. bull merges the bookkeeping files
+  (the memo, `.bull/status.json`, `.bull/backlog.json`) itself.
+- **A failed branch stays queued.** When the gates failed or the merge hit a conflict, the branch
+  stays queued and the trunk is untouched. `bull queue fix <slug>` reopens it as the active feature
+  at verify. Its fix follows verify's rules; then accept it again.
 
 ## Adopting an existing app
 
@@ -365,3 +375,4 @@ a fresh session; run `/bull:resume` there." A new session rebuilds its picture f
 - Never edit tests to make code pass, or code to make tests pass, yourself.
 - Never mark anything `done` that has not passed its gates.
 - Never hand-edit `.bull/status.json` or `.bull/backlog.json`.
+- Never merge a feature branch into the trunk by hand. Use `bull queue run`.
