@@ -316,7 +316,8 @@ merge queue instead of merging it, so a new feature can start while accepted bra
   and `bull queue remove` change it. `bull queue run [<slug>]` merges each branch in order on a
   `queue/<date>/<slug>` branch from the trunk and runs `bull gates --all` there. On a pass it
   fast-forwards the trunk and tags `feature/<slug>/accepted`. bull merges the bookkeeping files
-  (the memo, `.bull/status.json`, `.bull/backlog.json`) itself.
+  (the memo, `.bull/status.json`, `.bull/backlog.json`) itself. `bull queue move`, `remove`, `run`
+  and `fix` run on the trunk with a clean tree.
 - **A failed branch stays queued.** When the gates failed or the merge hit a conflict, the branch
   stays queued and the trunk is untouched. `bull queue fix <slug>` reopens it as the active feature
   at verify. Its fix follows verify's rules; then accept it again.

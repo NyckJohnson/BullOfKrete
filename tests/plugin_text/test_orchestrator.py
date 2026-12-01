@@ -936,6 +936,18 @@ def test_feature_cycle_failed_branch_stays_queued_and_queue_fix_reopens_it() -> 
     )
 
 
+def test_feature_cycle_queue_subcommands_run_on_the_trunk_with_a_clean_tree() -> None:
+    has_all(
+        section(r"feature cycle"),
+        "bull queue move",
+        "remove",
+        "run",
+        "fix",
+        "on the trunk",
+        "clean tree",
+    )
+
+
 def test_files_table_or_feature_cycle_mentions_the_merge_queue_in_the_files() -> None:
     has_all(_raw(), "bull queue")
 
