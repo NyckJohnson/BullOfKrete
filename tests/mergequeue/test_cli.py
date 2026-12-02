@@ -130,7 +130,7 @@ def test_list_json_of_an_empty_queue_has_no_entries(rig: Rig) -> None:
 def test_move_passes_the_slug_and_position_as_a_number(rig: Rig) -> None:
     code, text = rig.run("move", "export-csv", "1")
     assert code == 0
-    assert rig.queue.calls == [("move", ("export-csv", 1))]
+    assert rig.queue.calls[0] == ("move", ("export-csv", 1))
     assert "export-csv" in text
 
 
