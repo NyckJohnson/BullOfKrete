@@ -1,6 +1,12 @@
 {
   "adoption": null,
-  "approvals": [],
+  "approvals": [
+    {
+      "module": "gitrepo",
+      "note": "Git.stage(root, paths) approved by Nicholas Johnson (merge-queue hands-on fix 1)",
+      "time": "2026-12-02T06:49:29.555387Z"
+    }
+  ],
   "checkpoints": [
     "outline-approved",
     "setup",
