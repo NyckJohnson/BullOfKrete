@@ -17,7 +17,7 @@
       "ui-approved"
     ],
     "slug": "help-lists-tmux",
-    "stage": 5
+    "stage": 6
   },
   "format": 1,
   "kind": "app",
@@ -1424,7 +1424,31 @@
     }
   ],
   "pause": null,
-  "plan": null,
+  "plan": {
+    "items": [
+      {
+        "done": true,
+        "name": "mocks-check"
+      },
+      {
+        "done": true,
+        "name": "journeys"
+      },
+      {
+        "done": true,
+        "name": "app-review"
+      },
+      {
+        "done": true,
+        "name": "fixes"
+      },
+      {
+        "done": false,
+        "name": "hands-on"
+      }
+    ],
+    "label": "verify"
+  },
   "stage": 6,
   "waiting": null
 }
