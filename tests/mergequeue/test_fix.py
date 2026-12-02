@@ -460,3 +460,18 @@ def test_a_removed_feature_with_conflicts_is_left_for_resolving() -> None:
     result = rig.fix()
     assert result.conflicts == ("src/x.py",)
     assert staged(rig) == [{STATUS, BACKLOG, MEMO}]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{not json", '{"items": {}}', "[1, 2]", '{"items": [{"state": "accepted"}]}'],
+)
+def test_an_abandoned_feature_with_an_unreadable_branch_backlog_stays_refused(
+    text: str,
+) -> None:
+    rig = removed_rig()
+    rig.git.files_at[(BRANCH, BACKLOG)] = text
+    with pytest.raises(BullError) as e:
+        rig.fix()
+    assert f"{SLUG} is not in the merge queue" in refusal(e)
+    assert not rig.wrote_anything()
