@@ -837,6 +837,131 @@ def test_accept_places_the_item_after_the_trunks_last_accepted_item() -> None:
     assert rig.states()["reset-button"] == "accepted"
 
 
+def _reaccept_rig(items: list[dict[str, Any]]) -> Rig:
+    rig = Rig(items, _with_feature(_accepted_app(), "shout", 6, "accepted"))  # type: ignore[arg-type]
+    rig.on_feature_branch("shout")
+    return rig
+
+
+def _slugs(rig: Rig) -> list[str]:
+    return [i["slug"] for i in rig.backlog()]
+
+
+def test_accept_places_a_reaccepted_feature_before_its_queued_dependent() -> None:
+    rig = _reaccept_rig(
+        [
+            _queue_item("old"),
+            _queue_item("farewell", "accepted", "shout"),
+            _queue_item("shout", "active"),
+        ]
+    )
+    rig.cycle.accept()
+    assert _slugs(rig) == ["old", "shout", "farewell"]
+    assert rig.states()["shout"] == "accepted"
+
+
+def test_accept_places_the_feature_before_a_dependent_listed_ahead_of_it_at_the_front() -> (
+    None
+):
+    rig = _reaccept_rig(
+        [
+            _queue_item("shout", "active"),
+            _queue_item("farewell", "accepted", "shout"),
+        ]
+    )
+    rig.cycle.accept()
+    assert _slugs(rig) == ["shout", "farewell"]
+
+
+def test_accept_counts_a_dependent_built_through_another_queued_item() -> None:
+    rig = _reaccept_rig(
+        [
+            _queue_item("old"),
+            _queue_item("c", "accepted", "b"),
+            _queue_item("b", "accepted", "shout"),
+            _queue_item("shout", "active"),
+        ]
+    )
+    rig.cycle.accept()
+    assert _slugs(rig) == ["old", "shout", "c", "b"]
+
+
+def test_accept_goes_before_the_earliest_of_several_dependents() -> None:
+    rig = _reaccept_rig(
+        [
+            _queue_item("old"),
+            _queue_item("d1", "accepted", "shout"),
+            _queue_item("mid"),
+            _queue_item("d2", "accepted", "shout"),
+            _queue_item("shout", "active"),
+        ]
+    )
+    rig.cycle.accept()
+    assert _slugs(rig) == ["old", "shout", "d1", "mid", "d2"]
+
+
+def test_accept_still_goes_after_the_last_accepted_item_with_no_dependent_queued() -> (
+    None
+):
+    rig = _reaccept_rig(
+        [
+            _queue_item("old"),
+            _queue_item("shout", "active"),
+            _queue_item("other", "accepted"),
+            _queue_item("unrelated", "accepted", "old"),
+        ]
+    )
+    rig.cycle.accept()
+    assert _slugs(rig) == ["old", "other", "unrelated", "shout"]
+
+
+def test_accept_ignores_a_dependent_that_has_the_accepted_tag() -> None:
+    rig = _reaccept_rig(
+        [
+            _queue_item("old"),
+            _queue_item("farewell", "accepted", "shout"),
+            _queue_item("shout", "active"),
+        ]
+    )
+    rig.git.tag_names.append("feature/farewell/accepted")
+    rig.cycle.accept()
+    assert _slugs(rig) == ["old", "farewell", "shout"]
+
+
+def test_accept_ignores_a_dependent_that_is_not_accepted_yet() -> None:
+    rig = _reaccept_rig(
+        [
+            _queue_item("old"),
+            _queue_item("farewell", "queued", "shout"),
+            _queue_item("shout", "active"),
+            _queue_item("other", "accepted"),
+        ]
+    )
+    rig.cycle.accept()
+    assert _slugs(rig) == ["old", "farewell", "other", "shout"]
+
+
+def test_accept_keeps_the_feature_branchs_own_backlog_order() -> None:
+    rig = _reaccept_rig(
+        [
+            _queue_item("old"),
+            _queue_item("farewell", "accepted", "shout"),
+            _queue_item("shout", "active"),
+        ]
+    )
+    seen: list[list[str]] = []
+    original = rig.git.commit_all
+
+    def commit_all(root: Any, message: str) -> str | None:
+        seen.append(_slugs(rig))
+        return original(root, message)
+
+    rig.git.commit_all = commit_all  # type: ignore[method-assign]
+    rig.cycle.accept()
+    assert seen[0] == ["old", "farewell", "shout"]
+    assert seen[1] == ["old", "shout", "farewell"]
+
+
 def test_accept_ends_the_feature_on_the_trunk_when_it_is_still_active_there() -> None:
     rig = _accepting_rig(6, "accepted")
     original = rig.git.switch

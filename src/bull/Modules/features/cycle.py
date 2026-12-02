@@ -180,7 +180,10 @@ class LiveFeatureCycle(FeatureCycle):
 
         With `after_accepted`, the item is moved to just after the last other
         `accepted` item (first when there is none), so the merge queue keeps
-        acceptance order.
+        acceptance order; but when a queued item (accepted, without a
+        `feature/<slug>/accepted` tag) is built on it, directly or through other
+        queued items, and comes earlier, the item goes just before the first such
+        dependent, so it merges before the features built on it.
         """
         items = read_backlog(self._app, self._files)
         index = next((n for n, i in enumerate(items) if i.slug == item.slug), None)
@@ -194,8 +197,38 @@ class LiveFeatureCycle(FeatureCycle):
                 (n for n, i in enumerate(others) if i.state is ItemState.ACCEPTED),
                 default=-1,
             )
-            items = [*others[: last + 1], item, *others[last + 1 :]]
+            position = last + 1
+            dependents = self._queued_dependents(others, item.slug)
+            first = next(
+                (n for n, i in enumerate(others) if i.slug in dependents), None
+            )
+            if first is not None and first < position:
+                position = first
+            items = [*others[:position], item, *others[position:]]
         write_backlog(self._app, self._files, items)
+
+    def _queued_dependents(self, items: list[BacklogItem], slug: str) -> set[str]:
+        """The slugs of the queued items in `items` (accepted, without a
+        `feature/<slug>/accepted` tag) built on `slug`, directly or through other
+        queued items."""
+        tagged = set(self._git.tags(self._app.root, "feature/*/accepted"))
+        queued = [
+            i
+            for i in items
+            if i.state is ItemState.ACCEPTED
+            and f"feature/{i.slug}/accepted" not in tagged
+        ]
+        found: set[str] = set()
+        roots = {slug}
+        changed = True
+        while changed:
+            changed = False
+            for i in queued:
+                if i.slug not in found and i.base in roots:
+                    found.add(i.slug)
+                    roots.add(i.slug)
+                    changed = True
+        return found
 
     # --- plan ------------------------------------------------------------------------
 
@@ -246,7 +279,8 @@ class LiveFeatureCycle(FeatureCycle):
 
         On the feature branch the item becomes `accepted` and the feature ends; then
         the same is recorded on the trunk, with the item placed after the trunk's last
-        accepted item. Runs no gates and merges nothing; ends on the trunk. Raises
+        accepted item, or before the first queued item built on it when that is
+        earlier. Runs no gates and merges nothing; ends on the trunk. Raises
         `BullError` (before any write) unless the feature is at stage 6 with `accepted`
         recorded, the current branch is its branch, the tree is clean and the item is
         in the backlog.
