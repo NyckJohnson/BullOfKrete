@@ -370,6 +370,9 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   with the trunk merged in. `bull feature start --from <queued slug>` builds on a queued branch;
   bases run first and their dependents are held when they fail. New module mergequeue; new
   `Git.stage`. Journeys 4 (changed) and 15 (new). The night run is its own feature, `night-run`.
+- help-lists-tmux (accepted 2026-12-02): `bull help`'s `open` line lists `--tmux`
+  (`bull open [path] [--tmux] [--print-command] [-- <provider args>]`), matching `bull open --help` and
+  the Commands table. cli help.py only; no contract change.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
