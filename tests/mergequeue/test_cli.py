@@ -24,6 +24,7 @@ from bull.Modules.mergequeue.Contracts import (
     EntryResult,
     FixResult,
     Outcome,
+    QueueEntry,
     QueueRun,
 )
 from bull.Modules.mergequeue.mocks import MockMergeQueue, sample_run
@@ -154,6 +155,56 @@ def test_move_refusal_is_raised_not_printed(rig: Rig) -> None:
     rig.queue.errors["move"] = BullError("ghost is not in the merge queue")
     with pytest.raises(BullError):
         rig.run("move", "ghost", "1")
+
+
+def entry(position: int, slug: str, base: str | None = None) -> QueueEntry:
+    return QueueEntry(position, slug, slug, f"feature/{slug}/main", base)
+
+
+def test_move_prints_no_warning_when_every_base_still_runs_first(rig: Rig) -> None:
+    _, text = rig.run("move", "reset-button", "3")
+    assert "still runs after" not in text
+
+
+def test_move_warns_about_a_feature_listed_before_its_base(rig: Rig) -> None:
+    rig.queue.queue = [
+        entry(1, "export-csv", "dark-mode"),
+        entry(2, "dark-mode"),
+        entry(3, "reset-button"),
+    ]
+    code, text = rig.run("move", "export-csv", "1")
+    assert code == 0
+    assert ("entries", ()) in rig.queue.calls
+    assert "export-csv still runs after its base dark-mode" in text
+    assert text.count("still runs after") == 1
+
+
+def test_move_warns_once_for_each_feature_listed_before_its_base(rig: Rig) -> None:
+    rig.queue.queue = [
+        entry(1, "b", "a"),
+        entry(2, "c", "a"),
+        entry(3, "a"),
+    ]
+    _, text = rig.run("move", "a", "3")
+    assert "b still runs after its base a" in text
+    assert "c still runs after its base a" in text
+
+
+def test_move_does_not_warn_when_the_base_is_no_longer_in_the_queue(rig: Rig) -> None:
+    rig.queue.queue = [entry(1, "export-csv", "merged-long-ago"), entry(2, "other")]
+    _, text = rig.run("move", "export-csv", "1")
+    assert "still runs after" not in text
+
+
+def test_remove_prints_how_to_bring_the_feature_back(rig: Rig) -> None:
+    _, text = rig.run("remove", "dark-mode")
+    assert "bring it back with `bull queue fix dark-mode`" in text
+
+
+def test_remove_with_no_dependents_still_prints_the_bring_back_hint(rig: Rig) -> None:
+    rig.queue.removed_held = []
+    _, text = rig.run("remove", "reset-button")
+    assert "bring it back with `bull queue fix reset-button`" in text
 
 
 # --- fix -----------------------------------------------------------------------------------
