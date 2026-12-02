@@ -320,6 +320,30 @@
       "slug": "bookkeeping-merge-hardening",
       "state": "queued",
       "title": "Bookkeeping merge hardening"
+    },
+    {
+      "added": "2026-12-02T05:29:34Z",
+      "brief": "docs/features/module-name-case.md",
+      "description": "gates use the memo's module name as written, so a memo module Greeter fails coverage against python_cli's lowercase Modules/greeter/ folder (macOS hides the mismatch); match the stack's folder rule or refuse the name",
+      "slug": "module-name-case",
+      "state": "queued",
+      "title": "Module name case"
+    },
+    {
+      "added": "2026-12-02T05:29:34Z",
+      "brief": "docs/features/status-points-to-the-merge-queue.md",
+      "description": "after a failed or conflicting queue run, bull status next should name bull queue fix <slug> instead of run /bull:feature",
+      "slug": "status-points-to-the-merge-queue",
+      "state": "queued",
+      "title": "Status points to the merge queue"
+    },
+    {
+      "added": "2026-12-02T05:29:34Z",
+      "brief": "docs/features/merge-queue-polish.md",
+      "description": "the queue's from column keeps showing a base after it merged; queue branch names use the UTC date, not the local date; the backlog's queued state is easily confused with the merge queue (renaming it changes the backlog format)",
+      "slug": "merge-queue-polish",
+      "state": "queued",
+      "title": "Merge queue polish"
     }
   ]
 }
