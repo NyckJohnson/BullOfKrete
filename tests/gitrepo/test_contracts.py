@@ -29,6 +29,7 @@ PROTOCOL_METHODS = [
     "fast_forward",
     "is_ancestor",
     "merge_base",
+    "stage",
 ]
 
 

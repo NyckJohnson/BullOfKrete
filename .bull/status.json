@@ -1,12 +1,6 @@
 {
   "adoption": null,
-  "approvals": [
-    {
-      "module": "gitrepo",
-      "note": "Git.stage(root, paths) approved by Nicholas Johnson (merge-queue hands-on fix 1)",
-      "time": "2026-12-02T06:49:29.555387Z"
-    }
-  ],
+  "approvals": [],
   "checkpoints": [
     "outline-approved",
     "setup",
@@ -72,10 +66,10 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
-          "attempts": 2,
+          "attempts": 3,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py",

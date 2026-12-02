@@ -818,3 +818,73 @@ def test_merge_base_with_an_unknown_ref_raises_git_error(
 ) -> None:
     with pytest.raises(GitError):
         git.merge_base(repo, "main", "no-such-ref")
+
+
+# --- stage (feature merge-queue-and-night-run, verify fix)
+
+
+def test_stage_adds_a_new_file_to_the_index(git: LiveGit, repo: Path) -> None:
+    write(repo, "new.txt")
+    git.stage(repo, ["new.txt"])
+    assert sh(repo, "diff", "--cached", "--name-only") == "new.txt"
+
+
+def test_stage_adds_a_modified_file_to_the_index(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "changed\n")
+    git.stage(repo, ["a.txt"])
+    assert sh(repo, "diff", "--cached", "--name-only") == "a.txt"
+
+
+def test_stage_stages_only_the_paths_given(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "changed\n")
+    write(repo, "b.txt")
+    write(repo, "c.txt")
+    git.stage(repo, ["b.txt"])
+    assert sh(repo, "diff", "--cached", "--name-only") == "b.txt"
+    assert sh(repo, "diff", "--name-only") == "a.txt"
+    assert sh(repo, "ls-files", "--others", "--exclude-standard") == "c.txt"
+
+
+def test_stage_accepts_several_paths_in_subfolders(git: LiveGit, repo: Path) -> None:
+    write(repo, "docs/x.md")
+    write(repo, "y.txt")
+    git.stage(repo, ["docs/x.md", "y.txt"])
+    staged = sh(repo, "diff", "--cached", "--name-only").splitlines()
+    assert sorted(staged) == ["docs/x.md", "y.txt"]
+
+
+def test_stage_with_an_empty_list_changes_nothing(git: LiveGit, repo: Path) -> None:
+    write(repo, "new.txt")
+    write(repo, "a.txt", "changed\n")
+    before = sh(repo, "status", "--porcelain")
+    git.stage(repo, [])
+    assert sh(repo, "status", "--porcelain") == before
+    assert sh(repo, "diff", "--cached", "--name-only") == ""
+
+
+def test_stage_marks_a_conflicted_path_resolved_during_a_merge(
+    git: LiveGit, repo: Path
+) -> None:
+    conflicting_branches(repo, "c.txt", "d.txt")
+    assert git.merge(repo, "side") == ["c.txt", "d.txt"]
+    write(repo, "c.txt", "resolved\n")
+    git.stage(repo, ["c.txt"])
+    assert sh(repo, "diff", "--name-only", "--diff-filter=U") == "d.txt"
+    assert (repo / ".git" / "MERGE_HEAD").exists()
+
+
+def test_stage_of_every_conflicted_path_leaves_none_unmerged(
+    git: LiveGit, repo: Path
+) -> None:
+    conflicting_branches(repo, "c.txt")
+    git.merge(repo, "side")
+    write(repo, "c.txt", "resolved\n")
+    git.stage(repo, ["c.txt"])
+    assert sh(repo, "diff", "--name-only", "--diff-filter=U") == ""
+
+
+def test_stage_of_a_path_that_does_not_exist_raises_git_error(
+    git: LiveGit, repo: Path
+) -> None:
+    with pytest.raises(GitError):
+        git.stage(repo, ["missing.txt"])

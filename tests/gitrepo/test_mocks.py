@@ -212,3 +212,16 @@ def test_mock_merge_base_follows_base_sha() -> None:
     assert git.merge_base(ROOT, "a", "b") == SAMPLE_SHA
     git.base_sha = None
     assert git.merge_base(ROOT, "a", "b") is None
+
+
+def test_mock_stage_records_the_call() -> None:
+    git = MockGit()
+    git.stage(ROOT, ["docs/a.md", "b.txt"])
+    assert [name for name, _ in git.calls] == ["stage"]
+    args = git.calls[0][1]
+    assert args[0] == ROOT
+    assert list(args[1]) == ["docs/a.md", "b.txt"]  # type: ignore[call-overload]
+
+
+def test_mock_stage_with_an_empty_list_does_not_raise() -> None:
+    MockGit().stage(ROOT, [])
