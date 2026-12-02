@@ -672,7 +672,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -694,7 +694,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 3,
           "files": [
             "queue.py",
             "fix.py",
@@ -702,7 +702,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "tests"
         }
       ]
     },

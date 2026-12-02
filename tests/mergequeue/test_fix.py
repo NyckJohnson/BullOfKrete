@@ -7,6 +7,7 @@ branch's (read as `HEAD` or the branch), theirs is the trunk's. Refusals are `Bu
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import pytest
@@ -325,3 +326,152 @@ def test_a_bookkeeping_merge_error_aborts_the_merge_and_reraises() -> None:
     assert rig.calls("abort_merge")
     assert [m for m, _ in rig.log] == [MESSAGE, MESSAGE]
     assert [b for _, b in rig.log] == ["main", BRANCH]
+
+
+# --- (Verify) staging the bookkeeping files bull wrote ---------------------------------------
+
+
+def staged(rig: Rig) -> list[set[str]]:
+    return [set(paths) for _root, paths in rig.calls("stage")]  # type: ignore[attr-defined]
+
+
+def test_stages_the_clean_bookkeeping_files_when_other_conflicts_remain() -> None:
+    rig = Rig()
+    rig.git.conflicts_for["main"] = ["src/x.py", STATUS, BACKLOG, MEMO]
+    result = rig.fix()
+    assert staged(rig) == [{STATUS, BACKLOG, MEMO}]
+    assert result.conflicts == ("src/x.py",)
+
+
+def test_staged_paths_are_staged_after_they_are_written() -> None:
+    rig = Rig()
+    rig.git.conflicts_for["main"] = ["src/x.py"]
+    order: list[str] = []
+    original = rig.git.stage
+
+    def spy(root, paths):  # type: ignore[no-untyped-def]  # test spy
+        order.append(f"stage:{rig.written(MEMO)}")
+        return original(root, paths)
+
+    rig.git.stage = spy  # type: ignore[method-assign]  # spy on the mock
+    rig.book.merged[MEMO] = MergedFile("MERGED MEMO\n", ())
+    rig.fix()
+    assert order == ["stage:MERGED MEMO\n"]
+
+
+def test_a_bookkeeping_file_with_its_own_conflict_is_not_staged() -> None:
+    rig = Rig()
+    rig.git.conflicts_for["main"] = ["src/x.py", MEMO]
+    rig.book.merged[MEMO] = MergedFile("<<<<", (f"{MEMO} § Behavior",))
+    result = rig.fix()
+    assert staged(rig) == [{STATUS, BACKLOG}]
+    assert f"{MEMO} § Behavior" in result.conflicts
+    assert "src/x.py" in result.conflicts
+
+
+def test_only_a_bookkeeping_conflict_stages_the_other_bookkeeping_files() -> None:
+    rig = Rig()
+    rig.book.merged[MEMO] = MergedFile("<<<<", (f"{MEMO} § Behavior",))
+    result = rig.fix()
+    assert staged(rig) == [{STATUS, BACKLOG}]
+    assert result.conflicts == (f"{MEMO} § Behavior",)
+
+
+def test_a_clean_merge_stages_nothing() -> None:
+    rig = Rig()
+    rig.fix()
+    assert not rig.calls("stage")
+
+
+def test_git_conflicts_on_bookkeeping_paths_alone_stage_nothing() -> None:
+    rig = Rig()
+    rig.git.conflicts_for["main"] = [STATUS, BACKLOG, MEMO]
+    result = rig.fix()
+    assert result.conflicts == ()
+    assert not rig.calls("stage")
+
+
+# --- (Verify) fixing a feature `queue remove` took out ---------------------------------------
+
+
+def removed_rig(branch_state: str = "accepted") -> Rig:
+    rig = Rig()
+    item = replace(sample_item(SLUG, SLUG), state=ItemState.ABANDONED)
+    rig.cycle.queue = []
+    rig.backlog.backlog = [item]
+    text = json.dumps(
+        {"format": 1, "items": [{"slug": SLUG, "state": branch_state, "title": SLUG}]}
+    )
+    rig.git.files_at[(BRANCH, BACKLOG)] = text
+    return rig
+
+
+def test_a_removed_feature_is_reopened_on_both_branches() -> None:
+    rig = removed_rig()
+    result = rig.fix()
+    assert result == FixResult(SLUG, BRANCH, ())
+    assert ("set_state", (SLUG, ItemState.ACTIVE, None)) in rig.backlog.calls
+    assert [n for n, _ in rig.backlog.calls].count("set_state") == 2
+    assert [n for n, _ in rig.store.calls].count("resume_feature") == 2
+    assert ("resume_feature", (SLUG,)) in rig.store.calls
+    assert rig.log[0] == (MESSAGE, "main")
+    assert rig.log[1] == (MESSAGE, BRANCH)
+    assert rig.calls("merge") == [(rig.app.root, "main")]
+
+
+def test_a_feature_abandoned_during_its_cycle_stays_refused() -> None:
+    rig = removed_rig("active")
+    with pytest.raises(BullError) as e:
+        rig.fix()
+    assert f"{SLUG} is not in the merge queue" in refusal(e)
+    assert not rig.wrote_anything()
+
+
+def test_an_abandoned_feature_without_a_branch_stays_refused() -> None:
+    rig = removed_rig()
+    rig.git.branches.discard(BRANCH)
+    with pytest.raises(BullError) as e:
+        rig.fix()
+    assert f"{SLUG} is not in the merge queue" in refusal(e)
+    assert not rig.wrote_anything()
+
+
+def test_an_abandoned_feature_whose_branch_has_no_backlog_stays_refused() -> None:
+    rig = removed_rig()
+    del rig.git.files_at[(BRANCH, BACKLOG)]
+    with pytest.raises(BullError) as e:
+        rig.fix()
+    assert f"{SLUG} is not in the merge queue" in refusal(e)
+    assert not rig.wrote_anything()
+
+
+def test_a_dropped_feature_stays_refused() -> None:
+    rig = removed_rig()
+    rig.backlog.backlog = [replace(rig.backlog.backlog[0], state=ItemState.DROPPED)]
+    with pytest.raises(BullError) as e:
+        rig.fix()
+    assert f"{SLUG} is not in the merge queue" in refusal(e)
+    assert not rig.wrote_anything()
+
+
+def test_a_removed_feature_with_conflicts_is_left_for_resolving() -> None:
+    rig = removed_rig()
+    rig.git.conflicts_for["main"] = ["src/x.py", STATUS]
+    result = rig.fix()
+    assert result.conflicts == ("src/x.py",)
+    assert staged(rig) == [{STATUS, BACKLOG, MEMO}]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{not json", '{"items": {}}', "[1, 2]", '{"items": [{"state": "accepted"}]}'],
+)
+def test_an_abandoned_feature_with_an_unreadable_branch_backlog_stays_refused(
+    text: str,
+) -> None:
+    rig = removed_rig()
+    rig.git.files_at[(BRANCH, BACKLOG)] = text
+    with pytest.raises(BullError) as e:
+        rig.fix()
+    assert f"{SLUG} is not in the merge queue" in refusal(e)
+    assert not rig.wrote_anything()

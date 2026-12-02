@@ -11,7 +11,12 @@ import json
 from collections.abc import Callable
 from typing import TextIO
 
-from bull.Modules.mergequeue.Contracts import MergeQueue, Outcome, QueueRun
+from bull.Modules.mergequeue.Contracts import (
+    MergeQueue,
+    Outcome,
+    QueueEntry,
+    QueueRun,
+)
 
 _Run = Callable[[argparse.Namespace, TextIO], int]
 _EMPTY = "The merge queue is empty."
@@ -61,9 +66,14 @@ def register(
     parser.set_defaults(run=run_list)
 
     def run_move(args: argparse.Namespace, out: TextIO) -> int:
-        queue().move(args.slug, args.position)
+        provider = queue()
+        provider.move(args.slug, args.position)
         out.write(
             f"Moved {args.slug} to position {args.position} in the merge queue.\n"
+        )
+        out.writelines(
+            f"{slug} still runs after its base {base}\n"
+            for slug, base in _before_their_base(provider.entries())
         )
         return 0
 
@@ -78,6 +88,7 @@ def register(
         )
         if held:
             out.write(f"Now held, their base left the queue: {', '.join(held)}\n")
+        out.write(f"bring it back with `bull queue fix {args.slug}`\n")
         return 0
 
     remove = leaf("remove", "Take a feature out of the merge queue", run_remove)
@@ -112,6 +123,16 @@ def register(
 
     fix = leaf("fix", "Reopen a queued feature to fix it", run_fix)
     fix.add_argument("slug")
+
+
+def _before_their_base(entries: list[QueueEntry]) -> list[tuple[str, str]]:
+    """`(slug, base)` for each entry listed before a base that is still in the queue."""
+    position = {e.slug: e.position for e in entries}
+    return [
+        (e.slug, e.base)
+        for e in entries
+        if e.base is not None and e.base in position and position[e.base] > e.position
+    ]
 
 
 def _run_json(run: QueueRun) -> dict[str, object]:
