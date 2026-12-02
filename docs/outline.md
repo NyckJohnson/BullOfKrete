@@ -703,7 +703,7 @@ the `python_service` stack.)
 - Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, git.py
 - Contract changes (merge-queue-and-night-run): `Git` gains `merge`, `abort_merge`,
   `merge_text`, `fast_forward`, `is_ancestor` and `merge_base`; `mocks` follows. Existing
-  declarations unchanged.
+  declarations unchanged. (Verify) `Git` gains `stage`; `mocks` follows.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class GitError(BullError): ...
@@ -733,6 +733,7 @@ the `python_service` stack.)
       def fast_forward(self, root: Path, branch: str, to: str) -> None: ...
       def is_ancestor(self, root: Path, a: str, b: str) -> bool: ...
       def merge_base(self, root: Path, a: str, b: str) -> str | None: ...
+      def stage(self, root: Path, paths: Sequence[str]) -> None: ...  # verify
   ```
 - Behavior spec:
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
@@ -762,6 +763,8 @@ the `python_service` stack.)
     "unknown ref …"), checked before anything moves. (auto-approved, defensive)
   - is_ancestor(a, b): `git merge-base --is-ancestor`; an unknown ref → `GitError`.
     merge_base(a, b): the merge base's sha; none → None.
+  - (Verify) stage(paths): `git add -- <paths>`, which also marks a conflicted path resolved
+    during a merge; an empty list → no-op.
   - Any failing git command → `GitError` with git's stderr (first lines) and the command.
 - Reference tests: none.
 - Contract: see `docs/api/gitrepo.md` (generated; do not edit by hand)
@@ -1588,7 +1591,10 @@ the `python_service` stack.)
       `accepted`, `status.end_feature`, commit `docs: feature <slug> accepted`. Then it switches to
       the trunk and does the same on the trunk's files (`end_feature` only when the trunk's active
       feature is `<slug>`), placing the item just after the trunk's last `accepted` item, so the
-      merge queue keeps acceptance order; commit `docs: feature <slug> queued for merge`. It runs no
+      merge queue keeps acceptance order. (Merge-queue verify) It goes before the first queued
+      item built on it (`from` is `<slug>`, directly or through other queued items) when that item
+      is earlier, so a feature fixed with `bull queue fix` and accepted again stays ahead of its
+      dependents; commit `docs: feature <slug> queued for merge`. It runs no
       gates and merges nothing; it ends on the trunk and prints "<slug> is in the merge queue at
       position <n>; run `bull queue run <slug>` to merge it now".
     - cli: `bull feature start [<slug>] [--from <queued slug>]`; `list` shows `merged` items with
@@ -2259,9 +2265,16 @@ the `python_service` stack.)
     run, with ours = the feature branch's). Clean → commit `Merge <trunk> into feature/<slug>/main`,
     `conflicts` empty. Other conflicts → the merge is left in progress, the bookkeeping files
     already written, and `conflicts` lists the paths; the cli prints them with "resolve these
-    through their modules, then commit the merge" and exits 1. The feature is then fixed as a
-    verify fix and accepted again (`bull feature accept`), which puts it back at the end of the
-    merge queue.
+    through their modules, then commit the merge" and exits 1. (Verify) Each bookkeeping file bull
+    wrote without a bookkeeping conflict of its own is staged (`git.stage`), so git no longer shows
+    it conflicted and `conflicts` lists only what is left to resolve. The feature is then fixed as
+    a verify fix and accepted again (`bull feature accept`; its place in the queue: features
+    `accept`).
+    (Verify) A feature `queue remove` took out can be fixed too: fix also takes a slug whose trunk
+    item is `abandoned` when `feature/<slug>/main` exists and that branch's own backlog has the
+    item `accepted` (a feature abandoned during its cycle has it `active` there, and stays
+    refused). It is reopened the same way. The refusal for any other slug stays "<slug> is not in
+    the merge queue".
   - Bookkeeping.paths: `.bull/status.json`, `.bull/backlog.json`, `docs/outline.md`. merge(path, …):
     a missing side counts as empty; for `.bull/status.json` and `.bull/backlog.json` it works on the
     JSON as **Data models** fixes it, writing it as bull writes JSON:
@@ -2298,6 +2311,10 @@ the `python_service` stack.)
     `queue remove`, `queue fix` print what they did. `queue run [<slug>] [--json]` prints `render`
     (or the run as JSON: results with `slug`, `outcome`, `queue_branch`, `sha`, `detail`); exit 0
     when every entry merged (or none was queued), else 1.
+    (Verify) After `queue move`, the cli also prints a line for each queued feature now listed
+    before a base still in the queue: "<slug> still runs after its base <base>" (from `entries()`;
+    `move` itself is unchanged). After `queue remove`, it also prints "bring it back with `bull
+    queue fix <slug>`".
 - Construction (internal; not contracts): queue.py `LiveMergeQueue(app: AppLayout, git: Git,
   files: Files, clock: Clock, refs: Refs, store: StatusStore, backlog: Backlog, cycle:
   FeatureCycle, gates: Gates, bookkeeping: Bookkeeping)` holds entries, move, remove, run and
@@ -3421,3 +3438,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-30: merge-queue-and-night-run, mergequeue coverage triage — auto-approved (defensive): bookkeeping path not in `paths()` → BullError; malformed JSON sides / non-list `items`/`modules` / records without `slug`/`name` → FileFormatError; module changed on both sides with no memo or missing from the merged memo → ours kept + conflict; run: base cycle stops the walk, gates non-PASS without labelled steps → "gates aborted"/"gates failed", malformed merged backlog → FileFormatError, any error after `git.merge` on a queue branch → `abort_merge` and re-raise; fix: missing feature branch → BullError before any change, bookkeeping-merge error → `abort_merge` and re-raise.
 - 2026-11-30: merge-queue-and-night-run, mergequeue coverage triage — not in spec, human decided keep: the memo merge doesn't treat a `## ` line inside a ``` fence as a heading, and rejoins sections so each heading starts its own line. Specified and tested. — approved by Nicholas Johnson
 - 2026-12-01: feature merge-queue-and-night-run verify review findings — human decided (as recommended): fix now (1) mergequeue: an error inside one `queue run` entry marks that entry failed with the error and the run continues, instead of aborting the run and losing its report; (2) gitrepo: `commit_all` with a merge in progress always concludes it as a merge commit, so `bull queue fix` never leaves a merge half-finished; (5) mergequeue: a merged `status.json` always has `format` 1; (6) plugin_text: orchestrator.md says the `bull queue` subcommands run on the trunk with a clean tree; (7) journey 15's gate-failure path is worded as "fails a gate (a test or coverage)", matching what the fixture stack can express. Later, queued as bookkeeping-merge-hardening: (3) a backlog item changed differently on both sides reports a conflict; (4) appended Decisions log/Features lines kept as written. No contract change. gitrepo, mergequeue, plugin_text reopened for the fixes — approved by Nicholas Johnson
+- 2026-12-01: feature merge-queue-and-night-run hands-on findings — human decided (as recommended): fix now (1) `queue fix` stages the bookkeeping files it wrote without a conflict of their own, so only real conflicts are left (new `Git.stage`); (2) `queue fix` also reopens a feature `queue remove` took out (trunk item `abandoned`, its branch's backlog `accepted`), and remove's output says so; (3) `queue move` prints a line when a feature is now listed before its base; (4) `feature accept` places the item before the first queued item built on it, so a fixed feature stays ahead of its dependents. Later (queued): module-name-case, status-points-to-the-merge-queue, merge-queue-polish (the stale from column, UTC dates in queue branch names, the backlog's `queued` naming). Dropped: the merge guard checking a whole multi-step command (expected). gitrepo, mergequeue, features
