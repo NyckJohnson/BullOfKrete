@@ -10,7 +10,9 @@
   ],
   "feature": {
     "applied_contracts": [],
-    "checkpoints": [],
+    "checkpoints": [
+      "outline-approved"
+    ],
     "slug": "help-lists-tmux",
     "stage": 2
   },
@@ -1088,7 +1090,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1100,7 +1102,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "wiring.py",
             "main.py",
@@ -1109,7 +1111,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
