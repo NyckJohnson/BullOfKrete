@@ -22,8 +22,9 @@ discuss → outline → setup → skeleton → prototype → modules → verify
 7. **Verify**: one end-to-end test per user journey, a whole-app review, your own hands-on test, and
    acceptance.
 
-After acceptance, `/bull:feature` adds features through the same stages on their own branch.
-`/bull:adopt` brings an existing app under bull, one module at a time.
+After acceptance, `/bull:feature` adds features through the same stages on their own branch (see
+[Adding features](#adding-features)). `/bull:adopt` brings an existing app under bull, one module at
+a time.
 
 
 ## Install
@@ -36,7 +37,8 @@ uv tool install git+https://github.com/NyckJohnson/BullOfKrete
 bull doctor
 ```
 
-`bull doctor` checks the tools and reports which stacks' toolchains are missing.
+`bull doctor` checks the tools and reports which stacks' toolchains are missing. [tmux](https://github.com/tmux/tmux)
+is optional; with it, `bull open --tmux` runs each app's session in its own tmux session.
 
 ## Quick start
 
@@ -46,10 +48,24 @@ bull open ~/apps/example      # launches Claude Code with the bull plugin
 ```
 
 In Claude Code, run `/bull:discuss`. bull tells you the next step at every point:
-`bull status next` in the terminal, or the Claude Code status line. After a break, `/bull:resume`
-picks up where you left off.
+`bull status next` in the terminal, or the Claude Code status line, which also shows plan usage and
+the session's context use (`ctx N%`). After a break, `/bull:resume` picks up where you left off.
 
+`bull apps` lists the apps on this machine and whether each one's session is running.
+`bull config show` lists an app's settings, and `bull config set <key> <value>` changes one.
 `bull help` lists every command; each one takes `--help`.
+
+## Adding features
+
+Once an app is accepted, `/bull:feature` grows it. Ideas go into a backlog first, one at a time
+(`bull feature add "<Title>: <description>"`) or from a Markdown file of ideas
+(`bull feature import <file>`). `bull feature list` shows the backlog in order.
+
+One feature is active at a time. It runs the same stages, scoped to what it changes, on its own
+branch. When you accept it, its branch joins the **merge queue** rather than merging straight away,
+so the next feature can start. `bull queue` lists the waiting branches, and `bull queue run` merges
+each one onto the trunk, running the full test suite first. A branch that fails stays queued, the
+trunk is left untouched, and `bull queue fix <slug>` reopens it.
 
 ## Development
 
@@ -70,10 +86,17 @@ Python readers, rules for each agent, a setup guide and a self-test. Built-in st
 | Stack | Kind | Status |
 | --- | --- | --- |
 | `python_cli` | tool | experimental |
+| `python_service` | service | experimental (FastAPI) |
+| `react_web` | app | experimental (React, TypeScript, Vite; needs Node and npm) |
 | `ios` | app | experimental (needs macOS and Xcode) |
 
 `bull stacks --all` lists them all, including the test stacks. You can build new stacks with bull
-itself (`bull init --stack`), and an app can have several parts, each on its own stack.
+itself (`bull init --stack`).
+
+An app can have several **parts**, each in its own folder on its own stack (`bull part add`). Parts
+never import each other's code; they talk through interface files that bull treats as contracts.
+For example, a `react_web` frontend and a `python_service` backend share an OpenAPI interface, and
+the end-to-end tests run across both parts.
 
 ### Example: adding the Go language as a stack
 ```
