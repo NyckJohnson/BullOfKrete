@@ -672,7 +672,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "in_progress",
+      "state": "done",
       "units": [
         {
           "attempts": 1,
@@ -702,7 +702,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "tests"
+          "state": "done"
         }
       ]
     },
