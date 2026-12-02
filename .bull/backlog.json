@@ -2,6 +2,14 @@
   "format": 1,
   "items": [
     {
+      "added": "2026-12-02T17:57:57Z",
+      "brief": "docs/features/help-lists-tmux.md",
+      "description": "bull help shows 'bull open [path] [--print-command] [-- <provider args>]' without --tmux, though bull open --help and the memo's command table (docs/outline.md:241) list it. Fix the line in src/bull/Modules/cli/help.py:13 to match the memo.",
+      "slug": "help-lists-tmux",
+      "state": "queued",
+      "title": "Help lists --tmux"
+    },
+    {
       "added": "2026-11-28T22:50:57Z",
       "brief": "docs/features/tweak-flow.md",
       "description": "/bull:tweak, testless rounds on screens and styles, then the normal build steps for touched files",
