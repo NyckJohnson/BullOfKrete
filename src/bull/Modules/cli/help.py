@@ -10,7 +10,7 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
         "New app, relink, adoption start, or stack repo",
     ),
     (
-        ("bull open [path] [--print-command] [-- <provider args>]",),
+        ("bull open [path] [--tmux] [--print-command] [-- <provider args>]",),
         "Render the plugin and launch the coding agent",
     ),
     (
