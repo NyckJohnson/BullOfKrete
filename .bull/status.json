@@ -694,7 +694,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 3,
           "files": [
             "queue.py",
             "fix.py",
@@ -702,7 +702,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "tests"
         }
       ]
     },
