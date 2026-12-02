@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+from collections.abc import Sequence
 from pathlib import Path
 
 from bull.Modules.gitrepo.Contracts import Git, GitError
@@ -30,6 +31,13 @@ class MockGit(Git):
         self.files_at: dict[tuple[str, str], str] = {}
         self.changed: list[str] = ["docs/api/Counter.md"]
         self.commits = 0
+        # feature merge-queue-and-night-run: what the merge methods answer.
+        self.merge_conflicts: list[str] = []
+        self.merge_error: GitError | None = None
+        self.merged_text: tuple[str, bool] | None = None
+        self.fast_forward_error: GitError | None = None
+        self.ancestor = True
+        self.base_sha: str | None = SAMPLE_SHA
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def is_repo(self, path: Path) -> bool:
@@ -121,3 +129,41 @@ class MockGit(Git):
     def active_hooks(self, root: Path) -> list[str]:
         self.calls.append(("active_hooks", (root,)))
         return []
+
+    # feature merge-queue-and-night-run:
+    def merge(self, root: Path, ref: str) -> list[str]:
+        self.calls.append(("merge", (root, ref)))
+        if self.merge_error is not None:
+            raise self.merge_error
+        return sorted(self.merge_conflicts)
+
+    def abort_merge(self, root: Path) -> None:
+        self.calls.append(("abort_merge", (root,)))
+
+    def merge_text(
+        self, root: Path, base: str, ours: str, theirs: str
+    ) -> tuple[str, bool]:
+        self.calls.append(("merge_text", (root, base, ours, theirs)))
+        if self.merged_text is not None:
+            return self.merged_text
+        return (theirs if ours == base else ours), True
+
+    def fast_forward(self, root: Path, branch: str, to: str) -> None:
+        self.calls.append(("fast_forward", (root, branch, to)))
+        if self.fast_forward_error is not None:
+            raise self.fast_forward_error
+        sha = self.heads.get(to) or (to if _is_sha(to) else SAMPLE_SHA)
+        self.heads[branch] = sha
+        if self.branch == branch:
+            self.heads["HEAD"] = sha
+
+    def is_ancestor(self, root: Path, a: str, b: str) -> bool:
+        self.calls.append(("is_ancestor", (root, a, b)))
+        return self.ancestor
+
+    def merge_base(self, root: Path, a: str, b: str) -> str | None:
+        self.calls.append(("merge_base", (root, a, b)))
+        return self.base_sha
+
+    def stage(self, root: Path, paths: Sequence[str]) -> None:
+        self.calls.append(("stage", (root, list(paths))))

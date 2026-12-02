@@ -602,6 +602,32 @@ def test_start_feature_refused_while_another_is_active() -> None:
     assert "one" in reason(caught)
 
 
+def test_resume_feature_reopens_the_feature_at_stage_6_without_accepted() -> None:
+    new = transitions.resume_feature(ACCEPTED, "dark-mode")
+    assert new.feature == ActiveFeature("dark-mode", Track(6, APP_CPS), ())
+    assert new.app == ACCEPTED.app
+
+
+def test_resume_feature_refused_before_app_accepted() -> None:
+    with pytest.raises(StatusError) as caught:
+        transitions.resume_feature(at(6, APP_CPS), "dark-mode")
+    assert "app-accepted" in reason(caught)
+
+
+def test_resume_feature_refused_during_an_adoption() -> None:
+    with pytest.raises(StatusError):
+        transitions.resume_feature(
+            replace(ACCEPTED, adoption=Track(1, ())), "dark-mode"
+        )
+
+
+def test_resume_feature_refused_while_another_is_active() -> None:
+    active = replace(ACCEPTED, feature=ActiveFeature("one", Track(2, ()), ()))
+    with pytest.raises(StatusError) as caught:
+        transitions.resume_feature(active, "two")
+    assert "one" in reason(caught)
+
+
 def test_end_feature_clears_the_active_feature() -> None:
     active = replace(ACCEPTED, feature=ActiveFeature("one", Track(2, ()), ()))
     assert transitions.end_feature(active).feature is None

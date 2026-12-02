@@ -207,17 +207,31 @@ def test_features_from_a_file_build_one_and_abandon_one(
     git(app, env, "switch", base)
     accepted = bull_ok(bull, "feature", "accept", cwd=app)
     assert "reset-button" in accepted.stdout
-    commit_all(app, env, "chore: feature accepted")
+    assert "bull queue run reset-button" in accepted.stdout
 
-    git(app, env, "switch", "main")
-    merged = git(
-        app, env, "merge", "--no-ff", "-m", "Merge reset-button", base, check=False
+    # Accepting queued the branch and merged nothing: Dana is back on main without its code.
+    assert git_out(app, env, "branch", "--show-current") == "main"
+    assert git_out(app, env, "status", "--porcelain") == ""
+    assert (
+        "pub reset"
+        not in (app / "src/Modules/Counter/Contracts/counter.fx").read_text()
     )
-    assert merged.returncode == 0, merged.stdout + merged.stderr
-    git(app, env, "tag", accepted_tag)
+    assert _backlog(app)["reset-button"]["state"] == "accepted"
+    assert _status(bull, app)["feature"] is None
+    trunk_head = git_out(app, env, "rev-parse", "main")
+
+    # The queue run merges it to main (the backlog clash with sound-effects is resolved by bull).
+    ran = bull_ok(bull, "queue", "run", "reset-button", cwd=app)
+    assert "merged reset-button" in ran.stdout
+    assert git_out(app, env, "branch", "--show-current") == "main"
+    assert git_out(app, env, "rev-parse", "main") != trunk_head
+    git(app, env, "merge-base", "--is-ancestor", trunk_head, "main")
+    assert git_out(app, env, "rev-parse", f"{accepted_tag}^{{commit}}") == git_out(
+        app, env, "rev-parse", "main"
+    )
     assert "pub reset" in (app / "src/Modules/Counter/Contracts/counter.fx").read_text()
     backlog = _backlog(app)
-    assert backlog["reset-button"]["state"] == "accepted"
+    assert backlog["reset-button"]["state"] == "merged"
     assert backlog["sound-effects"]["state"] == "queued"
     assert _status(bull, app)["feature"] is None
     assert accepted_tag in json.loads(

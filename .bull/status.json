@@ -55,7 +55,7 @@
       "state": "done",
       "units": [
         {
-          "attempts": 2,
+          "attempts": 3,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py",
@@ -396,7 +396,13 @@
       "name": "features",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-11-30T22:05:20.349375Z"
+      },
       "state": "done",
       "units": [
         {
@@ -643,6 +649,53 @@
       "depends": [
         "foundation",
         "gitrepo",
+        "memo",
+        "status",
+        "features",
+        "gates"
+      ],
+      "name": "mergequeue",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "done",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py",
+            "mocks/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "done"
+        },
+        {
+          "attempts": 2,
+          "files": [
+            "bookkeeping.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "done"
+        },
+        {
+          "attempts": 3,
+          "files": [
+            "queue.py",
+            "fix.py",
+            "cli.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "foundation",
+        "gitrepo",
         "stacks"
       ],
       "name": "stacktest",
@@ -849,7 +902,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "commands/adopt.md",
             "commands/resume.md",
@@ -1018,6 +1071,7 @@
         "interfaces",
         "adoption",
         "gates",
+        "mergequeue",
         "stacktest",
         "stackflow",
         "hooks",
@@ -1041,7 +1095,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "wiring.py",
             "main.py",

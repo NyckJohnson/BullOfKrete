@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from bull.Modules.foundation.Contracts import Runner, RunResult
 from bull.Modules.gitrepo.Contracts import Git, GitError
 
 _STDERR_LINES = 5
+_MAX_CONFLICT_EXIT = 127
 
 
 def _failure(result: RunResult) -> GitError:
@@ -120,7 +123,9 @@ class LiveGit(Git):
     def commit_all(self, root: Path, message: str) -> str | None:
         self._run(root, "add", "-A")
         staged = self._run(root, "status", "--porcelain", "--untracked-files=no")
-        if staged.strip() == "":
+        # A merge in progress always concludes as a merge commit, even when the merged
+        # tree equals HEAD (git commits it without `--allow-empty` while MERGE_HEAD exists).
+        if staged.strip() == "" and self._resolve(root, "MERGE_HEAD") is None:
             return None
         self._run(root, "commit", "--quiet", "-m", message)
         return self._resolve(root, "HEAD")
@@ -196,3 +201,101 @@ class LiveGit(Git):
             and not entry.name.endswith(".sample")
             and os.access(entry, os.X_OK)
         )
+
+    # --- merging (feature merge-queue-and-night-run)
+
+    def merge(self, root: Path, ref: str) -> list[str]:
+        if self.is_ancestor(root, ref, "HEAD"):
+            raise GitError(f"`git merge {ref}` refused: {ref} is already merged")
+        result = self._try(root, "merge", "--no-ff", "--no-commit", "--quiet", ref)
+        conflicted = self._unmerged(root)
+        if result.returncode != 0 and not conflicted:
+            raise _failure(result)
+        return conflicted
+
+    def _unmerged(self, root: Path) -> list[str]:
+        """Paths git left unmerged in the index, sorted."""
+        out = self._run(root, "diff", "--name-only", "--diff-filter=U", "-z")
+        return sorted({path for path in out.split("\0") if path})
+
+    def abort_merge(self, root: Path) -> None:
+        if self._resolve(root, "MERGE_HEAD") is None:
+            return
+        self._run(root, "merge", "--abort")
+
+    def merge_text(
+        self, root: Path, base: str, ours: str, theirs: str
+    ) -> tuple[str, bool]:
+        # The three texts go to temporary files outside the repo, so it stays untouched.
+        with tempfile.TemporaryDirectory(prefix="bull-merge-") as folder:
+            paths = {}
+            for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
+                path = Path(folder) / name
+                path.write_text(text, encoding="utf-8")
+                paths[name] = str(path)
+            result = self._try(
+                root,
+                "merge-file",
+                "-p",
+                "-L",
+                "ours",
+                "-L",
+                "base",
+                "-L",
+                "theirs",
+                paths["ours"],
+                paths["base"],
+                paths["theirs"],
+            )
+        # merge-file exits with the number of conflicts (capped at 127); higher is an error.
+        if result.returncode == 0:
+            return result.stdout, True
+        if 0 < result.returncode <= _MAX_CONFLICT_EXIT:
+            return result.stdout, False
+        raise _failure(result)
+
+    def fast_forward(self, root: Path, branch: str, to: str) -> None:
+        old = self._resolve(root, f"refs/heads/{branch}")
+        if old is None:
+            raise GitError(f"`git fast-forward {branch}` failed: no branch {branch}")
+        new = self._resolve(root, to)
+        if new is None:
+            raise GitError(f"`git fast-forward {branch} {to}` failed: unknown ref {to}")
+        if not self.is_ancestor(root, old, new):
+            raise GitError(
+                f"`git fast-forward {branch} {to}` refused: not a fast-forward"
+            )
+        if self.current_branch(root) == branch:
+            self._run(root, "merge", "--ff-only", "--quiet", new)
+        else:
+            # The old value makes update-ref a compare-and-swap: never a forced move.
+            self._run(
+                root,
+                "update-ref",
+                "-m",
+                f"bull: fast-forward to {to}",
+                f"refs/heads/{branch}",
+                new,
+                old,
+            )
+
+    def is_ancestor(self, root: Path, a: str, b: str) -> bool:
+        result = self._try(root, "merge-base", "--is-ancestor", a, b)
+        if result.returncode == 0:
+            return True
+        if result.returncode == 1:
+            return False
+        raise _failure(result)
+
+    def merge_base(self, root: Path, a: str, b: str) -> str | None:
+        result = self._try(root, "merge-base", a, b)
+        if result.returncode == 0:
+            return result.stdout.strip() or None
+        if result.returncode == 1:  # no common ancestor
+            return None
+        raise _failure(result)
+
+    def stage(self, root: Path, paths: Sequence[str]) -> None:
+        if not paths:
+            return
+        self._run(root, "add", "--", *paths)

@@ -359,3 +359,135 @@ def test_move_refuses_a_position_outside_one_to_queued_count(position: int) -> N
     with pytest.raises(BullError):
         backlog.move("a", position)
     assert files.texts[LAYOUT.backlog_file] == before
+
+
+# --- merge queue (feature merge-queue-and-night-run) ---------------------------------------
+
+
+def test_merged_state_round_trips_through_the_file() -> None:
+    backlog, files, _ = _make([_raw("a", "accepted")])
+    backlog.set_state("a", ItemState.MERGED)
+    assert _saved(files)["items"][0]["state"] == "merged"
+    assert backlog.items()[0].state is ItemState.MERGED
+    assert _saved(files)["format"] == 1
+
+
+def test_missing_from_reads_as_none() -> None:
+    backlog, _, _ = _make([_raw("a")])
+    assert backlog.items()[0].base is None
+
+
+def test_from_key_reads_into_base() -> None:
+    backlog, _, _ = _make([{**_raw("b"), "from": "a"}])
+    assert backlog.items()[0].base == "a"
+
+
+def test_from_is_not_written_when_unset() -> None:
+    backlog, files, _ = _make([_raw("a")])
+    backlog.drop("a")
+    assert "from" not in _saved(files)["items"][0]
+
+
+def test_non_string_from_raises_file_format_error_naming_the_file() -> None:
+    backlog, _, _ = _make([{**_raw("a"), "from": 7}])
+    with pytest.raises(FileFormatError, match="backlog.json"):
+        backlog.items()
+
+
+def test_set_state_changes_the_state_and_returns_the_item() -> None:
+    backlog, _, _ = _make([_raw("a"), _raw("b")])
+    item = backlog.set_state("a", ItemState.ACTIVE)
+    assert item.slug == "a"
+    assert item.state is ItemState.ACTIVE
+    assert {i.slug: i.state for i in backlog.items()} == {
+        "a": ItemState.ACTIVE,
+        "b": ItemState.QUEUED,
+    }
+
+
+def test_set_state_is_persisted_to_backlog_json() -> None:
+    backlog, files, _ = _make([_raw("a")])
+    backlog.set_state("a", ItemState.ACCEPTED)
+    assert _saved(files)["items"] == [{**_raw("a"), "state": "accepted"}]
+
+
+def test_set_state_with_base_records_from() -> None:
+    backlog, files, _ = _make([_raw("a", "accepted"), _raw("b")])
+    item = backlog.set_state("b", ItemState.ACTIVE, "a")
+    assert item.base == "a"
+    assert _saved(files)["items"][1]["from"] == "a"
+    assert backlog.items()[1].base == "a"
+
+
+def test_set_state_without_base_keeps_an_existing_from() -> None:
+    backlog, files, _ = _make([{**_raw("b", "active"), "from": "a"}])
+    item = backlog.set_state("b", ItemState.ACCEPTED)
+    assert item.base == "a"
+    assert _saved(files)["items"][0]["from"] == "a"
+
+
+def test_set_state_refuses_an_unknown_slug_and_writes_nothing() -> None:
+    backlog, files, _ = _make([_raw("a")])
+    before = files.texts[LAYOUT.backlog_file]
+    with pytest.raises(BullError):
+        backlog.set_state("ghost", ItemState.ACTIVE)
+    assert files.texts[LAYOUT.backlog_file] == before
+
+
+def test_set_state_refuses_a_base_equal_to_the_items_own_slug() -> None:
+    backlog, files, _ = _make([_raw("a")])
+    before = files.texts[LAYOUT.backlog_file]
+    with pytest.raises(BullError):
+        backlog.set_state("a", ItemState.ACTIVE, "a")
+    assert files.texts[LAYOUT.backlog_file] == before
+
+
+def test_place_moves_item_to_just_after_another() -> None:
+    backlog, _, _ = _make([_raw("a"), _raw("b"), _raw("c"), _raw("d")])
+    backlog.place("a", "c")
+    assert _slugs(backlog) == ["b", "c", "a", "d"]
+
+
+def test_place_moves_item_backward_to_just_after_another() -> None:
+    backlog, _, _ = _make([_raw("a"), _raw("b"), _raw("c"), _raw("d")])
+    backlog.place("d", "a")
+    assert _slugs(backlog) == ["a", "d", "b", "c"]
+
+
+def test_place_after_the_last_item_moves_to_the_end() -> None:
+    backlog, _, _ = _make([_raw("a"), _raw("b"), _raw("c")])
+    backlog.place("a", "c")
+    assert _slugs(backlog) == ["b", "c", "a"]
+
+
+def test_place_with_none_moves_item_first() -> None:
+    backlog, _, _ = _make([_raw("a"), _raw("b"), _raw("c")])
+    backlog.place("c", None)
+    assert _slugs(backlog) == ["c", "a", "b"]
+
+
+def test_place_works_on_items_in_any_state_and_persists() -> None:
+    backlog, files, _ = _make([_raw("a", "accepted"), _raw("b"), _raw("c", "dropped")])
+    backlog.place("c", "a")
+    assert [i["slug"] for i in _saved(files)["items"]] == ["a", "c", "b"]
+
+
+@pytest.mark.parametrize(("slug", "after"), [("ghost", "a"), ("a", "ghost")])
+def test_place_refuses_an_unknown_slug_or_after(slug: str, after: str) -> None:
+    backlog, files, _ = _make([_raw("a"), _raw("b")])
+    before = files.texts[LAYOUT.backlog_file]
+    with pytest.raises(BullError):
+        backlog.place(slug, after)
+    assert files.texts[LAYOUT.backlog_file] == before
+
+
+@pytest.mark.parametrize(
+    ("slug", "after"), [("a", None), ("b", "a"), ("c", "b"), ("b", "b")]
+)
+def test_place_that_leaves_the_order_unchanged_writes_nothing(
+    slug: str, after: str | None
+) -> None:
+    backlog, files, _ = _make([_raw("a"), _raw("b"), _raw("c")])
+    before = files.texts[LAYOUT.backlog_file]
+    backlog.place(slug, after)
+    assert files.texts[LAYOUT.backlog_file] == before

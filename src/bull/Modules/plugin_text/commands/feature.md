@@ -36,6 +36,12 @@ Run `bull status next`.
   `bull feature move <slug> <pos>`. Then, on a clean trunk, run `bull feature start [<slug>]`. It
   commits `chore: start feature <slug>` and switches to `feature/<slug>/main` by itself.
 
+  Before starting, compare the idea with the merge queue (`bull queue`, the accepted features
+  waiting to merge). When a queued feature looks related (it touches the same files, its branch
+  changes a contract this idea uses, or this idea's spec relies on its new behavior), suggest
+  `bull feature start <slug> --from <queued slug>` instead, so the feature starts from that
+  branch. The human decides whether to use `--from`.
+
 ## 3. Stages
 
 Run `bull status usage-check` before every step; on `PAUSE`, follow the orchestrator's rule for a
@@ -137,18 +143,35 @@ scope".
 
    Do not run `/bull:verify`'s acceptance (the `app-accepted` checkpoint and tag) or its
    first-release backlog step; the feature's own acceptance below replaces them.
-3. On acceptance:
+3. On acceptance, the work is committed before `bull feature accept` puts the branch in the merge
+   queue:
    1. Run `bull status checkpoint accepted`.
-   2. Run `bull feature accept`.
-   3. Add the feature to the memo's "Features" section.
-   4. Commit `docs: feature <slug> accepted`.
-   5. Run `bull gates --all` on the feature branch. All must pass. This `bull gates --all` is the
-      feature's first full run, so failures in other modules' tests can show up here, and they go
-      to the owning module as in verify.
-   6. Run `git switch <trunk>`, then `git merge --no-ff feature/<slug>/main`.
-   7. Run `git tag feature/<slug>/accepted`. The tag is written out because `bull feature accept`
-      has ended the feature, so `bull status ref` no longer gives the `feature/<slug>/` prefix.
+   2. Add the feature to the memo's "Features" section.
+   3. Commit `docs: feature <slug> accepted`.
+   4. Run `bull feature accept`, which commits on the feature branch and on the trunk, puts the
+      branch in the merge queue and ends on the trunk.
+
+   Acceptance runs no `bull gates --all`, no merge and no tag: the merge queue does those when it
+   merges the branch. Tell the human the feature's queue position (from `bull queue`), and that
+   `bull queue run <slug>` merges it now.
 4. Name the next queued feature (from `bull feature list`) and ask whether to start it now.
+
+## Fix a queued feature
+
+After a failed `bull queue run` (a gate failed or the merge hit a conflict), the branch stays
+queued and the trunk is untouched. Fix it only when no feature is active:
+
+1. Run `bull queue fix <slug>` for the failed feature. It reopens it as the active feature at
+   verify, on `feature/<slug>/main` with the trunk merged in.
+2. If it reports code conflicts, send each to the owning module's subagents as a verify fix:
+   code-writer for code, test-writer for tests. When the trunk merged cleanly, `bull queue fix`
+   already committed the merge; only a merge it left in progress is committed here, once its
+   conflicts are resolved.
+3. Run `bull gates --all` on the feature branch. All must pass; failures go to the owning module
+   as in verify.
+4. Then accept again. The feature is already in the memo's "Features" section, so don't add it a
+   second time: run `bull status checkpoint accepted`, commit, and run `bull feature accept`
+   again, which puts the branch back at the end of the merge queue.
 
 ## Stopping
 

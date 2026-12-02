@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,7 +28,9 @@ _TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def _to_json(item: BacklogItem) -> dict[str, str]:
-    return {
+    """One item as JSON; `from` is written only when the item has a base, so files
+    written before the merge queue existed round-trip unchanged."""
+    raw = {
         "slug": item.slug,
         "title": item.title,
         "description": item.description,
@@ -35,6 +38,9 @@ def _to_json(item: BacklogItem) -> dict[str, str]:
         "added": item.added.astimezone(UTC).strftime(_TIME),
         "brief": item.brief,
     }
+    if item.base is not None:
+        raw["from"] = item.base
+    return raw
 
 
 def _from_json(raw: object, where: str) -> BacklogItem:
@@ -49,6 +55,9 @@ def _from_json(raw: object, where: str) -> BacklogItem:
         }
         if not all(isinstance(v, str) for v in values.values()):
             raise TypeError("item fields must be strings")
+        base = fields.get("from")
+        if base is not None and not isinstance(base, str):
+            raise TypeError("`from` must be a string or null")
         return BacklogItem(
             slug=values["slug"],
             title=values["title"],
@@ -56,6 +65,7 @@ def _from_json(raw: object, where: str) -> BacklogItem:
             state=ItemState(values["state"]),
             added=datetime.strptime(values["added"], _TIME).replace(tzinfo=UTC),
             brief=values["brief"],
+            base=base,
         )
     except (KeyError, TypeError, ValueError) as e:
         raise FileFormatError(f"{where}: invalid backlog item: {e}") from e
@@ -189,11 +199,54 @@ class LiveBacklog(Backlog):
             raise BullError(f"No queued feature {slug!r}.", "Run `bull feature list`.")
         self._save(
             [
-                BacklogItem(
-                    i.slug, i.title, i.description, ItemState.DROPPED, i.added, i.brief
-                )
-                if i.slug == slug
-                else i
+                replace(i, state=ItemState.DROPPED) if i.slug == slug else i
                 for i in items
             ]
+        )
+
+    def set_state(
+        self, slug: str, state: ItemState, base: str | None = None
+    ) -> BacklogItem:
+        """Sets the item's state and, when `base` is given, its `from`; an existing
+        `from` is kept when `base` is None. Returns the updated item. Raises `BullError`
+        when `slug` isn't in the backlog or `base` is the item's own slug."""
+        items = self._load()
+        index = self._index(items, slug)
+        if base == slug:
+            raise BullError(
+                f"Feature {slug!r} cannot start from itself.", "Run `bull queue`."
+            )
+        current = items[index]
+        updated = replace(
+            current, state=state, base=current.base if base is None else base
+        )
+        items[index] = updated
+        self._save(items)
+        return updated
+
+    def place(self, slug: str, after: str | None) -> None:
+        """Moves the item to just after `after` in the file (`None`: first), whatever
+        the items' states. Writes nothing when the order would not change. Raises
+        `BullError` when either slug isn't in the backlog."""
+        items = self._load()
+        index = self._index(items, slug)
+        if after is not None:
+            self._index(items, after)
+        if after == slug:
+            return
+        item = items.pop(index)
+        target = 0 if after is None else self._index(items, after) + 1
+        if target == index:
+            return
+        items.insert(target, item)
+        self._save(items)
+
+    @staticmethod
+    def _index(items: Sequence[BacklogItem], slug: str) -> int:
+        """The position of `slug` in `items`; `BullError` when it isn't there."""
+        for n, item in enumerate(items):
+            if item.slug == slug:
+                return n
+        raise BullError(
+            f"No feature {slug!r} in the backlog.", "Run `bull feature list`."
         )

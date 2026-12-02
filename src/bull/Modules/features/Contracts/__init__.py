@@ -15,6 +15,7 @@ class ItemState(Enum):
     ACCEPTED = "accepted"
     ABANDONED = "abandoned"
     DROPPED = "dropped"
+    MERGED = "merged"  # feature merge-queue-and-night-run
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,8 @@ class BacklogItem:
     state: ItemState
     added: datetime
     brief: str
+    # feature merge-queue-and-night-run: the queued feature it started from
+    base: str | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,11 @@ class Backlog(Protocol):
     def import_ideas(self, ideas: Sequence[Idea]) -> list[BacklogItem]: ...
     def move(self, slug: str, position: int) -> None: ...
     def drop(self, slug: str) -> None: ...
+    # feature merge-queue-and-night-run:
+    def set_state(
+        self, slug: str, state: ItemState, base: str | None = None
+    ) -> BacklogItem: ...
+    def place(self, slug: str, after: str | None) -> None: ...
 
 
 class IdeaReader(Protocol):
@@ -55,7 +63,10 @@ class IdeaReader(Protocol):
 
 
 class FeatureCycle(Protocol):
-    def start(self, slug: str | None = None) -> BacklogItem: ...
+    def start(
+        self, slug: str | None = None, base: str | None = None
+    ) -> BacklogItem: ...
     def plan(self) -> FeaturePlan: ...
     def accept(self) -> BacklogItem: ...
     def abandon(self) -> BacklogItem: ...
+    def merge_queue(self) -> list[BacklogItem]: ...  # feature merge-queue-and-night-run

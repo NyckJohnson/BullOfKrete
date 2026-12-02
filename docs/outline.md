@@ -65,9 +65,10 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
    `feature/reset-button/main`; she edits the memo to mark `Counter` with `Changes (reset-button)`
    and `Contract changes (reset-button)`; `bull feature plan` reopens only the unit holding the
    changed file. The unit runs the loop; the contract change passes `bull api Counter --write` as
-   pre-approved; verify; `bull feature accept`; the merge to `main` and tag
+   pre-approved; verify; `bull feature accept` puts the branch in the merge queue (feature
+   merge-queue-and-night-run); `bull queue run reset-button` merges it to `main` and tags
    `feature/reset-button/accepted`. Meanwhile she queued a fourth idea on `main`; the merge has no
-   conflict (separate backlog file). She starts `dark-mode`, changes her mind, and runs `bull feature
+   conflict (bull merges the backlog file). She starts `dark-mode`, changes her mind, and runs `bull feature
    abandon` on `main`. Ends when `main` has no `dark-mode` code and the backlog marks it abandoned.
    - Failure path: starting a second feature while one is active is refused; so is any feature
      before `app-accepted` and any feature during an adoption.
@@ -196,6 +197,30 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       the session name `bull apps` gave; once the test starts a stand-in session of that name, `bull
       apps --json` shows `running` true and `--print-command` prints `tmux attach-session` instead
       (the test kills its session). This part skips when tmux isn't installed.
+15. **The merge queue** (feature merge-queue-and-night-run) — after `app-accepted`, Dana builds
+    `reset-button` and accepts it: `bull feature accept` commits on the feature branch and on
+    `main`, ends the feature and leaves the branch in the merge queue; `bull queue` lists it and
+    `main` has none of its code. She starts `undo` with `bull feature start undo --from
+    reset-button` (its branch begins at `feature/reset-button/main`), then `dark-mode` from the
+    trunk, each changing a module's memo block and decisions log; she accepts both. `bull queue move
+    undo 1` puts `undo` first, yet `bull queue run` merges `reset-button` before `undo` (its base),
+    then `dark-mode`: each is merged onto `queue/<date>/<slug>` made from `main`, `bull gates --all`
+    passes, `main` is fast-forwarded and tagged `feature/<slug>/accepted`. The clashes in
+    `.bull/status.json`, `.bull/backlog.json` and the memo's decisions log and Features section are
+    resolved by bull; every item reads `merged`. Ends when `main` holds all three features, `bull
+    feature list` shows them `merged` and `bull queue` is empty.
+    - Failure path: `dark-mode` fails a gate (a test or coverage) once merged after
+      `reset-button`. `bull queue run` merges `reset-button`, reports `dark-mode` failed (the gate
+      and its labels, the branch `queue/<date>/dark-mode`) and leaves it queued; `main` stays at the reset-button
+      merge; exit 1. `bull queue fix dark-mode` makes it the active feature at stage 6 on
+      `feature/dark-mode/main` with `main` merged in; after the fix and `bull feature accept`,
+      `bull queue run dark-mode` merges it.
+    - Failure path: two queued features change the same line of a code file; the second is reported
+      as a conflict naming the file, stays queued, and `main` is unchanged by it.
+    - Failure path: `reset-button` fails, so `undo` is held ("waits for reset-button"); after `bull
+      queue remove reset-button`, `undo` is held because its base left the queue.
+    - Failure path: `bull queue fix` while a feature is active is refused; so is `bull feature start
+      --from` a feature that isn't in the merge queue.
 
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
@@ -218,7 +243,8 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull doctor` *json* | Check install and toolchains | appinit |
 | `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|tag <label>`, `status tags` *json*, `status asking "<what>" / --clear` | Pipeline state; `status asking` sets the session's open question | status |
 | `bull status usage-check` *json* | OK / PAUSE / UNKNOWN | status (uses `usage`) |
-| `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>]`, `plan`, `accept`, `abandon` | Backlog and feature cycle | features |
+| `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon` | Backlog and feature cycle | features |
+| `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>]` *json*, `queue fix <slug>` | The merge queue: accepted features waiting to merge | mergequeue |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
 | `bull stack detect [--apply [<stack>]]` *json* | Detection report for an existing project | adoption |
 | `bull gates <M> [--fast\|--coverage-report\|--skip-coverage]`, `--failed`, `--all [--skip-coverage]`, `--after-merge <branch>`, `--journeys` (all *json*) | Gates | gates |
@@ -334,6 +360,16 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   merge guard accepts that module pass for a merge into the feature branch. The first build and
   adoptions keep the full-suite rule. The full suite runs once, at the feature's acceptance
   (`bull gates --all` on the feature branch), before the merge to the trunk.
+- merge-queue-and-night-run (accepted 2026-12-02): accepting a feature no longer runs the full
+  suite or merges. `bull feature accept` commits on the feature branch and the trunk and leaves the
+  branch in the merge queue. `bull queue` lists it; `queue move`/`remove` reorder and take entries
+  out (`queue fix` brings a removed one back); `queue run [<slug>]` merges each branch onto
+  `queue/<date>/<slug>` from the trunk, merges the bookkeeping files itself, runs `bull gates
+  --all`, and on a pass fast-forwards the trunk and tags `feature/<slug>/accepted`; a failure or
+  conflict stays queued and is reported. `bull queue fix <slug>` reopens a failed branch at stage 6
+  with the trunk merged in. `bull feature start --from <queued slug>` builds on a queued branch;
+  bases run first and their dependents are held when they fail. New module mergequeue; new
+  `Git.stage`. Journeys 4 (changed) and 15 (new). The night run is its own feature, `night-run`.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
@@ -390,8 +426,14 @@ progress).
 | format | int | 1 |
 | items | list[Item] | queue order |
 
-Item: `{slug: str, title: str, description: str, state: "queued"|"active"|"accepted"|"abandoned"|"dropped",
-added: time, brief: str}` (`brief` = `docs/features/<slug>.md`).
+Item: `{slug: str, title: str, description: str, state: "queued"|"active"|"accepted"|"abandoned"|"dropped"|"merged",
+added: time, brief: str, from: str | null}` (`brief` = `docs/features/<slug>.md`).
+Feature merge-queue-and-night-run: `merged` marks a feature that reached the trunk through the merge
+queue; `from` names the queued feature a feature started from (`bull feature start --from`), and a
+missing `from` reads as null (format stays 1). The **merge queue** is the `accepted` items, in file
+order, that have no `feature/<slug>/accepted` tag (features accepted before the merge queue existed
+were merged and tagged by hand, so they are not in it). "The backlog" means ideas; "the merge queue"
+means accepted branches.
 
 ### config.toml (all layers)
 Flat keys; dotted keys (`models.reviewer = "sonnet"`) or tables (`[models]`) both accepted.
@@ -557,17 +599,18 @@ when `readers.py` defines `detect`.
 14. interfaces (depends on: foundation, settings, memo, stacks, parts, api)
 15. adoption (depends on: foundation, gitrepo, settings, memo, stacks, parts, status, features)
 16. gates (depends on: foundation, gitrepo, events, settings, memo, stacks, parts, status, coverage, api, interfaces)
-17. stacktest (depends on: foundation, gitrepo, stacks)
-18. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
-19. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates)
-20. plugin_text (depends on: foundation)
-21. claude_code (depends on: foundation, settings, usage, stacks, hooks, plugin_text)
-22. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code)
-23. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, stacktest, stackflow, hooks, plugin_text, claude_code, appinit)
-24. stack_fixture (depends on: stacks)
-25. stack_python_cli (depends on: stacks)
-26. stack_ios (depends on: stacks)
-27. stack_react_web (depends on: stacks)
+17. mergequeue (depends on: foundation, gitrepo, memo, status, features, gates)
+18. stacktest (depends on: foundation, gitrepo, stacks)
+19. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
+20. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates)
+21. plugin_text (depends on: foundation)
+22. claude_code (depends on: foundation, settings, usage, stacks, hooks, plugin_text)
+23. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code)
+24. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, stacktest, stackflow, hooks, plugin_text, claude_code, appinit)
+25. stack_fixture (depends on: stacks)
+26. stack_python_cli (depends on: stacks)
+27. stack_ios (depends on: stacks)
+28. stack_react_web (depends on: stacks)
 
 (The four stack modules depend only on `stacks`; they come last because each one's self-test runs
 `bull stack test` end to end, which needs the whole command. stack_react_web comes after
@@ -667,6 +710,10 @@ the `python_service` stack.)
 - Purpose: every git operation bull needs, through the runner.
 - Depends on: foundation
 - Files: Contracts/__init__.py, mocks/__init__.py, git.py
+- Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, git.py
+- Contract changes (merge-queue-and-night-run): `Git` gains `merge`, `abort_merge`,
+  `merge_text`, `fast_forward`, `is_ancestor` and `merge_base`; `mocks` follows. Existing
+  declarations unchanged. (Verify) `Git` gains `stage`; `mocks` follows.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class GitError(BullError): ...
@@ -689,17 +736,45 @@ the `python_service` stack.)
       def parents(self, root: Path, ref: str) -> list[str]: ...
       def submodules(self, root: Path) -> list[str]: ...
       def active_hooks(self, root: Path) -> list[str]: ...
+      # feature merge-queue-and-night-run:
+      def merge(self, root: Path, ref: str) -> list[str]: ...
+      def abort_merge(self, root: Path) -> None: ...
+      def merge_text(self, root: Path, base: str, ours: str, theirs: str) -> tuple[str, bool]: ...
+      def fast_forward(self, root: Path, branch: str, to: str) -> None: ...
+      def is_ancestor(self, root: Path, a: str, b: str) -> bool: ...
+      def merge_base(self, root: Path, a: str, b: str) -> str | None: ...
+      def stage(self, root: Path, paths: Sequence[str]) -> None: ...  # verify
   ```
 - Behavior spec:
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
   - is_clean: false with staged, unstaged or untracked (not ignored) changes; ignored files don't
     count.
-  - commit_all: stages everything (`git add -A`) and commits; nothing to commit → None.
+  - commit_all: stages everything (`git add -A`) and commits; nothing to commit → None. (Feature
+    merge-queue-and-night-run, verify) With a merge in progress it always commits, concluding the
+    merge as a merge commit even when the merged tree equals HEAD.
   - tag on an existing tag name → `GitError` naming it. tags(pattern) sorted.
   - changed_paths(a, b): paths that differ between two commits (`--name-only`), sorted.
   - show_file: content of `path` at `ref`; missing → None.
   - parents(ref): parent shas in order (two for a merge commit).
   - active_hooks: names of executable files in the repo's hooks folder not ending `.sample`.
+  - (Feature merge-queue-and-night-run) merge(ref): `git merge --no-ff --no-commit <ref>` into the
+    current branch; returns the paths git left conflicted (unmerged), sorted, `[]` when it merged
+    cleanly; either way the merge stays in progress and `commit_all` concludes it as a merge
+    commit. A ref already contained in HEAD → `GitError` "already merged". abort_merge: `git merge
+    --abort`; no merge in progress → no-op.
+  - merge_text(base, ours, theirs): a three-way merge of three texts (`git merge-file -p` on
+    temporary files outside the repo, labels `ours`/`base`/`theirs`) → (merged text, True when
+    clean); on a conflict the text carries git's conflict markers and the flag is False.
+  - fast_forward(branch, to): moves `branch` to the commit `to` names, only when the branch's head
+    is an ancestor of it (else `GitError` "not a fast-forward", nothing moved); works whether or not
+    `branch` is checked out (checked out: `git merge --ff-only`, so the working tree follows).
+    Never a reset or a forced move.
+    A `branch` that doesn't exist or a `to` that doesn't resolve → `GitError` ("no branch …" /
+    "unknown ref …"), checked before anything moves. (auto-approved, defensive)
+  - is_ancestor(a, b): `git merge-base --is-ancestor`; an unknown ref → `GitError`.
+    merge_base(a, b): the merge base's sha; none → None.
+  - (Verify) stage(paths): `git add -- <paths>`, which also marks a conflicted path resolved
+    during a merge; an empty list → no-op.
   - Any failing git command → `GitError` with git's stderr (first lines) and the command.
 - Reference tests: none.
 - Contract: see `docs/api/gitrepo.md` (generated; do not edit by hand)
@@ -1152,6 +1227,9 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py | model.py, store.py, refs.py | transitions.py, modules.py, next_step.py | summary.py, cli.py | session.py
 - Changes (module-tag-and-branch-share-a-name): summary.py
 - Changes (gui): Contracts/__init__.py, mocks/__init__.py, summary.py, cli.py
+- Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, store.py, transitions.py
+- Contract changes (merge-queue-and-night-run): `StatusStore` gains `resume_feature(slug)`; `mocks`
+  follows. Existing declarations unchanged.
 - Contract changes (gui): new `Activity` enum, `Asking` and `SessionState` dataclasses and the
   `SessionStore` protocol (the session's open question and activity, in `.bull/run/session.json`);
   `mocks` gains a `MockSessionStore`. Existing declarations unchanged.
@@ -1237,6 +1315,7 @@ the `python_service` stack.)
       # used by features and adoption:
       def start_feature(self, slug: str) -> Status: ...
       def end_feature(self) -> Status: ...
+      def resume_feature(self, slug: str) -> Status: ...   # feature merge-queue-and-night-run
       def mark_contract_applied(self, module: str) -> Status: ...
       def reopen(self, module: str, files: Sequence[str]) -> Status: ...
       def add_modules(self, entries: Sequence[ModuleEntry]) -> Status: ...
@@ -1316,7 +1395,10 @@ the `python_service` stack.)
   - record_scan: only for a module with `reference_tests`; counts ≥ 0.
   - set_plan / tick / clear_plan: tick of an unknown item → refused.
   - start_feature(slug): refused unless `app-accepted`, no adoption, no active feature; feature
-    track stage 1. end_feature clears it. reopen(M, files): units holding those files → pending,
+    track stage 1. end_feature clears it. (Feature merge-queue-and-night-run) resume_feature(slug):
+    the same refusals as start_feature; the feature track starts at stage 6 with checkpoints
+    `outline-approved`, `setup`, `skeleton`, `ui-approved` (not `accepted`) and no applied
+    contracts, so a queued feature can be fixed as a verify fix (`bull queue fix`). reopen(M, files): units holding those files → pending,
     attempts 1; module → pending. add_modules: appends new modules from memo entries.
   - start_adoption: refused if any module exists or the app track is past stage 0; adoption track
     stage 1. finish_adoption: needs adoption stage 6; adds `adopted` to the adoption track, records
@@ -1422,14 +1504,21 @@ the `python_service` stack.)
   commands.
 - Depends on: foundation, gitrepo, memo, status
 - Files: Contracts/__init__.py, mocks/__init__.py | backlog.py, ideas.py, briefs.py | cycle.py, cli.py
+- Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, backlog.py, cycle.py, cli.py
+- Contract changes (merge-queue-and-night-run): `ItemState` gains `MERGED = "merged"`;
+  `BacklogItem` gains a last field `base: str | None = None` (JSON `from`); `Backlog` gains
+  `set_state` and `place`; `FeatureCycle.start` gains a last parameter `base: str | None = None`;
+  `FeatureCycle` gains `merge_queue`. `mocks` follows. Existing declarations otherwise unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class ItemState(Enum):
       QUEUED = "queued"; ACTIVE = "active"; ACCEPTED = "accepted"; ABANDONED = "abandoned"; DROPPED = "dropped"
+      MERGED = "merged"     # feature merge-queue-and-night-run
 
   @dataclass(frozen=True)
   class BacklogItem:
       slug: str; title: str; description: str; state: ItemState; added: datetime; brief: str
+      base: str | None = None   # feature merge-queue-and-night-run: the queued feature it started from
 
   @dataclass(frozen=True)
   class Idea:
@@ -1446,16 +1535,20 @@ the `python_service` stack.)
       def import_ideas(self, ideas: Sequence[Idea]) -> list[BacklogItem]: ...
       def move(self, slug: str, position: int) -> None: ...
       def drop(self, slug: str) -> None: ...
+      # feature merge-queue-and-night-run:
+      def set_state(self, slug: str, state: ItemState, base: str | None = None) -> BacklogItem: ...
+      def place(self, slug: str, after: str | None) -> None: ...
 
   class IdeaReader(Protocol):
       def read(self, text: str, section: str | None = None) -> list[Idea]: ...
       def slug(self, title: str, taken: Collection[str]) -> str: ...
 
   class FeatureCycle(Protocol):
-      def start(self, slug: str | None = None) -> BacklogItem: ...
+      def start(self, slug: str | None = None, base: str | None = None) -> BacklogItem: ...
       def plan(self) -> FeaturePlan: ...
       def accept(self) -> BacklogItem: ...
       def abandon(self) -> BacklogItem: ...
+      def merge_queue(self) -> list[BacklogItem]: ...   # feature merge-queue-and-night-run
   ```
 - Behavior spec:
   - IdeaReader.read: a file with `## <Title>` sections → one idea per section (body, trimmed, is the
@@ -1486,7 +1579,38 @@ the `python_service` stack.)
     before any change (from init_modules).
   - accept: refused unless the feature track is at stage 6 with `accepted` recorded; then the item
     is marked accepted and `status.end_feature` runs. Only backlog and status change; the
-    orchestrator edits the memo.
+    orchestrator edits the memo. (Replaced by the merge-queue accept below.)
+  - Merge queue (feature merge-queue-and-night-run):
+    - Backlog.set_state(slug, state, base): sets the item's state (and `from`, when `base` is given);
+      unknown slug → refused. place(slug, after): moves the item to just after `after` in the file
+      (`None` → first); either slug unknown → refused.
+    - backlog.json reads a missing `from` as null and writes `from` only when it is set; `merged` is
+      a valid state (format stays 1).
+    - merge_queue(): the merge queue as **Data models** defines it, read from the trunk's
+      `.bull/backlog.json` (`git show <trunk>:.bull/backlog.json`, so it is the same from any
+      branch): the `accepted` items, in file order, without a `feature/<slug>/accepted` tag.
+    - start(slug, base): with `base`, `base` must be in the merge queue and its branch
+      `feature/<base>/main` must exist, else refused ("<base> is not in the merge queue", hint `bull
+      queue`), checked with the other refusals before any write. On the trunk as before (the item
+      also records `from`), then `feature/<slug>/main` is created from `feature/<base>/main`
+      (instead of the trunk) and switched to; there the same item and status changes are made (the
+      queued branch's own backlog and status don't have them) and committed `chore: start feature
+      <slug> from <base>`.
+    - accept: refused unless the feature track is at stage 6 with `accepted` recorded, the current
+      branch is `feature/<slug>/main` and the tree is clean. On the feature branch: the item becomes
+      `accepted`, `status.end_feature`, commit `docs: feature <slug> accepted`. Then it switches to
+      the trunk and does the same on the trunk's files (`end_feature` only when the trunk's active
+      feature is `<slug>`), placing the item just after the trunk's last `accepted` item, so the
+      merge queue keeps acceptance order. (Merge-queue verify) It goes before the first queued
+      item built on it (`from` is `<slug>`, directly or through other queued items) when that item
+      is earlier, so a feature fixed with `bull queue fix` and accepted again stays ahead of its
+      dependents; commit `docs: feature <slug> queued for merge`. It runs no
+      gates and merges nothing; it ends on the trunk and prints "<slug> is in the merge queue at
+      position <n>; run `bull queue run <slug>` to merge it now".
+    - cli: `bull feature start [<slug>] [--from <queued slug>]`; `list` shows `merged` items with
+      `-` as their position; `list --json` objects add `from` (null when not set).
+    - Guards: `place` that would leave the file unchanged writes nothing; `set_state` of `from` to
+      the item's own slug → refused.
   - abandon: run on the trunk; item abandoned, `status.end_feature`; items present in the feature
     branch's `backlog.json` (read with `git show`) but missing on the trunk are added (queued).
   - cli: `bull feature …` per **Commands**; `list` shows position, slug, state, title in file
@@ -2056,6 +2180,160 @@ the `python_service` stack.)
 - Reference tests: v1-tests/test_gate_speed.py::test_skips_when_the_merge_holds_the_gated_code, test_ungated_bookkeeping_commits_on_the_base_still_skip, test_runs_everything_when_the_base_moved, test_runs_everything_without_an_earlier_gated_commit, test_runs_everything_when_another_module_changed, test_runs_everything_when_the_branch_head_was_not_gated, test_reruns_only_what_failed, test_a_passing_run_clears_the_list, test_module_runs_are_scoped_only_while_adopting, test_zero_tests_fail_the_run; v1-tests/test_gates_and_coverage.py::test_only_full_runs_record_a_pass, test_dirty_tree_records_nothing, test_failures, test_exclude_extra_adds_to_default; v1-tests/test_parts.py::test_gates_run_the_module_part, test_gates_all_covers_every_part, test_failed_tests_rerun_in_their_part, test_unknown_module_names_the_right_one, test_ui_tests_only_where_the_stack_defines_them; v1-tests/test_adopt_gates.py::test_full_runs_add_journey_tests_while_adopting, test_normal_app_and_stage_6_use_the_normal_gates, test_failing_journey_test_fails_the_run, test_no_modules_yet
 - Contract: see `docs/api/gates.md` (generated; do not edit by hand)
 
+### mergequeue
+- Purpose: the merge queue (feature merge-queue-and-night-run): accepted features wait here instead
+  of merging at acceptance; `bull queue run` tests and merges them onto the trunk in order, and
+  `bull queue fix` reopens one that failed. Plain bull: no agents, no usage checks.
+- Depends on: foundation, gitrepo, memo, status, features, gates
+- Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py
+- Protocol (draft; lives in `Contracts/`):
+  ```python
+  class Outcome(Enum):
+      MERGED = "merged"; FAILED = "failed"; CONFLICT = "conflict"; HELD = "held"
+
+  @dataclass(frozen=True)
+  class QueueEntry:
+      position: int; slug: str; title: str; branch: str; base: str | None
+
+  @dataclass(frozen=True)
+  class EntryResult:
+      slug: str; outcome: Outcome
+      queue_branch: str | None   # the queue/<date>/<slug> branch it was merged and tested on
+      sha: str | None            # MERGED: the trunk's new head
+      detail: tuple[str, ...]    # FAILED: "<gate>: <label>" lines; CONFLICT: paths; HELD: the reason
+
+  @dataclass(frozen=True)
+  class QueueRun:
+      results: tuple[EntryResult, ...]
+
+  @dataclass(frozen=True)
+  class FixResult:
+      slug: str; branch: str; conflicts: tuple[str, ...]
+
+  @dataclass(frozen=True)
+  class MergedFile:
+      text: str; conflicts: tuple[str, ...]   # empty when clean; memo: "docs/outline.md § <heading>"
+
+  class Bookkeeping(Protocol):
+      def paths(self) -> tuple[str, ...]: ...
+      def merge(self, path: str, base: str | None, ours: str | None, theirs: str | None,
+                memo: str | None = None) -> MergedFile: ...
+
+  class MergeQueue(Protocol):
+      def entries(self) -> list[QueueEntry]: ...
+      def move(self, slug: str, position: int) -> None: ...
+      def remove(self, slug: str) -> list[str]: ...
+      def run(self, slug: str | None = None) -> QueueRun: ...
+      def fix(self, slug: str) -> FixResult: ...
+      def render(self, run: QueueRun) -> str: ...
+  ```
+- Behavior spec:
+  - entries: `features.merge_queue()` as `QueueEntry`s, positions 1…n, `branch` =
+    `feature/<slug>/main`, `base` = the item's `from`.
+  - move(slug, position): on the trunk with a clean tree (else refused: "switch to <trunk>" / "commit
+    first"); the slug must be in the merge queue ("<slug> is not in the merge queue", hint `bull
+    queue`) and the position within 1…n; the item is placed so that it holds that position among the
+    queue's items (`Backlog.place`); commit `docs: merge queue: <slug> to position <n>`. The run
+    order still puts a base first (below), whatever the positions.
+  - remove(slug): same refusals; the item becomes `abandoned` (its branch is kept; the trunk is
+    untouched); commit `docs: merge queue: remove <slug>`; returns the queued features whose base
+    (directly or through others) was `<slug>`; the cli prints them as now held.
+  - run(slug): refused unless the tree is clean, the app is accepted and no adoption is active (a
+    feature may be active: run returns to the branch it started on). Order: the queue's order,
+    except that an entry whose base is still in the queue runs right after that base (stable). With
+    `slug`, only that entry and its bases still in the queue (bases first); a slug not in the queue
+    → refused. Nothing queued → an empty run (render: "The merge queue is empty."). For each entry:
+    - Held, not tried: its base failed, conflicted or was held earlier in this run → "waits for
+      <base>"; its base is neither in the queue nor merged (abandoned, dropped) → "its base <base>
+      left the queue".
+    - Its branch missing → FAILED "branch feature/<slug>/main is missing".
+    - Creates `queue/<YYYY-MM-DD>/<slug>` (today's date from the clock; `-2`, `-3`, … when taken)
+      from the trunk's head and switches to it; `git.merge(feature/<slug>/main)`. bull then writes
+      each bookkeeping path (`Bookkeeping.paths()`) from `Bookkeeping.merge` (base = the merge base's
+      version, ours = the queue branch's, theirs = the feature branch's), the memo first and status
+      with the merged memo, conflicted by git or not, and marks the item `merged` in the merged
+      backlog. Any other conflicted path, or a bookkeeping conflict → `abort_merge`, CONFLICT with
+      the paths. Else commit `Merge feature/<slug>/main (merge queue)`.
+    - `Gates.run(app, GateRequest(GateMode.ALL))` on the queue branch (it records a full pass). Not
+      PASS → FAILED, detail = each failing step's `<gate>: <label>` (at most 10, then "… and n
+      more"); the queue branch is kept to look at; the trunk doesn't move.
+    - PASS → `git.fast_forward(<trunk>, <queue branch>)`, tag `feature/<slug>/accepted` at the new
+      head, MERGED with that sha. The next entry's queue branch starts from it.
+    - Queue branches are never deleted.
+    - (Verify) An error inside one entry (a `BullError`, e.g. its branch already merged, a failing
+      branch creation or gates that can't run) → that entry FAILED with the error message as its
+      detail (any merge aborted, the trunk unmoved); later entries still run or are held as above.
+  - render: one line per result: "merged <slug> (<short sha>, tag feature/<slug>/accepted)",
+    "failed <slug> on <queue branch>: <detail>; fix with `bull queue fix <slug>`", "conflict <slug>:
+    <paths>; fix with `bull queue fix <slug>`", "held <slug>: <reason>"; then "<n> merged, <m> left
+    in the queue".
+  - fix(slug): refused unless on the trunk with a clean tree, the app accepted, no adoption, no
+    active feature ("finish or accept <active> first") and the slug in the merge queue. On the
+    trunk: the item becomes `active`, `status.resume_feature(slug)`, commit `chore: fix queued
+    feature <slug>`. Switches to `feature/<slug>/main`, makes the same changes there and commits
+    the same message, then merges the trunk into it (`git.merge(<trunk>)`, bookkeeping paths as in
+    run, with ours = the feature branch's). Clean → commit `Merge <trunk> into feature/<slug>/main`,
+    `conflicts` empty. Other conflicts → the merge is left in progress, the bookkeeping files
+    already written, and `conflicts` lists the paths; the cli prints them with "resolve these
+    through their modules, then commit the merge" and exits 1. (Verify) Each bookkeeping file bull
+    wrote without a bookkeeping conflict of its own is staged (`git.stage`), so git no longer shows
+    it conflicted and `conflicts` lists only what is left to resolve. The feature is then fixed as
+    a verify fix and accepted again (`bull feature accept`; its place in the queue: features
+    `accept`).
+    (Verify) A feature `queue remove` took out can be fixed too: fix also takes a slug whose trunk
+    item is `abandoned` when `feature/<slug>/main` exists and that branch's own backlog has the
+    item `accepted` (a feature abandoned during its cycle has it `active` there, and stays
+    refused). It is reopened the same way. The refusal for any other slug stays "<slug> is not in
+    the merge queue".
+  - Bookkeeping.paths: `.bull/status.json`, `.bull/backlog.json`, `docs/outline.md`. merge(path, …):
+    a missing side counts as empty; for `.bull/status.json` and `.bull/backlog.json` it works on the
+    JSON as **Data models** fixes it, writing it as bull writes JSON:
+    - `.bull/backlog.json`: items by slug; an item changed on one side only → that side's; changed
+      on both → ours; order: ours, then items only theirs has, in their order.
+    - `.bull/status.json`: every field except `modules` from ours (`format` is 1 even when ours is
+      missing). Modules by name: changed on one
+      side only → that side's; changed on both → rebuilt from the merged memo (`memo`): one unit per
+      `Files:` group, every unit `done` with attempts 1, the module `done`, its scan kept from
+      ours, which needs both sides' entries `done` (else a conflict "module <M> is not done on both
+      sides"); module order = the merged memo's build order, then modules the memo doesn't list in
+      ours' order.
+    - `docs/outline.md`: split into the text before the first `## ` heading and one section per `## `
+      heading. `## Decisions log` and `## Features`: base's lines, then the lines ours added, then
+      the lines theirs added that ours doesn't have (both append; nothing is dropped). Every other
+      section: `git.merge_text(base, ours, theirs)` on that section; a conflict → `docs/outline.md §
+      <heading>` (the text keeps git's markers). A section only one side has → kept.
+    A `## ` line inside a ``` fenced block is not a heading (it stays in its section); when the
+    merged memo is put back together, a part that doesn't end in a newline gets one, so a heading
+    always starts its own line.
+  - Guards (coverage triage; auto-approved, defensive): Bookkeeping.merge of a path not in
+    `paths()` → BullError "not a bookkeeping file"; a JSON side that doesn't parse, isn't an object,
+    has `items`/`modules` that isn't a list, or a record without a string `slug`/`name` →
+    `FileFormatError` naming the path; a module changed on both sides with no `memo` given, or missing
+    from the merged memo → ours' entry kept and a conflict naming the module. run: a cycle in bases
+    stops the walk (each entry once); gates not PASS with no labelled failing step → detail "gates
+    aborted" / "gates failed"; the merged backlog not valid JSON or without an `items` list →
+    `FileFormatError`; any error after `git.merge` on a queue branch → `abort_merge`, the error
+    re-raised, and run still returns to its starting branch. fix: `feature/<slug>/main` missing →
+    BullError "branch … is missing" before any change; an error from the bookkeeping merge (not a
+    conflict) → `abort_merge` and the error re-raised (the two reopen commits stay).
+  - cli: `bull queue` lists position, slug, `from` (or `-`) and title; empty → "The merge queue is
+    empty."; `--json` → `{"entries": [{position, slug, title, branch, from}]}`. `queue move`,
+    `queue remove`, `queue fix` print what they did. `queue run [<slug>] [--json]` prints `render`
+    (or the run as JSON: results with `slug`, `outcome`, `queue_branch`, `sha`, `detail`); exit 0
+    when every entry merged (or none was queued), else 1.
+    (Verify) After `queue move`, the cli also prints a line for each queued feature now listed
+    before a base still in the queue: "<slug> still runs after its base <base>" (from `entries()`;
+    `move` itself is unchanged). After `queue remove`, it also prints "bring it back with `bull
+    queue fix <slug>`".
+- Construction (internal; not contracts): queue.py `LiveMergeQueue(app: AppLayout, git: Git,
+  files: Files, clock: Clock, refs: Refs, store: StatusStore, backlog: Backlog, cycle:
+  FeatureCycle, gates: Gates, bookkeeping: Bookkeeping)` holds entries, move, remove, run and
+  render; fix.py holds `fix` as a function `fix_queued(...)` that `LiveMergeQueue.fix` calls with
+  its collaborators; bookkeeping.py `LiveBookkeeping(git: Git, root: Path, memo_reader:
+  MemoReader)`. cli.py `register(commands, queue: Callable[[], MergeQueue])`.
+- Reference tests: none.
+- Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
+
 ### stacktest
 - Purpose: a stack's self-test: the static shape check and the real run of `cases.json` against its
   fixture.
@@ -2276,6 +2554,7 @@ the `python_service` stack.)
 - Changes (module-tag-and-branch-share-a-name): orchestrator.md
 - Changes (gui): orchestrator.md
 - Changes (faster-gates-for-low-risk-changes): orchestrator.md, commands/build.md, commands/feature.md
+- Changes (merge-queue-and-night-run): orchestrator.md, commands/feature.md, commands/status.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -2355,10 +2634,33 @@ the `python_service` stack.)
     module's own tests plus coverage during a feature (an adoption keeps its scoped run with
     journeys); in both it is the run that records the pass the module's merge needs. The Feature
     cycle section adds that module merges inside a feature need only the module's own pass, and
-    the full suite runs once, at acceptance, before the merge to the trunk. `commands/build.md`
-    says the same where it names the pass; `commands/feature.md` stage 6 notes that acceptance's
-    `bull gates --all` is the feature's first full run, so failures in other modules' tests can
-    show up there, and they go to the owning module as in verify.
+    the full suite runs later (in the merge queue, since merge-queue-and-night-run).
+    `commands/build.md` says the same where it names the pass.
+  - The merge queue (feature merge-queue-and-night-run):
+    - orchestrator.md: the Files table and Feature cycle say that acceptance puts the feature's
+      branch in the merge queue instead of merging it; a new feature can start while branches
+      wait; `bull queue run [<slug>]` merges them (each on `queue/<date>/<slug>` from the trunk,
+      with `bull gates --all`, then a fast-forward of the trunk and the `feature/<slug>/accepted`
+      tag), and bull merges the bookkeeping files itself. The full suite runs in the merge queue,
+      not at acceptance. A failed or conflicting branch stays queued; `bull queue fix <slug>`
+      reopens it as the active feature at verify, and its fix follows verify's rules. The Never
+      list adds: never merge a feature branch into the trunk by hand; use `bull queue run`.
+    - commands/feature.md step 2 (start): before starting, compare the idea with the merge queue
+      (`bull queue`): when a queued feature looks related (the same files, a contract the queued
+      branch changes, a spec that relies on its new behavior), suggest `bull feature start <slug>
+      --from <queued slug>` and let the human decide. Stage 6 acceptance: record `accepted`, add the
+      feature to the memo's Features section, commit, then `bull feature accept` (it commits on the
+      feature branch and the trunk and ends on the trunk); no `bull gates --all`, no merge, no tag.
+      Tell the human the queue position, and that `bull queue run <slug>` merges it now. A new step
+      **Fix a queued feature**: after a failed `bull queue run`, `bull queue fix <slug>`; code
+      conflicts it reports go to the owning module's subagents (code to code-writer, tests to
+      test-writer) as a verify fix, then the merge is committed; `bull gates --all` on the feature
+      branch, failures to the owning module as in verify; then accept again.
+    - orchestrator.md (verify): the merge-queue text says `bull queue move`, `remove`, `run` and
+      `fix` run on the trunk with a clean tree.
+    - commands/status.md: also shows the merge queue (`bull queue`).
+    - Text-rule tests: `queue` is a top-level command, with subcommands `move`, `remove`, `run`,
+      `fix`.
 - Construction (internal; not contracts):
   - plugin_files.py: `LivePluginText(root: Path | None = None)`; `root` defaults to the module's own
     folder (`Path(__file__).parent`). files: `orchestrator.md`, `commands/*.md`, `agents/*.md` under
@@ -2378,9 +2680,9 @@ the `python_service` stack.)
   - Text-rule tests live in `tests/plugin_text/` and run over every real file (they pass on the
     skeleton placeholders and keep holding as units fill the files). Only code spans and fenced
     blocks are checked for commands: the first word after `bull ` is a top-level command of
-    **Commands** (`init open doctor apps status feature adopt stack stacks gates coverage api part config
+    **Commands** (`init open doctor apps status feature queue adopt stack stacks gates coverage api part config
     migrate template hook statusline help`, or a flag such as `--version`); for `status`, `feature`,
-    `adopt`, `stack`, `part`, `config`, `template`, `hook` and `apps` a following bare lowercase word is one
+    `queue`, `adopt`, `stack`, `part`, `config`, `template`, `hook` and `apps` a following bare lowercase word is one
     of that command's subcommands in the table (`status` may also be followed by a flag or nothing). A word starting with `<` (a placeholder such as `bull <command>` or `bull status <sub>`) is skipped, at either position.
 - Reference tests: v1-tests/test_cli_misc.py::test_every_agent_has_frontmatter_and_its_stack_rules_exist
 - Contract: see `docs/api/plugin_text.md` (generated; do not edit by hand)
@@ -2602,10 +2904,11 @@ the `python_service` stack.)
 
 ### cli
 - Purpose: the composition root, the argument parser and `main`.
-- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, stacktest, stackflow, hooks, plugin_text, claude_code, appinit
+- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, stacktest, stackflow, hooks, plugin_text, claude_code, appinit
 - Files: Contracts/__init__.py | wiring.py, main.py, help.py, statusline.py
 - Changes (context-use-in-the-status-line): statusline.py
 - Changes (gui): wiring.py, main.py, help.py
+- Changes (merge-queue-and-night-run): wiring.py, help.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: no module depends on cli.
@@ -2625,6 +2928,8 @@ the `python_service` stack.)
     (appinit), and maps `bull hook human-reply` and `bull hook stop` to their hook kinds. `bull
     apps` (like `init` and `doctor`) runs anywhere and skips the format and settings checks, so one
     broken app never hides the list. `bull help` lists `apps` with `init`, `open` and `doctor`.
+  - Feature merge-queue-and-night-run: wiring builds `LiveMergeQueue` (and `LiveBookkeeping`) for
+    the app found and registers `bull queue …`; `bull help` lists `queue` after `feature`.
   - statusline (the `bull statusline` command): reads stdin through `Provider.parse_statusline`; in
     the app found from its `cwd` (`Layouts.find`; none outside an app) records the sample with
     `Usage.record` when there is one, and prints one line: `bull · stage N[ · feature <slug>] ·
@@ -3138,3 +3443,9 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-28: gui verify review findings — (1) hooks: session start's activity write is best effort, so a failed write no longer replaces the start-up context with "could not run"; (2) appinit: `bull open --tmux` refuses a launch argument or app path ending in `;` (tmux would split the command there); (3) status: `bull status asking` with neither a question nor `--clear` says "give a question or --clear (not both)". Each module reopened for its fix on its own branch, as for the forget fix. No contract change. The journey gate's "0 tests run" count stays queued as journey-gate-test-count — approved by Nicholas Johnson
 - 2026-11-28: feature faster-gates-for-low-risk-changes — split in four (human): this feature keeps only the module-only merge pass; merge-queue-and-night-run, tweak-flow and push-after-merge are queued after it. Human decided: while a feature is active, `bull gates <M>` (and `--coverage-report`) runs only the module's tests with coverage (`BULL_SCOPE_MODULE`, already honored by every stack) and records a pass with scope `module`; the merge guard accepts it for merges into the feature base and requires a `full` pass to merge into the trunk, so acceptance's `bull gates --all` is the full run; `--after-merge` copies the branch record's scope and its fallback stays `--all`. The first build and adoptions are unchanged. Contract change: gates `PassScope`, `PassRecord.scope`, `PassRecords.record(..., scope)`; gate-pass record gains `scope` (missing → `full`, format stays 1). Journey 4 gains the module-only variant. gates, hooks (merge_guard.py), plugin_text — approved by Nicholas Johnson
 - 2026-11-28: feature faster-gates-for-low-risk-changes verify review — the merge guard decided "module pass not enough" by the branch checked out at hook time, so the one-line `git switch main && git merge feature/<slug>/main` (and `git -C`, a detached HEAD) let a module-only pass reach the trunk. Human decided: the rule depends on the merge target alone — a `module`-scope record counts only when the target is a module branch of the active feature or adoption (`refs.module_for_branch`); every other target needs a full pass. Journey 4 adds the one-line case. Also (review): `MockPassRecords` logs the recorded scope. hooks unit 2 and gates unit 1 reopened; no contract change. Adoption runs keep recording `module` scope, as specified. — approved by Nicholas Johnson
+- 2026-11-30: feature merge-queue-and-night-run (the merge queue; the night run split off to its own feature, `night-run`) — accepting a feature no longer runs the full suite or merges: `bull feature accept` commits on the feature branch and on the trunk (ending the feature on both, since the trunk recorded it at start) and leaves the branch in the merge queue (the `accepted` backlog items without a `feature/<slug>/accepted` tag, in acceptance order; new item state `merged`). New module mergequeue: `bull queue` lists it, `queue move`/`remove` reorder and drop entries, `queue run [<slug>]` merges each branch onto `queue/<date>/<slug>` from the trunk, resolves the bookkeeping files itself (status.json, backlog.json, the memo's decisions log and Features section append both sides; other memo sections merge line by line), runs `bull gates --all`, and on a pass fast-forwards the trunk (never a reset) and tags; a failure or conflict leaves the branch queued and is reported. `bull feature start --from <queued slug>` starts a dependent feature from a queued branch (recorded as `from`); the queue runs a base before its dependents and holds dependents of a branch that fails or leaves the queue. Human decided at the outline: a failed branch is fixed by reopening it (`bull queue fix <slug>`: active feature again at stage 6, the trunk merged into its branch, fixed as a verify fix, accepted again); command names `bull queue …`, backlog state `merged`. No `--merge-now` flag (run `bull queue run <slug>`). Contract changes: gitrepo (`merge`, `abort_merge`, `merge_text`, `fast_forward`, `is_ancestor`, `merge_base`), features (`ItemState.MERGED`, `BacklogItem.base`, `Backlog.set_state`/`place`, `FeatureCycle.start(base=)`, `merge_queue`), status (`resume_feature`). Journey 4 changed, journey 15 new. features, gitrepo, status, mergequeue (new), cli, plugin_text
+- 2026-11-30: merge-queue-and-night-run, gitrepo coverage triage — auto-approved (defensive): `fast_forward` with a missing branch or a `to` that doesn't resolve → `GitError` ("no branch …" / "unknown ref …"), checked before anything moves.
+- 2026-11-30: merge-queue-and-night-run, mergequeue coverage triage — auto-approved (defensive): bookkeeping path not in `paths()` → BullError; malformed JSON sides / non-list `items`/`modules` / records without `slug`/`name` → FileFormatError; module changed on both sides with no memo or missing from the merged memo → ours kept + conflict; run: base cycle stops the walk, gates non-PASS without labelled steps → "gates aborted"/"gates failed", malformed merged backlog → FileFormatError, any error after `git.merge` on a queue branch → `abort_merge` and re-raise; fix: missing feature branch → BullError before any change, bookkeeping-merge error → `abort_merge` and re-raise.
+- 2026-11-30: merge-queue-and-night-run, mergequeue coverage triage — not in spec, human decided keep: the memo merge doesn't treat a `## ` line inside a ``` fence as a heading, and rejoins sections so each heading starts its own line. Specified and tested. — approved by Nicholas Johnson
+- 2026-12-01: feature merge-queue-and-night-run verify review findings — human decided (as recommended): fix now (1) mergequeue: an error inside one `queue run` entry marks that entry failed with the error and the run continues, instead of aborting the run and losing its report; (2) gitrepo: `commit_all` with a merge in progress always concludes it as a merge commit, so `bull queue fix` never leaves a merge half-finished; (5) mergequeue: a merged `status.json` always has `format` 1; (6) plugin_text: orchestrator.md says the `bull queue` subcommands run on the trunk with a clean tree; (7) journey 15's gate-failure path is worded as "fails a gate (a test or coverage)", matching what the fixture stack can express. Later, queued as bookkeeping-merge-hardening: (3) a backlog item changed differently on both sides reports a conflict; (4) appended Decisions log/Features lines kept as written. No contract change. gitrepo, mergequeue, plugin_text reopened for the fixes — approved by Nicholas Johnson
+- 2026-12-01: feature merge-queue-and-night-run hands-on findings — human decided (as recommended): fix now (1) `queue fix` stages the bookkeeping files it wrote without a conflict of their own, so only real conflicts are left (new `Git.stage(root, paths)`, `git add -- <paths>`; contract change approved by Nicholas Johnson); (2) `queue fix` also reopens a feature `queue remove` took out (trunk item `abandoned`, its branch's backlog `accepted`), and remove's output says so; (3) `queue move` prints a line when a feature is now listed before its base; (4) `feature accept` places the item before the first queued item built on it, so a fixed feature stays ahead of its dependents. Later (queued): module-name-case, status-points-to-the-merge-queue, merge-queue-polish (the stale from column, UTC dates in queue branch names, the backlog's `queued` naming). Dropped: the merge guard checking a whole multi-step command (expected). gitrepo, mergequeue, features

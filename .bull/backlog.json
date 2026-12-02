@@ -70,7 +70,7 @@
       "brief": "docs/features/merge-queue-and-night-run.md",
       "description": "accepted features wait in a queue; bull queue run and a scheduled /bull:night test, fix and merge them; feature start --from a queued branch",
       "slug": "merge-queue-and-night-run",
-      "state": "accepted",
+      "state": "merged",
       "title": "Merge queue and night run"
     },
     {
@@ -296,6 +296,54 @@
       "slug": "find-redundant-tests",
       "state": "queued",
       "title": "Find redundant tests"
+    },
+    {
+      "added": "2026-11-30T05:59:18Z",
+      "brief": "docs/features/night-run.md",
+      "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
+      "slug": "night-run",
+      "state": "queued",
+      "title": "Night run"
+    },
+    {
+      "added": "2026-12-01T02:47:14Z",
+      "brief": "docs/features/reopen-finished-units.md",
+      "description": "a bull status reopen <M> <n> command (with a reason, logged) that sends one finished unit back to pending, attempts reset, module back to in progress, for verify fixes, hands-on fixes and review minors after a module is done. Today the only reopen is bull feature plan, which reopens every unit in the feature's Changes lines (unchanged ones then need a light check), and unit states only move forward (transitions.py). Came from SecureVault verify fixes 2026-11-30; the old ios-pipeline allowed it. Also: a fix branch for a done module (merging the base into the old module branch is refused) and a second done tag (done/<M> already exists)",
+      "slug": "reopen-finished-units",
+      "state": "queued",
+      "title": "Reopen finished units"
+    },
+    {
+      "added": "2026-12-01T04:00:05Z",
+      "brief": "docs/features/bookkeeping-merge-hardening.md",
+      "description": "in the merge queue's bookkeeping merge, report a conflict when both sides changed the same backlog item differently (today the trunk's version wins silently), and keep each side's added lines in the memo's Decisions log and Features sections as written (today lines are de-duplicated by text, so blank or repeated lines inside a new entry are dropped). From merge-queue-and-night-run verify, 2026-12-01.",
+      "slug": "bookkeeping-merge-hardening",
+      "state": "queued",
+      "title": "Bookkeeping merge hardening"
+    },
+    {
+      "added": "2026-12-02T05:29:34Z",
+      "brief": "docs/features/module-name-case.md",
+      "description": "gates use the memo's module name as written, so a memo module Greeter fails coverage against python_cli's lowercase Modules/greeter/ folder (macOS hides the mismatch); match the stack's folder rule or refuse the name",
+      "slug": "module-name-case",
+      "state": "queued",
+      "title": "Module name case"
+    },
+    {
+      "added": "2026-12-02T05:29:34Z",
+      "brief": "docs/features/status-points-to-the-merge-queue.md",
+      "description": "after a failed or conflicting queue run, bull status next should name bull queue fix <slug> instead of run /bull:feature",
+      "slug": "status-points-to-the-merge-queue",
+      "state": "queued",
+      "title": "Status points to the merge queue"
+    },
+    {
+      "added": "2026-12-02T05:29:34Z",
+      "brief": "docs/features/merge-queue-polish.md",
+      "description": "the queue's from column keeps showing a base after it merged; queue branch names use the UTC date, not the local date; the backlog's queued state is easily confused with the merge queue (renaming it changes the backlog format)",
+      "slug": "merge-queue-polish",
+      "state": "queued",
+      "title": "Merge queue polish"
     }
   ]
 }

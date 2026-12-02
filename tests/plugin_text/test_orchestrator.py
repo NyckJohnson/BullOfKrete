@@ -892,13 +892,71 @@ def test_feature_cycle_module_merges_need_only_the_modules_own_pass() -> None:
     )
 
 
-def test_feature_cycle_full_suite_runs_once_at_acceptance_before_the_trunk() -> None:
+def test_feature_cycle_acceptance_queues_the_branch_instead_of_merging() -> None:
     has_all(
         section(r"feature cycle"),
-        "full suite",
-        "once",
         "acceptance",
-        "before the merge to the trunk",
+        "merge queue",
+        "instead of merging",
+    )
+
+
+def test_feature_cycle_new_feature_can_start_while_branches_wait() -> None:
+    has_all(section(r"feature cycle"), "new feature can start", "while", "wait")
+
+
+def test_feature_cycle_queue_run_merges_each_branch_on_a_queue_branch() -> None:
+    has_all(
+        section(r"feature cycle"),
+        "bull queue run",
+        "queue/<date>/<slug>",
+        "from the trunk",
+        "bull gates --all",
+        "fast-forward",
+        "feature/<slug>/accepted",
+        "bookkeeping files",
+    )
+
+
+def test_feature_cycle_full_suite_runs_in_the_merge_queue_not_at_acceptance() -> None:
+    text = section(r"feature cycle")
+    has_all(text, "full suite", "in the merge queue", "not at acceptance")
+    assert "once, at acceptance" not in _norm(text)
+
+
+def test_feature_cycle_failed_branch_stays_queued_and_queue_fix_reopens_it() -> None:
+    has_all(
+        section(r"feature cycle"),
+        "failed",
+        "conflict",
+        "stays queued",
+        "bull queue fix <slug>",
+        "reopens",
+        "verify",
+    )
+
+
+def test_feature_cycle_queue_subcommands_run_on_the_trunk_with_a_clean_tree() -> None:
+    has_all(
+        section(r"feature cycle"),
+        "bull queue move",
+        "remove",
+        "run",
+        "fix",
+        "on the trunk",
+        "clean tree",
+    )
+
+
+def test_files_table_or_feature_cycle_mentions_the_merge_queue_in_the_files() -> None:
+    has_all(_raw(), "bull queue")
+
+
+def test_never_merge_a_feature_branch_into_the_trunk_by_hand() -> None:
+    has_all(
+        section(r"^never"),
+        "never merge a feature branch into the trunk by hand",
+        "bull queue run",
     )
 
 
