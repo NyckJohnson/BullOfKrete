@@ -360,6 +360,16 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   merge guard accepts that module pass for a merge into the feature branch. The first build and
   adoptions keep the full-suite rule. The full suite runs once, at the feature's acceptance
   (`bull gates --all` on the feature branch), before the merge to the trunk.
+- merge-queue-and-night-run (accepted 2026-12-02): accepting a feature no longer runs the full
+  suite or merges. `bull feature accept` commits on the feature branch and the trunk and leaves the
+  branch in the merge queue. `bull queue` lists it; `queue move`/`remove` reorder and take entries
+  out (`queue fix` brings a removed one back); `queue run [<slug>]` merges each branch onto
+  `queue/<date>/<slug>` from the trunk, merges the bookkeeping files itself, runs `bull gates
+  --all`, and on a pass fast-forwards the trunk and tags `feature/<slug>/accepted`; a failure or
+  conflict stays queued and is reported. `bull queue fix <slug>` reopens a failed branch at stage 6
+  with the trunk merged in. `bull feature start --from <queued slug>` builds on a queued branch;
+  bases run first and their dependents are held when they fail. New module mergequeue; new
+  `Git.stage`. Journeys 4 (changed) and 15 (new). The night run is its own feature, `night-run`.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the

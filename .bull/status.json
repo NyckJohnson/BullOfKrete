@@ -18,7 +18,8 @@
       "outline-approved",
       "setup",
       "skeleton",
-      "ui-approved"
+      "ui-approved",
+      "accepted"
     ],
     "slug": "merge-queue-and-night-run",
     "stage": 6
@@ -1428,39 +1429,7 @@
     }
   ],
   "pause": null,
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "mocks-check"
-      },
-      {
-        "done": true,
-        "name": "journey-4"
-      },
-      {
-        "done": true,
-        "name": "journey-15"
-      },
-      {
-        "done": true,
-        "name": "journeys-all"
-      },
-      {
-        "done": true,
-        "name": "app-review"
-      },
-      {
-        "done": true,
-        "name": "fixes"
-      },
-      {
-        "done": false,
-        "name": "hands-on"
-      }
-    ],
-    "label": "verify"
-  },
+  "plan": null,
   "stage": 6,
   "waiting": null
 }
