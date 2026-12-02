@@ -71,6 +71,18 @@ def test_help_mentions_the_options_and_subcommands_of_the_table(fragment: str) -
     assert fragment in render_help()
 
 
+def test_help_open_line_lists_the_tmux_option() -> None:
+    open_lines = [
+        line.strip()
+        for line in render_help().splitlines()
+        if line.strip().startswith("bull open")
+    ]
+
+    assert open_lines == [
+        "bull open [path] [--tmux] [--print-command] [-- <provider args>]"
+    ]
+
+
 def test_help_mentions_the_stack_subcommands() -> None:
     text = render_help()
 
