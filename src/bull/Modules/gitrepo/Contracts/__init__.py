@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -40,3 +41,7 @@ class Git(Protocol):
     def fast_forward(self, root: Path, branch: str, to: str) -> None: ...
     def is_ancestor(self, root: Path, a: str, b: str) -> bool: ...
     def merge_base(self, root: Path, a: str, b: str) -> str | None: ...
+    def stage(self, root: Path, paths: Sequence[str]) -> None:
+        """Run `git add -- <paths>`; during a merge this marks a conflicted path
+        resolved. An empty `paths` does nothing. Raises `GitError` if git fails."""
+        ...

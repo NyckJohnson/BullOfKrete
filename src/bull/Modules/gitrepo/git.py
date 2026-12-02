@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from bull.Modules.foundation.Contracts import Runner, RunResult
@@ -293,3 +294,8 @@ class LiveGit(Git):
         if result.returncode == 1:  # no common ancestor
             return None
         raise _failure(result)
+
+    def stage(self, root: Path, paths: Sequence[str]) -> None:
+        if not paths:
+            return
+        self._run(root, "add", "--", *paths)

@@ -29,4 +29,5 @@ Git.def merge_text(root: Path, base: str, ours: str, theirs: str) -> tuple[str, 
 Git.def fast_forward(root: Path, branch: str, to: str) -> None
 Git.def is_ancestor(root: Path, a: str, b: str) -> bool
 Git.def merge_base(root: Path, a: str, b: str) -> str | None
+Git.def stage(root: Path, paths: Sequence[str]) -> None
 ```

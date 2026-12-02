@@ -841,9 +841,8 @@ def test_stage_stages_only_the_paths_given(git: LiveGit, repo: Path) -> None:
     write(repo, "c.txt")
     git.stage(repo, ["b.txt"])
     assert sh(repo, "diff", "--cached", "--name-only") == "b.txt"
-    status = sh(repo, "status", "--porcelain")
-    assert " M a.txt" in status
-    assert "?? c.txt" in status
+    assert sh(repo, "diff", "--name-only") == "a.txt"
+    assert sh(repo, "ls-files", "--others", "--exclude-standard") == "c.txt"
 
 
 def test_stage_accepts_several_paths_in_subfolders(git: LiveGit, repo: Path) -> None:

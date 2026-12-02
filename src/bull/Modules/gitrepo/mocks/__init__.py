@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+from collections.abc import Sequence
 from pathlib import Path
 
 from bull.Modules.gitrepo.Contracts import Git, GitError
@@ -163,3 +164,6 @@ class MockGit(Git):
     def merge_base(self, root: Path, a: str, b: str) -> str | None:
         self.calls.append(("merge_base", (root, a, b)))
         return self.base_sha
+
+    def stage(self, root: Path, paths: Sequence[str]) -> None:
+        self.calls.append(("stage", (root, list(paths))))
