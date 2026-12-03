@@ -614,7 +614,12 @@ class _LiveWiring:
             MergeGuard(
                 self.git, LivePassRecords(self.files, self.clock), refs, store, events
             ),
-            Protection(self.parts, settings),
+            Protection(
+                self.parts,
+                settings,
+                store,
+                LiveLookFiles(self.registry, self.parts, settings),
+            ),
             events,
             self.files,
             sessions,

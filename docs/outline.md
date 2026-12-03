@@ -2773,8 +2773,8 @@ the `python_service` stack.)
     and style files: <path>" (the path relative to the app root when it is inside it), with the
     fix "accept or discard the tweak first (`bull tweak accept` / `bull tweak discard`)". The
     memo `docs/outline.md` and the briefs `docs/features/*.md` stay editable (the orchestrator
-    keeps notes during rounds). The code-writer test rule above still applies. Blocks append
-    `hook_block`.
+    keeps notes during rounds). The code-writer test rule above still applies (and is checked
+    first). Like the other protection blocks, it appends no event.
   - BEFORE_READ: agent `test-writer` or `code-writer` reading a path inside the reference folder →
     block.
   - The reference rules apply only when the reference folder exists.
@@ -3753,3 +3753,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-02: feature tweak-flow, tweak unit 3 — the memo had `bull tweak accept` print the next step from `status next`, but the tweak cli's `register(commands, tweaks)` has no status access; the line is dropped (orchestrator, a spec inconsistency): `/bull:tweak` already says what follows accept. tweak (cli.py) only; no contract change.
 - 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `bull tweak start --part <unknown>` is refused naming the known parts; `accept` refuses a part whose source folder resolves outside the app root. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
 - 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `accept` refuses when the memo file can't be read; tweak commands refuse in a repository with no commit. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, hooks unit 2 — the tweak edit block appends no `hook_block` event, like the other protection blocks (`Protection` has no event log; only the merge guard logs blocks); the memo line that said otherwise was an outline slip, corrected by the orchestrator. Wiring passes `Protection` the status store and `LiveLookFiles` (minimal composition-root edit in cli wiring.py). hooks (protection.py), cli (wiring.py); no contract change.
