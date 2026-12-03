@@ -943,3 +943,52 @@ def test_feature_defensive_listing_comes_before_acceptance() -> None:
         "on acceptance",
         "bull status checkpoint accepted",
     )
+
+
+# --- tweak-flow (feature tweak-flow) -----------------------------------------------------
+
+
+def _section(name: str, start: str, end: str) -> str:
+    norm = _norm(_body(name))
+    a = norm.find(start.lower())
+    assert a >= 0, f"{name}: no section starting {start!r}"
+    b = norm.find(end.lower(), a + len(start))
+    return norm[a:] if b < 0 else norm[a:b]
+
+
+def _recommends_tweak(section: str) -> None:
+    assert "/bull:tweak" in section, "section does not name /bull:tweak"
+    assert "look" in section, "section does not say the feedback is about the look"
+
+
+def test_prototype_feedback_step_recommends_tweak_for_look_only_feedback() -> None:
+    _recommends_tweak(_section("prototype", "6. ask the human to try", "7. "))
+
+
+def test_prototype_tweak_recommendation_gives_quicker_rounds_and_tested_loop() -> None:
+    s = _section("prototype", "6. ask the human to try", "7. ")
+    assert "quicker" in s and "tested loop" in s
+
+
+def test_verify_hands_on_step_recommends_tweak_for_look_only_feedback() -> None:
+    _recommends_tweak(_section("verify", "8. hands-on", "9. "))
+
+
+def test_verify_tweak_recommendation_gives_quicker_rounds_and_tested_loop() -> None:
+    s = _section("verify", "8. hands-on", "9. ")
+    assert "quicker" in s and "tested loop" in s
+
+
+def test_feature_prototype_stage_names_tweak_for_look_only_feedback() -> None:
+    _recommends_tweak(_section("feature", "### 3.4 prototype", "### 3.5"))
+
+
+def test_feature_verify_stage_names_tweak_for_look_only_feedback() -> None:
+    _recommends_tweak(_section("feature", "### 3.6 verify", "## fix a queued"))
+
+
+def test_feature_says_a_standalone_tweak_is_continued_with_tweak_not_here() -> None:
+    assert any(
+        "/bull:tweak" in x and "stand-alone" in x and "not" in x
+        for x in sentences("feature")
+    )
