@@ -38,6 +38,10 @@ run the gates, and walk the human through the result.
    - **A protocol change** (a module's contract has to change): this is checkpoint 3. Explain the
      change, the reason for it and the affected modules, following **Asking the human**. Apply it
      only after approval, memo first: update the memo, then the contract, then the screens.
+
+   During a feature (the app is already accepted), when the feedback is only about the look,
+   recommend `/bull:tweak` instead: quicker rounds with no gates between them, and the tested loop
+   after the human accepts the look.
 7. Repeat step 6 until the human approves the flow. Then:
    1. Run `bull status checkpoint ui-approved`.
    2. Run `bull status plan prototype --clear`.

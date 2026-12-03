@@ -415,6 +415,47 @@ def test_screen_builder_keeps_business_logic_out_of_views() -> None:
     has_all("screen-builder", "business logic")
 
 
+def _screen_builder_tweak() -> str:
+    """Normalised text of the `MODE: tweak` section (heading containing it, to the next `## `)."""
+    m = re.search(
+        r"^##[^\n]*MODE: tweak[^\n]*$(.*?)(?=^##[ \t]|\Z)",
+        _body("screen-builder"),
+        re.DOTALL | re.MULTILINE,
+    )
+    assert m, "screen-builder: no section whose heading names MODE: tweak"
+    return _norm(m.group(0))
+
+
+def _tweak_has(*terms: str) -> None:
+    text = _screen_builder_tweak()
+    missing = [t for t in terms if t.lower() not in text]
+    assert not missing, f"screen-builder MODE: tweak section missing {missing}"
+
+
+def test_screen_builder_tweak_mode_changes_only_the_files_the_change_needs() -> None:
+    _tweak_has("only the files", "change")
+
+
+def test_screen_builder_tweak_mode_touches_only_look_files() -> None:
+    _tweak_has("look files", "hook")
+
+
+def test_screen_builder_tweak_mode_writes_no_view_models_or_logic() -> None:
+    _tweak_has("view model", "logic")
+
+
+def test_screen_builder_tweak_mode_runs_no_gates_and_no_tests() -> None:
+    _tweak_has("no gates", "no tests")
+
+
+def test_screen_builder_tweak_mode_reports_the_files_changed() -> None:
+    _tweak_has("report", "files changed")
+
+
+def test_screen_builder_tweak_mode_blocked_with_question_when_logic_is_needed() -> None:
+    _tweak_has("blocked", "question:", "logic")
+
+
 # --- test-writer -------------------------------------------------------------------------
 
 

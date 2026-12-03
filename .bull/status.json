@@ -918,8 +918,14 @@
       "name": "plugin_text",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
-      "state": "pending",
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-12-03T05:20:44.404199Z"
+      },
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -933,13 +939,13 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "orchestrator.md"
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 2,
@@ -954,7 +960,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 3,
           "files": [
             "commands/prototype.md",
             "commands/build.md",
@@ -963,7 +969,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -975,7 +981,7 @@
           ],
           "kind": "code",
           "number": 5,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -987,7 +993,7 @@
           ],
           "kind": "code",
           "number": 6,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -1011,13 +1017,13 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/tweak.md"
           ],
           "kind": "code",
           "number": 9,
-          "state": "pending"
+          "state": "done"
         }
       ]
     },

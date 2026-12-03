@@ -31,6 +31,7 @@ COMMAND_NAMES = [
     "skeleton",
     "stack",
     "status",
+    "tweak",
     "verify",
 ]
 COMMAND_PATHS = [f"commands/{c}.md" for c in COMMAND_NAMES]
@@ -45,6 +46,7 @@ TOP_LEVEL = {
     "status",
     "feature",
     "queue",
+    "tweak",
     "adopt",
     "stack",
     "stacks",
@@ -93,6 +95,7 @@ SUBCOMMANDS = {
         "abandon",
     },
     "queue": {"move", "remove", "run", "fix"},
+    "tweak": {"start", "round", "undo", "restart", "accept", "discard", "status"},
     "adopt": {"start", "legacy", "finish", "abandon"},
     "stack": {"detect", "select", "rules", "setup", "check", "run", "install", "test"},
     "part": {"add", "list", "check"},

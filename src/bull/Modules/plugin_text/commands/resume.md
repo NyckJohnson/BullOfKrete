@@ -23,6 +23,8 @@ In an app, follow these steps:
    from its beginning.
 4. **Clear the pause.** Run `bull status resume`.
 5. **Continue.** Run `bull status next` and continue with that stage's command:
+   - **A stand-alone tweak, or open tweak rounds inside a feature** (`next` names `/bull:tweak`):
+     continue with `/bull:tweak`.
    - **A feature is active**: continue with `/bull:feature`, at the feature's stage, on its branch
      (switch branch first if `next` says so).
    - **An adoption is active**: continue with `/bull:adopt`, at the adoption's stage, on `adopt/main`.

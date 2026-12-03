@@ -51,9 +51,19 @@ through them. Add identifiers only: a stable test identifier (and an accessibili
 missing) on each element the journeys touch. Change no layout, text, behavior or structure, and move
 no code. Check with `bull gates --all --skip-coverage`.
 
+## Tweak mode (`MODE: tweak`)
+
+During a tweak round the human tries the app and asks for a change to how it looks; your brief gives
+that change. Change only the files the requested change needs, and only look files: views and
+styles, the files the stack's `tweak_glob` names (a hook blocks the rest). Write no view models or
+logic. Run no gates and no tests: the human checks the result by trying the app. Report the files
+changed. When the change needs logic (a view model, a rule, data or navigation), return `blocked`
+with a `QUESTION:` saying so, instead of working around it.
+
 ## Check before returning
 
-Run `bull gates --all --skip-coverage`. Return `done` only if it passes.
+Run `bull gates --all --skip-coverage`. Return `done` only if it passes. In tweak mode, skip this
+check.
 
 ## Rules
 

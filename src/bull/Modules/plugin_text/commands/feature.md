@@ -28,7 +28,7 @@ current branch.
 Run `bull status next`.
 
 - **An active feature**: continue it at its stage, in step 3. If `next` says to switch branch, switch
-  branch first.
+  branch first. A stand-alone tweak is continued with `/bull:tweak`, not here.
 - **The app is not accepted yet, or an adoption is active**: the ideas stay queued. Tell the human
   so (a feature can start only after the app is accepted, or after the adoption finishes) and stop.
 - **No active feature**: show the queue with `bull feature list` and confirm with the human which
@@ -120,6 +120,8 @@ when its step has nothing to do.
 3. Otherwise run `bull status checkpoint ui-approved` with a note in the commit message that nothing
    changed on screen, commit, and tag.
 
+For feedback that is only about the look, `/bull:tweak` runs quick rounds at this stage.
+
 ### 3.5 Build
 
 Run `bull status stage 5` and the Stage 5 loop, as `/bull:build` does; it already uses the
@@ -140,6 +142,7 @@ scope".
      added since the trunk (the feature's start), not since the `app-accepted` tag. Ask whether to
      remove any auto-approved (defensive) case, and route each removal through the owning module,
      as `/bull:verify`'s step 8 does.
+   - At hands-on, for feedback that is only about the look, `/bull:tweak` runs quick rounds here.
 
    Do not run `/bull:verify`'s acceptance (the `app-accepted` checkpoint and tag) or its
    first-release backlog step; the feature's own acceptance below replaces them.

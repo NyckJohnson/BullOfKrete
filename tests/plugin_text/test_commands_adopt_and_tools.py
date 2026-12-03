@@ -502,6 +502,18 @@ def test_resume_continues_an_adoption_with_adopt_on_adopt_main() -> None:
     has_all("resume", "/bull:adopt", "adopt/main")
 
 
+def test_resume_continues_a_stand_alone_tweak_or_open_tweak_rounds_with_tweak() -> None:
+    norm = _norm(_body("resume"))
+    start = norm.find("continue.")
+    assert start >= 0, "resume: Continue step missing"
+    step = norm[start:]
+    assert "/bull:tweak" in step, "resume: Continue step lacks /bull:tweak"
+    near = step[max(0, step.find("/bull:tweak") - 300) : step.find("/bull:tweak") + 100]
+    assert "tweak" in near
+    assert "stand-alone" in near or "stand alone" in near
+    assert "round" in near
+
+
 def test_resume_takes_a_contract_approval_wait_to_the_human_first() -> None:
     has_all("resume", "approval", "human first")
 
