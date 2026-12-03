@@ -50,6 +50,7 @@ LEGEND = f"{SRC}/Modules/display/Views/legend.fx"
 COUNTER_VIEW = f"{SRC}/Modules/counter/Views/main.fx"
 COLORS = f"{SRC}/Assets/colors.fx"
 OUTLINE = "docs/outline.md"
+LOGIC = f"{SRC}/Modules/display/display.fx"
 
 MEMO = """# Memo
 
@@ -496,13 +497,13 @@ def test_round_refuses_when_nothing_changed(rig: Rig) -> None:
 def _changed_rig(tmp_path: Path) -> Rig:
     """Two look files changed since the rounds opened: board existed before, legend is new."""
     rig = Rig(tmp_path)
-    rig.git.changed = [BOARD, LEGEND, OUTLINE]
+    rig.git.changed = [BOARD, LEGEND, LOGIC]
     rig.write(BOARD, "new board")
     rig.write(LEGEND, "new legend")
-    rig.write(OUTLINE, "the memo")
+    rig.write(LOGIC, "the logic")
     for before in (ROUND2_BEFORE, START):
         rig.git.files_at[(before, BOARD)] = f"board at {before[:4]}"
-        rig.git.files_at[(before, OUTLINE)] = "an old memo"
+        rig.git.files_at[(before, LOGIC)] = "an old logic"
     return rig
 
 
@@ -528,7 +529,7 @@ def test_undo_deletes_a_look_file_that_did_not_exist_before(tmp_path: Path) -> N
 def test_undo_leaves_other_files_alone(tmp_path: Path) -> None:
     rig = _changed_rig(tmp_path)
     rig.tweaks.undo()
-    assert rig.current_text(OUTLINE) == "the memo"
+    assert rig.current_text(LOGIC) == "the logic"
 
 
 def test_undo_drops_the_last_round_and_commits(tmp_path: Path) -> None:
@@ -566,7 +567,7 @@ def test_restart_puts_back_the_look_files_as_when_the_rounds_opened(
     rig.tweaks.restart()
     assert rig.current_text(BOARD) == f"board at {START[:4]}"
     assert rig.current_text(LEGEND) is None
-    assert rig.current_text(OUTLINE) == "the memo"
+    assert rig.current_text(LOGIC) == "the logic"
     assert ("show_file", (rig.app.root, START, BOARD)) in rig.git.calls
 
 
@@ -673,7 +674,7 @@ def test_accept_lists_touched_files_outside_the_modules(rig: Rig) -> None:
     rig.git.changed = [BOARD, COLORS]
     done = rig.tweaks.accept()
     assert done.outside_modules == (COLORS,)
-    assert done.touched == (BOARD, COLORS)
+    assert done.touched == (COLORS, BOARD)
     assert done.reopened == {"display": (2,)}
     reopens = [a for n, a in rig.store.calls if n == "reopen"]
     assert reopens == [("display", ("Views/board.fx",))]
@@ -803,7 +804,7 @@ def test_discard_inside_a_feature_puts_back_every_look_file_and_closes(
     assert slug == "bolder-board"
     assert rig.current_text(BOARD) == f"board at {START[:4]}"
     assert rig.current_text(LEGEND) is None
-    assert rig.current_text(OUTLINE) == "the memo"
+    assert rig.current_text(LOGIC) == "the logic"
     assert rig.store.status.tweak is None
     assert rig.commits() == ["tweak(bolder-board): discard"]
     assert [n for n, _ in rig.git.calls if n == "switch"] == []
