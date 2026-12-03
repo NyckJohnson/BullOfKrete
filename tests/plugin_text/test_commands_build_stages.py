@@ -961,8 +961,19 @@ def _recommends_tweak(section: str) -> None:
     assert "look" in section, "section does not say the feedback is about the look"
 
 
+def _recommends_tweak_with_condition(section: str) -> None:
+    assert "/bull:tweak" in section, "section does not name /bull:tweak"
+    assert re.search(r"\blook\b", section), "section never says the look"
+    holding = [x for x in re.split(r"(?<=[.!?])\s+", section) if "/bull:tweak" in x]
+    assert any("feature" in x or "accepted" in x for x in holding), (
+        "the /bull:tweak sentence does not state when tweaks are available"
+    )
+
+
 def test_prototype_feedback_step_recommends_tweak_for_look_only_feedback() -> None:
-    _recommends_tweak(_section("prototype", "6. ask the human to try", "7. "))
+    _recommends_tweak_with_condition(
+        _section("prototype", "6. ask the human to try", "7. ")
+    )
 
 
 def test_prototype_tweak_recommendation_gives_quicker_rounds_and_tested_loop() -> None:
@@ -971,7 +982,7 @@ def test_prototype_tweak_recommendation_gives_quicker_rounds_and_tested_loop() -
 
 
 def test_verify_hands_on_step_recommends_tweak_for_look_only_feedback() -> None:
-    _recommends_tweak(_section("verify", "8. **hands-on", "9. "))
+    _recommends_tweak_with_condition(_section("verify", "8. **hands-on", "9. "))
 
 
 def test_verify_tweak_recommendation_gives_quicker_rounds_and_tested_loop() -> None:
