@@ -420,3 +420,43 @@ def test_open_tweak_does_not_affect_reads(tmp_path: Path) -> None:
         store=_open_tweak(),
     )
     assert not blocked.allow
+
+
+def test_memo_exemption_cannot_be_reached_by_traversal(tmp_path: Path) -> None:
+    decision = _check(
+        tmp_path,
+        HookKind.BEFORE_EDIT,
+        None,
+        tmp_path / "docs" / "features" / ".." / ".." / _NOT_LOOK,
+        store=_open_tweak(),
+    )
+    assert not decision.allow
+
+
+@pytest.mark.parametrize("rel", ["docs/features/sub/x.md", "docs/features/notes.txt"])
+def test_only_markdown_briefs_directly_in_docs_features_are_exempt(
+    tmp_path: Path, rel: str
+) -> None:
+    decision = _check(
+        tmp_path, HookKind.BEFORE_EDIT, None, tmp_path / rel, store=_open_tweak()
+    )
+    assert not decision.allow
+    assert rel in decision.message
+
+
+def test_relative_look_path_resolves_from_the_event_cwd(tmp_path: Path) -> None:
+    decision = _check(tmp_path, HookKind.BEFORE_EDIT, None, _LOOK, store=_open_tweak())
+    assert decision.allow
+
+
+def test_relative_non_look_path_is_blocked_with_its_app_relative_path(
+    tmp_path: Path,
+) -> None:
+    decision = _check(
+        tmp_path, HookKind.BEFORE_EDIT, None, _NOT_LOOK, store=_open_tweak()
+    )
+    assert not decision.allow
+    assert (
+        f"a tweak edits only view and style files: {_NOT_LOOK.as_posix()}"
+        in decision.message
+    )
