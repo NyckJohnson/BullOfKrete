@@ -129,3 +129,30 @@ def test_guide_files_are_non_empty_and_finished(name: str) -> None:
 def test_readers_define_every_required_function(stack: Stack) -> None:
     for fn in ("contract_declarations", "test_results", "uncovered", "check"):
         assert callable(getattr(stack.readers, fn))
+
+
+def test_manifest_declares_tweak_glob_for_views(stack: Stack) -> None:
+    assert tuple(stack.manifest.tweak_glob) == ("Modules/*/Views/*.fx",)
+
+
+def test_manifest_lists_screen_builder_agent(stack: Stack) -> None:
+    assert "screen-builder" in stack.manifest.agents
+
+
+def _screen_builder_section() -> str:
+    text = (_FOLDER / "rules.md").read_text()
+    match = re.search(
+        r"^## screen-builder\s*$(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
+    )
+    assert match is not None
+    return match.group(1)
+
+
+def test_screen_builder_rules_say_where_views_live() -> None:
+    assert "Modules/<module>/Views/<screen>.fx" in _screen_builder_section()
+
+
+def test_screen_builder_rules_limit_tweak_mode_to_views() -> None:
+    section = _screen_builder_section()
+    assert "MODE: tweak" in section
+    assert "only" in section.lower()

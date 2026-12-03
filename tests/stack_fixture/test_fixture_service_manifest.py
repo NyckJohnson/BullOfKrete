@@ -126,3 +126,7 @@ def test_guide_files_are_non_empty_and_finished(name: str) -> None:
     assert text.strip()
     assert "placeholder" not in text.lower()
     assert "TODO" not in text
+
+
+def test_manifest_has_no_tweak_glob(stack: Stack) -> None:
+    assert tuple(stack.manifest.tweak_glob) == ()

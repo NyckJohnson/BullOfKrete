@@ -10,6 +10,7 @@ kind = "tool"
 maturity = "test"
 source_glob = "*.fx"
 test_glob = ["*.test"]
+tweak_glob = ["Modules/*/Views/*.fx"]
 comment = "#"
 scaffold = ["src", "tests"]
 gitignore = ["results/"]
@@ -21,6 +22,7 @@ agents = [
     "coverage-analyst",
     "journey-test-writer",
     "surveyor",
+    "screen-builder",
 ]
 
 [settings.source_dir]
