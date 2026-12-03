@@ -373,6 +373,13 @@ def test_start_with_an_unknown_part_names_the_known_parts(tmp_path: Path) -> Non
     assert "web" in caught.value.message
 
 
+def test_start_refuses_a_repository_with_no_commit(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, slug="login", standalone=False, tweak_open=False)
+    del rig.git.heads["HEAD"]
+    error = refused(rig, rig.tweaks.start, "the repository has no commit yet")
+    assert "commit once" in error.fix
+
+
 def test_start_with_a_part_opens_the_rounds_for_that_part(tmp_path: Path) -> None:
     rig = _standalone_start_rig(tmp_path)
     rig.parts.parts.append(
@@ -809,6 +816,14 @@ def test_accept_refuses_a_source_folder_outside_the_app(tmp_path: Path) -> None:
     ]
     rig.git.changed = [BOARD]
     refused(rig, rig.tweaks.accept, "the app part's source folder is outside the app")
+
+
+def test_accept_refuses_when_the_memo_cannot_be_read(rig: Rig) -> None:
+    rig.git.changed = [BOARD]
+    del rig.files.texts[rig.app.memo_file]
+    error = refused(rig, rig.tweaks.accept, "is missing")
+    assert str(rig.app.memo_file) in error.message
+    assert "git" in error.fix
 
 
 def test_accept_refuses_a_look_file_no_unit_holds(rig: Rig) -> None:
