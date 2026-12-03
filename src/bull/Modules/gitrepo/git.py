@@ -301,6 +301,22 @@ class LiveGit(Git):
         self._run(root, "add", "--", *paths)
 
     def dirty_paths(self, root: Path) -> list[str]:
-        raise NotImplementedError(
-            f"{type(self).__name__}.dirty_paths (feature tweak-flow)"
-        )
+        out = self._run(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+        # Each entry is "XY <path>\0"; a rename or copy (X or Y is R/C) is followed by
+        # its original path as one more NUL-terminated field. Porcelain paths are
+        # relative to the repository root and use "/" separators.
+        fields = out.split("\0")
+        paths: set[str] = set()
+        index = 0
+        while index < len(fields):
+            entry = fields[index]
+            index += 1
+            if len(entry) < 4:  # the empty field after the final NUL
+                continue
+            status, path = entry[:2], entry[3:]
+            paths.add(path)
+            if "R" in status or "C" in status:
+                if index < len(fields) and fields[index]:
+                    paths.add(fields[index])
+                index += 1
+        return sorted(paths)
