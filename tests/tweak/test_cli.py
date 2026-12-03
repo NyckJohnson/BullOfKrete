@@ -80,6 +80,13 @@ def test_register_does_not_call_the_provider(rig: Rig) -> None:
     assert rig.provided == 0
 
 
+def test_tweak_without_a_subcommand_fails(rig: Rig) -> None:
+    with pytest.raises(SystemExit) as caught:
+        rig.parser.parse_args(["tweak"])
+    assert caught.value.code != 0
+    assert rig.provided == 0
+
+
 def test_a_command_calls_the_provider_once(rig: Rig) -> None:
     rig.run("undo")
     assert rig.provided == 1

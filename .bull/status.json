@@ -750,14 +750,14 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "tweaks.py",
             "cli.py"
           ],
           "kind": "code",
           "number": 3,
-          "state": "tests"
+          "state": "done"
         }
       ]
     },

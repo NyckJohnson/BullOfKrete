@@ -313,6 +313,17 @@ def test_standalone_start_refuses_without_a_title(tmp_path: Path) -> None:
     refused(rig, rig.tweaks.start, "give a title for a stand-alone tweak")
 
 
+def test_standalone_start_needs_the_trunk(tmp_path: Path) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    rig.git.branch = "other"
+    rig.git.branches.add("other")
+    refused(
+        rig,
+        lambda: rig.tweaks.start("Bolder board"),
+        f"switch to {rig.refs.trunk()} first",
+    )
+
+
 def test_start_refuses_a_dirty_tree(tmp_path: Path) -> None:
     rig = _standalone_start_rig(tmp_path)
     rig.git.clean = False
