@@ -336,7 +336,9 @@ class MockStatusStore(StatusStore):
         self.calls.append(("set_rounds", (tuple(rounds),)))
         if self.error is not None:
             raise self.error
-        current = self.status.tweak or sample_tweak()
+        current = self.status.tweak
+        if current is None:
+            raise StatusError("no tweak rounds are open")
         self.status = replace(self.status, tweak=replace(current, rounds=tuple(rounds)))
         return self.status
 
@@ -344,6 +346,8 @@ class MockStatusStore(StatusStore):
         self.calls.append(("close_tweak", ()))
         if self.error is not None:
             raise self.error
+        if self.status.tweak is None:
+            raise StatusError("no tweak rounds are open")
         self.status = replace(self.status, tweak=None)
         return self.status
 
