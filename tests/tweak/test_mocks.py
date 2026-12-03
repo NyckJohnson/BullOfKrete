@@ -251,3 +251,33 @@ def test_injected_error_is_raised_by_start() -> None:
     tweaks.error = BullError("boom", "fix it")
     with pytest.raises(BullError, match="boom"):
         tweaks.start("T")
+
+
+def test_is_look_file_gives_the_same_answer_for_absolute_and_relative_paths() -> None:
+    look = MockLookFiles()
+    app = sample_layout()
+    rel = Path("src/app/Modules/a/Views/x.fx")
+    assert look.is_look_file(app, rel, "app") is True
+    assert look.is_look_file(app, app.root / rel, "app") is True
+    other = Path("src/app/Modules/a/x.py")
+    assert look.is_look_file(app, app.root / other, "app") is False
+
+
+def test_is_look_file_resolves_dotdot_against_the_app_root() -> None:
+    look = MockLookFiles()
+    app = sample_layout()
+    assert (
+        look.is_look_file(app, Path("src/x/../app/Modules/a/Views/x.fx"), "app") is True
+    )
+    assert look.is_look_file(app, Path("src/app/Modules/../../x/y.fx"), "app") is False
+    assert (
+        look.is_look_file(app, Path("../outside/src/app/Modules/a/Views/x.fx"), "app")
+        is False
+    )
+
+
+def test_is_look_file_is_false_for_an_absolute_path_outside_the_app() -> None:
+    look = MockLookFiles()
+    app = sample_layout()
+    outside = app.root.parent / "elsewhere" / "src/app/Modules/a/Views/x.fx"
+    assert look.is_look_file(app, outside, "app") is False

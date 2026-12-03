@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import fnmatch
+import os
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -48,8 +49,48 @@ def sample_accepted() -> TweakAccepted:
     )
 
 
+def _segment_matches(glob: str, name: str) -> bool:
+    """One path segment against one glob segment: `*` within the segment, case-sensitive."""
+    pattern = "".join(".*" if ch == "*" else re.escape(ch) for ch in glob)
+    return re.fullmatch(pattern, name) is not None
+
+
+def _glob_matches(globs: list[str], parts: list[str]) -> bool:
+    """Segment-by-segment match; `**` stands for any number of segments, none included."""
+    if not globs:
+        return not parts
+    first, rest = globs[0], globs[1:]
+    if first == "**":
+        return any(_glob_matches(rest, parts[i:]) for i in range(len(parts) + 1))
+    if not parts:
+        return False
+    return _segment_matches(first, parts[0]) and _glob_matches(rest, parts[1:])
+
+
+def _app_relative(root: Path, path: Path) -> Path | None:
+    """`path` (absolute, or relative to `root`) with `..` resolved lexically, relative to `root`.
+
+    None when it lies outside `root`. No filesystem access, so symlinks are not followed.
+    """
+    full = path if path.is_absolute() else root / path
+    normal = Path(os.path.normpath(full))
+    base = Path(os.path.normpath(root))
+    try:
+        return normal.relative_to(base)
+    except ValueError:
+        return None
+
+
 class MockLookFiles(LookFiles):
-    """Look files by `patterns` (fnmatch, relative to `source_dir`), the same for every part."""
+    """Look files by `globs`, relative to `source_dir` (app-relative), the same for every part.
+
+    A path may be absolute or relative to the app root; `..` is resolved lexically against the
+    app root first, and a path outside the app is never a look file.
+
+    Matching follows the spec: segment by segment, `*` within one segment, `**` any number of
+    segments (none included), case-sensitive. No patterns, or a path outside `source_dir`, is
+    never a look file. `error`, when set, is raised by every call first.
+    """
 
     def __init__(self) -> None:
         self.globs: tuple[str, ...] = ("Modules/*/Views/*.fx",)
@@ -67,19 +108,35 @@ class MockLookFiles(LookFiles):
         self.calls.append(("is_look_file", (app, path, part)))
         if self.error is not None:
             raise self.error
-        text = path.as_posix()
-        prefix = f"{self.source_dir}/"
-        if not text.startswith(prefix):
+        rel = _app_relative(app.root, path)
+        if rel is None:
             return False
-        rest = text[len(prefix) :]
-        return any(fnmatch.fnmatchcase(rest, glob) for glob in self.globs)
+        parts = list(rel.parts)
+        prefix = list(Path(self.source_dir).parts)
+        if parts[: len(prefix)] != prefix:
+            return False
+        rest = parts[len(prefix) :]
+        return any(_glob_matches(glob.split("/"), rest) for glob in self.globs)
+
+
+_NOT_OPEN = ("no tweak rounds are open", "`bull tweak start`")
 
 
 class MockTweaks(Tweaks):
-    """Keeps a `TweakInfo` in memory; `error` makes every call raise it."""
+    """Keeps a `TweakInfo` in memory and applies the spec's state refusals.
 
-    def __init__(self, info: TweakInfo | None = None) -> None:
-        self.current: TweakInfo | None = info if info is not None else sample_info()
+    `MockTweaks(info)` opens that tweak; `MockTweaks()` opens `sample_info()`;
+    `MockTweaks(open=False)` starts with no tweak open. Commands refuse as the spec says when no
+    tweak is open, when `start` finds one already open, when `undo` or `restart` find no rounds,
+    and when `accept` finds nothing touched. It doesn't model refusals that depend on app or git
+    state (an adoption, a title during an active feature, a dirty tree, unknown parts, non-look
+    files in a round). `error`, when set, is raised by every call before anything else.
+    """
+
+    def __init__(self, info: TweakInfo | None = None, open: bool = True) -> None:
+        self.current: TweakInfo | None = None
+        if open:
+            self.current = info if info is not None else sample_info()
         self.accepted = sample_accepted()
         self.error: BullError | None = None
         self.calls: list[tuple[str, tuple[object, ...]]] = []
@@ -89,11 +146,17 @@ class MockTweaks(Tweaks):
             raise self.error
 
     def _open(self) -> TweakInfo:
-        return self.current if self.current is not None else sample_info()
+        if self.current is None:
+            raise BullError(*_NOT_OPEN)
+        return self.current
 
     def start(self, title: str | None = None, part: str | None = None) -> TweakInfo:
         self.calls.append(("start", (title, part)))
         self._raise()
+        if self.current is not None:
+            raise BullError(
+                "tweak rounds are already open: accept or discard them first"
+            )
         base = sample_info()
         self.current = replace(
             base,
@@ -117,18 +180,28 @@ class MockTweaks(Tweaks):
         self.calls.append(("undo", ()))
         self._raise()
         info = self._open()
+        if not info.rounds:
+            raise BullError("no round to undo")
         self.current = replace(info, rounds=info.rounds[:-1])
         return self.current
 
     def restart(self) -> TweakInfo:
         self.calls.append(("restart", ()))
         self._raise()
-        self.current = replace(self._open(), rounds=(), touched=())
+        info = self._open()
+        if not info.rounds:
+            raise BullError("nothing to start over")
+        self.current = replace(info, rounds=(), touched=())
         return self.current
 
     def accept(self) -> TweakAccepted:
         self.calls.append(("accept", ()))
         self._raise()
+        info = self._open()
+        if not info.touched:
+            raise BullError(
+                "nothing changed since the tweak started: run `bull tweak discard`"
+            )
         self.current = None
         return self.accepted
 
