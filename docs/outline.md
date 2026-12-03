@@ -2492,9 +2492,10 @@ the `python_service` stack.)
     `start` needs open rounds ("no tweak rounds are open", fix "`bull tweak start`") and the
     current branch `feature/<slug>/main` of the active feature ("switch to <branch> first").
   - start(title, part): the part: `part`, or the only part; in an app with parts and no `part` →
-    refused ("say which part: `--part <name>`"). Its stack has no `tweak_glob` → refused ("the
-    <stack> stack declares no look files (`tweak_glob`), so it can't be tweaked"). Tree not clean →
-    refused ("commit first"). All refusals are checked before any write.
+    refused ("say which part: `--part <name>`"); a `part` that isn't a part of the app → refused
+    ("no part named …", listing the known parts) (auto-approved, defensive). Its stack has no
+    `tweak_glob` → refused ("the <stack> stack declares no look files (`tweak_glob`), so it can't
+    be tweaked"). Tree not clean → refused ("commit first"). All refusals are checked before any write.
     - A feature is active: `title` given → refused ("a feature is active (<slug>): run `bull
       tweak start` without a title to tweak inside it"); else on `feature/<slug>/main`,
       `status.open_tweak(head, part)` (its stage refusal applies) and commit `chore(<slug>): tweak
@@ -2526,7 +2527,9 @@ the `python_service` stack.)
     module in the status → refused, nothing written, listing each ("<path>: list it in a new unit
     of <M> in docs/outline.md (`| <file>`), run `bull feature plan`, then accept again"). Touched
     files outside every module folder (e.g. shared assets) need no unit: listed in
-    `outside_modules`. Then, for each module: `status.reopen(M, files)`; the memo
+    `outside_modules`. A part whose source folder resolves outside the app root → refused
+    (`BullError` "the <part> part's source folder is outside the app"), nothing written
+    (auto-approved, defensive). Then, for each module: `status.reopen(M, files)`; the memo
     (`memo_changes.py`) gets `- Changes (<slug>): <files>` in that module's block (after its last
     `- Changes (` line, else after `- Files:`; an existing line for `<slug>` gains the new files,
     sorted, without duplicates); `status.close_tweak()`. Stage: stand-alone → checkpoint
@@ -3744,3 +3747,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-02: feature tweak-flow (split off from faster-gates-for-low-risk-changes) — `/bull:tweak` and `bull tweak …`: quick rounds of look-only changes with no gates between them, one commit per round (`undo` and `restart` put the look files back in new commits; no history rewritten). Look files come from the stack: optional `tweak_glob` in stack.toml (ios views and asset catalogs, react_web views and CSS, the fixture stack's views; python stacks none), and a stack without it can't be tweaked. While rounds are open a `before-edit` hook blocks any edit outside the look files, except the memo and the feature briefs. Usable inside the active feature (stage 4, or stage 6 before acceptance) or stand-alone as a short feature (`bull tweak start "<Title>"`: a tweak backlog item started at stage 4 with `outline-approved`, `setup`, `skeleton` recorded; after accept, the Stage 5 loop for the reopened units, a short verify without hands-on, then the merge queue). Accept reopens the units holding the touched files and writes their `Changes (<slug>)` lines; a touched file in a module folder that no unit lists is refused until the memo lists it; touched files outside every module (shared assets) need no unit. Discard puts everything back (stand-alone: abandons the feature). Settled at the outline: rounds record the head *before* each round (`before`), so the round and its status change are one commit; round refuses any changed file that isn't a look file. New module tweak; new journey 16. Contract changes: gitrepo (`Git.dirty_paths`), stacks (`StackManifest.tweak_glob`), status (`TweakRound`, `Tweak`, `Status.tweak`, `ActiveFeature.standalone_tweak`, `start_feature(tweak=)`, `open_tweak`/`set_rounds`/`close_tweak`), features (`BacklogItem.tweak`, `Backlog.add(tweak=)`, `FeatureCycle.start(tweak=)`). gitrepo, stacks, status, features, tweak (new), hooks, plugin_text, cli, stack_fixture, stack_ios, stack_react_web — approved by Nicholas Johnson
 - 2026-12-02: feature tweak-flow, tweak unit 2 — auto-approved (defensive): `add_changes` skips a module mapped to an empty file list (no line added), and refuses a module block with neither a `- Files:` nor a `- Changes (` line (`BullError` naming the module; replaces an unspecified end-of-block fallback). Reviewer confirmed both against the five rules. tweak (memo_changes.py) only; no contract change.
 - 2026-12-02: feature tweak-flow, tweak unit 3 — the memo had `bull tweak accept` print the next step from `status next`, but the tweak cli's `register(commands, tweaks)` has no status access; the line is dropped (orchestrator, a spec inconsistency): `/bull:tweak` already says what follows accept. tweak (cli.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `bull tweak start --part <unknown>` is refused naming the known parts; `accept` refuses a part whose source folder resolves outside the app root. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
