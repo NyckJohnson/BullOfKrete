@@ -95,10 +95,13 @@ class LiveFeatureCycle(FeatureCycle):
     def start(
         self, slug: str | None = None, base: str | None = None, tweak: bool = False
     ) -> BacklogItem:
-        """Starts `slug` (default: the first queued item) on the trunk.
+        """Starts `slug` (default: the first queued item that is not a tweak) on the trunk.
 
-        With `base`, the item records it as its `from`, and the feature branch is created
-        from `feature/<base>/main`, where the same item and status changes are committed.
+        With `tweak`, `slug` must be a queued tweak item, `base` must be absent, and the
+        feature is recorded as a stand-alone tweak; a tweak item started without
+        `tweak` is refused. With `base`, the item records it as its `from`, and the
+        feature branch is created from `feature/<base>/main`, where the same item and
+        status changes are committed.
         Raises `BullError` (before any write) when the app, branch, tree or backlog
         don't allow a start, or `base` is not in the merge queue.
         """
@@ -131,13 +134,28 @@ class LiveFeatureCycle(FeatureCycle):
         items = read_backlog(self._app, self._files)
         queued = [i for i in items if i.state is ItemState.QUEUED]
         if slug is None:
-            if not queued:
+            # Tweak items start only through `bull tweak start`.
+            plain = [i for i in queued if not i.tweak]
+            if not plain:
                 raise BullError(
                     "No feature is queued.", 'Run `bull feature add "<Title>: <desc>"`.'
                 )
-            slug = queued[0].slug
-        elif not any(i.slug == slug for i in queued):
+            slug = plain[0].slug
+        chosen = next((i for i in queued if i.slug == slug), None)
+        if chosen is None:
             raise BullError(f"No queued feature {slug!r}.", "Run `bull feature list`.")
+        if tweak and not chosen.tweak:
+            raise BullError(f"{slug} is not a tweak.", "Run `bull feature start`.")
+        if not tweak and chosen.tweak:
+            raise BullError(
+                f"{slug} is a tweak: start it with `bull tweak start`.",
+                "Run `bull tweak start`.",
+            )
+        if tweak and base is not None:
+            raise BullError(
+                "A tweak starts from the trunk, not from a queued feature.",
+                "Run `bull tweak start` without a base.",
+            )
         branch = _feature_branch(slug)
         if self._git.branch_exists(root, branch):
             raise BullError(
@@ -148,7 +166,10 @@ class LiveFeatureCycle(FeatureCycle):
 
         items, item = self._set_state(items, slug, ItemState.ACTIVE, base)
         # Record the feature first: if the store refuses, the backlog is left untouched.
-        self._store.start_feature(slug)
+        if tweak:
+            self._store.start_feature(slug, True)
+        else:
+            self._store.start_feature(slug)
         write_backlog(self._app, self._files, items)
         # Commit on the trunk first so the feature branch starts with the item active.
         self._git.commit_all(root, f"chore: start feature {slug}")
