@@ -35,6 +35,51 @@ Discuss (human, 2026-12-03):
 - Rounds: one commit per round. "Undo that" reverts the last round's commit; "start over" reverts
   every round back to the tweak's start. No history is rewritten. Touched files = the diff from the
   tweak's start.
-- Open: how a stack declares its view/style files.
+- Look files live in the stack (human, 2026-12-03): a `tweak_glob` list in stack.toml; a stack
+  without it can't be tweaked.
 
 ## Agreed scope
+
+(Draft, for the human's OK at discuss.)
+
+- **Look files.** stack.toml gains an optional `tweak_glob` (patterns relative to the part's
+  `source_dir`): ios `Modules/*/Views/*.swift` and `**/*.xcassets/**`; react_web
+  `Modules/*/Views/**` (`.tsx` and `.css`) and `**/*.css`; the fixture stack gets one for the
+  journeys; python_cli and python_service have none. View models and every other file stay out.
+- **Commands** (`bull tweak …`): `start ["<Title>"]`, `round "<what>"` (commits the round),
+  `undo` (reverts the last round), `restart` (reverts every round back to the start), `accept`,
+  `discard`, `status` *json*.
+  - Inside the active feature (its stage 4, or stage 6 before acceptance): `bull tweak start`
+    with no title opens rounds on the feature branch.
+  - With no feature active: `bull tweak start "<Title>"` adds a backlog item and starts it as a
+    feature with the outline, setup and skeleton checkpoints recorded, at stage 4, on
+    `feature/<slug>/main`; the backlog item is marked as a tweak.
+  - Refused: on a stack (or, in an app with parts, a part) with no `tweak_glob`; with a feature
+    active at another stage; during an adoption; before `app-accepted`; while rounds are already
+    open.
+- **Status.** status.json gains `tweak`: `{start: sha, rounds: list[{sha, what}]}` or null. It is
+  cleared by accept and discard.
+- **Hook.** While rounds are open, BEFORE_EDIT blocks any edit (by any agent) to a path outside the
+  part's `tweak_glob`: "a tweak edits only view and style files: <path>". The other safeguards are
+  unchanged.
+- **Rounds.** The orchestrator briefs the screen-builder with `MODE: tweak` and the human's change.
+  No gates. The human tries the app the stack's way. Each round is one commit (`bull tweak round`).
+- **Accept.** The touched files are the diff from `start`. `bull tweak accept` reopens the units
+  holding them (state `pending`, attempts reset) and adds the `- Changes (<slug>): <files>` lines to
+  the memo. A touched file in no unit (a new file) is refused until the memo lists it in a new unit.
+  Inside a feature, its stage 5 loop then picks them up (at verify, the reopened units go back
+  through the loop before verify continues). Stand-alone: `ui-approved` is recorded, stage 5 runs
+  for the reopened units, then the short verify (all journeys, reviewer with `SCOPE: feature
+  <slug>`, no hands-on), then `bull feature accept` → merge queue.
+- **Discard.** Reverts every round. Stand-alone, it then abandons the feature.
+- **Plugin text.** A new `/bull:tweak` command; `/bull:prototype` (step 6) and verify's hands-on
+  recommend it for look-only feedback; screen-builder learns `MODE: tweak` (only the files the
+  change needs, only look files, no gates).
+- **Journeys.** A new journey: a stand-alone tweak on a fixture app (two rounds, an undo, a hook
+  refusal of a logic file, accept, the reopened unit through stage 5, merge queue). Failure paths: a
+  stack without `tweak_glob`; a stand-alone tweak while another feature is active; accept with a new
+  file not in the memo. A variant inside a feature at stage 4.
+- **Out of scope:** tweaks to logic; a stand-alone tweak alongside an active feature; protecting
+  against shell writes during rounds (the hook covers edits only, as test protection does today);
+  multi-part apps get per-part globs but no tweak spanning parts in one round.
+
