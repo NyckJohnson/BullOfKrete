@@ -33,6 +33,7 @@ COMMAND_NAMES = [
     "skeleton",
     "stack",
     "status",
+    "tweak",
     "verify",
 ]
 REAL_PATHS = sorted(

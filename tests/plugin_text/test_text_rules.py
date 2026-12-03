@@ -31,10 +31,9 @@ COMMAND_NAMES = [
     "skeleton",
     "stack",
     "status",
+    "tweak",
     "verify",
 ]
-# commands/tweak.md arrives in plugin_text unit 9 (feature tweak-flow)
-KNOWN_COMMANDS = [*COMMAND_NAMES, "tweak"]
 COMMAND_PATHS = [f"commands/{c}.md" for c in COMMAND_NAMES]
 AGENT_PATHS = [f"agents/{a}.md" for a in AGENT_NAMES]
 ALL_PATHS = ["orchestrator.md", *COMMAND_PATHS, *AGENT_PATHS]
@@ -407,7 +406,7 @@ def test_agent_frontmatter_has_no_model_line(path: str) -> None:
 
 @pytest.mark.parametrize("path", ALL_PATHS)
 def test_slash_command_references_match_a_command_file(path: str) -> None:
-    assert bad_command_refs(real_text(path), KNOWN_COMMANDS) == []
+    assert bad_command_refs(real_text(path), COMMAND_NAMES) == []
 
 
 @pytest.mark.parametrize("path", ALL_PATHS)
