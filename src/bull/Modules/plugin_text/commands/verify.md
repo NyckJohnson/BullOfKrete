@@ -41,7 +41,9 @@ changes), and take the feature's acceptance and next step from `/bull:feature`, 
    - **later**: queue it with `bull feature add "<Title>: <what they said>"`;
    - **drop**: note it and move on.
 
-   Retest each fix with the human. Repeat until the list is empty.
+   Retest each fix with the human. Repeat until the list is empty. During a feature (the app is
+   already accepted), when the feedback is only about the look, recommend `/bull:tweak` instead:
+   quicker rounds with no gates between them, and the tested loop after the human accepts the look.
 
    Then list every line in the decisions log marked "auto-approved (defensive)" since the
    `app-accepted` tag (on the first build, since the start), with its module and what the code
