@@ -1,8 +1,9 @@
 """The next step, by priority and stage.
 
-Priority: paused, then waiting for a contract approval, then a blocked unit, then the
-step for the current track's stage. FEATURE and ADOPT texts start "feature <slug>:" /
-"adoption:" and use `/bull:feature` / `/bull:adopt` for every stage command. When the
+Priority: paused, then waiting for a contract approval, then a blocked unit, then open
+tweak rounds, then the step for the current track's stage. FEATURE and ADOPT texts start
+"feature <slug>:" / "adoption:" and use `/bull:feature` / `/bull:adopt` for every stage
+command; a stand-alone tweak's feature uses `/bull:tweak` instead of `/bull:feature`. When the
 current git branch is known and is neither the base nor the branch of the module in
 progress, the text starts "switch to <branch>, then".
 """
@@ -76,11 +77,18 @@ def _in_progress(status: Status) -> ModuleStatus | None:
     return next((m for m in status.modules if m.state == ModuleState.IN_PROGRESS), None)
 
 
-def _stage_command(track: Track, mode: Mode) -> str:
+def _feature_command(status: Status) -> str:
+    """`/bull:tweak` for a stand-alone tweak's feature, else `/bull:feature`."""
+    if status.feature is not None and status.feature.standalone_tweak:
+        return "/bull:tweak"
+    return "/bull:feature"
+
+
+def _stage_command(status: Status, track: Track, mode: Mode) -> str:
     """The command for a stage other than 5; once the checkpoint ending stage 2, 3 or 4
     is recorded, the next stage's command."""
     if mode == Mode.FEATURE:
-        return "run /bull:feature"
+        return f"run {_feature_command(status)}"
     if mode == Mode.ADOPT:
         return "run /bull:adopt"
     if track.stage == 2:
@@ -124,7 +132,7 @@ def _start_step(status: Status, mode: Mode, refs: Refs) -> str:
     if len(done) == len(status.modules):
         final = {
             Mode.APP: "/bull:verify",
-            Mode.FEATURE: "/bull:feature",
+            Mode.FEATURE: _feature_command(status),
             Mode.ADOPT: "/bull:adopt",
         }[mode]
         return f"`bull gates --all`, then {final}"
@@ -158,6 +166,14 @@ def next_step(status: Status, mode: Mode, refs: Refs, branch: str | None) -> Nex
             f"{label}{stuck.name} unit {unit.number} is blocked: ask the human", mode
         )
 
+    if status.tweak is not None:
+        rounds = len(status.tweak.rounds)
+        return NextStep(
+            f"{label}tweak rounds open ({rounds} rounds): continue /bull:tweak "
+            "(accept or discard them to go on)",
+            mode,
+        )
+
     track = _track(status, mode)
     target = refs.base()
     if track.stage == 5:
@@ -168,7 +184,7 @@ def next_step(status: Status, mode: Mode, refs: Refs, branch: str | None) -> Nex
         else:
             text = _start_step(status, mode, refs)
     else:
-        text = _stage_command(track, mode)
+        text = _stage_command(status, track, mode)
 
     switch = ""
     if branch is not None and branch not in (refs.base(), target):
