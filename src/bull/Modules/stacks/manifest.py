@@ -42,6 +42,7 @@ BASE_AGENTS = (
     "coverage-analyst",
 )
 JOURNEY_AGENT = "journey-test-writer"
+SCREEN_AGENT = "screen-builder"
 SURVEYOR_AGENT = "surveyor"
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -126,6 +127,7 @@ class _Parser:
         scaffold = self._argv(stack, "stack.", "scaffold", required=False) or ()
         gitignore = self._argv(stack, "stack.", "gitignore", required=False) or ()
         agents = self._argv(stack, "stack.", "agents", required=True)
+        tweak_glob = self._tweak_glob(stack)
         requires = self._requires(stack)
         settings = self._settings(data)
         gates = self._gates(data)
@@ -147,6 +149,11 @@ class _Parser:
                     self.problem(
                         f"stack.agents: missing required agent {agent!r}{reason}"
                     )
+            if tweak_glob and SCREEN_AGENT not in agents:
+                self.problem(
+                    f"stack.tweak_glob: a stack with look files must list "
+                    f"{SCREEN_AGENT!r} in stack.agents"
+                )
 
         if (
             name is None
@@ -184,6 +191,7 @@ class _Parser:
             run=run,
             interface_formats=interface_formats,
             commands=commands,
+            tweak_glob=tweak_glob,
         )
 
     # -- generic readers ---------------------------------------------------------------------
@@ -288,6 +296,38 @@ class _Parser:
             )
             bad = True
         return None if bad else name
+
+    def _tweak_glob(self, stack: Mapping[str, object] | None) -> tuple[str, ...]:
+        """The optional look-file patterns (relative to `source_dir`); `()` when absent.
+
+        Each pattern must be a non-empty, relative, forward-slash path with no `..` segment.
+        Problems are recorded and `()` returned, so the overall parse still fails.
+        """
+        if stack is None or "tweak_glob" not in stack:
+            return ()
+        value = stack["tweak_glob"]
+        if not isinstance(value, list) or not all(
+            isinstance(v, str) and v for v in value
+        ):
+            self.problem("stack.tweak_glob: must be a list of non-empty strings")
+            return ()
+        ok = True
+        for pattern in value:
+            if "\\" in pattern:
+                self.problem(
+                    f"stack.tweak_glob: {pattern!r} has a backslash (use / between segments)"
+                )
+                ok = False
+            elif pattern.startswith("/"):
+                self.problem(
+                    f"stack.tweak_glob: {pattern!r} is absolute "
+                    "(patterns are relative to source_dir)"
+                )
+                ok = False
+            elif ".." in pattern.split("/"):
+                self.problem(f"stack.tweak_glob: {pattern!r} has a '..' segment")
+                ok = False
+        return tuple(str(v) for v in value) if ok else ()
 
     def _requires(
         self, stack: Mapping[str, object] | None

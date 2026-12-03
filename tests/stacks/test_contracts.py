@@ -97,7 +97,7 @@ def _field_names(cls: type) -> list[str]:
                 "run",
                 "interface_formats",
                 "commands",
-                "tweak_glob",  # signature updated (feature tweak-flow)
+                "tweak_glob",
             ],
         ),
         (CheckItem, ["ok", "item", "fix"]),
@@ -188,6 +188,24 @@ def test_manifest_is_immutable() -> None:
     assert isinstance(manifest.settings, StackLayer)
     with pytest.raises(dataclasses.FrozenInstanceError):
         manifest.name = "other"  # type: ignore[misc]
+
+
+def test_manifest_tweak_glob_is_last_field_and_defaults_to_empty() -> None:
+    fields = dataclasses.fields(StackManifest)
+    assert fields[-1].name == "tweak_glob"
+    assert fields[-1].default == ()
+
+
+def test_manifest_built_without_tweak_glob_has_none() -> None:
+    from bull.Modules.stacks.mocks import sample_manifest
+
+    base = sample_manifest()
+    values = {
+        f.name: getattr(base, f.name)
+        for f in dataclasses.fields(StackManifest)
+        if f.name != "tweak_glob"
+    }
+    assert StackManifest(**values).tweak_glob == ()
 
 
 def _protocol_methods(proto: type) -> set[str]:
