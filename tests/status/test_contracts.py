@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 from datetime import UTC, datetime
 from typing import Any
 
@@ -30,6 +31,8 @@ from bull.Modules.status.Contracts import (
     StatusError,
     StatusStore,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitKind,
     UnitState,
@@ -105,7 +108,6 @@ def test_status_error_is_a_bull_error_with_message_and_fix() -> None:
         (Approval, ["module", "note", "time"]),
         (PlanItem, ["name", "done"]),
         (Plan, ["label", "items"]),
-        # signature updated (feature tweak-flow)
         (ActiveFeature, ["slug", "track", "applied_contracts", "standalone_tweak"]),
         (
             Status,
@@ -119,10 +121,12 @@ def test_status_error_is_a_bull_error_with_message_and_fix() -> None:
                 "plan",
                 "feature",
                 "adoption",
-                "tweak",  # signature updated (feature tweak-flow)
+                "tweak",
             ],
         ),
         (NextStep, ["text", "mode"]),
+        (TweakRound, ["before", "what"]),
+        (Tweak, ["start", "part", "rounds"]),
     ],
 )
 def test_model_fields_are_in_the_documented_order(cls: type, fields: list[str]) -> None:
@@ -142,6 +146,8 @@ def test_model_fields_are_in_the_documented_order(cls: type, fields: list[str]) 
         PlanItem("a", False),
         Plan("p", ()),
         ActiveFeature("f", Track(1, ()), ()),
+        TweakRound("abc", "bold"),
+        Tweak("abc", "app", ()),
         NextStep("go", Mode.APP),
     ],
 )
@@ -209,6 +215,9 @@ def test_optional_status_parts_can_be_none() -> None:
                 "start_adoption",
                 "finish_adoption",
                 "abandon_adoption",
+                "open_tweak",
+                "set_rounds",
+                "close_tweak",
             ],
         ),
         (Refs, ["trunk", "base", "module_branch", "tag", "module_for_branch"]),
@@ -246,3 +255,40 @@ def test_session_state_is_frozen_with_its_fields() -> None:
 def test_session_store_declares_its_members() -> None:
     for member in ["load", "ask", "clear_asking", "set_activity"]:
         assert callable(getattr(SessionStore, member)), member
+
+
+def test_active_feature_is_not_a_standalone_tweak_by_default() -> None:
+    assert ActiveFeature("f", Track(1, ()), ()).standalone_tweak is False
+    assert ActiveFeature("f", Track(4, ()), (), True).standalone_tweak is True
+
+
+def test_status_has_no_open_tweak_by_default() -> None:
+    status = Status(1, Track(0, ()), (), None, None, (), None, None, None)
+    assert status.tweak is None
+    tweak = Tweak("abc", "app", (TweakRound("abc", "bold"),))
+    assert (
+        Status(1, Track(0, ()), (), None, None, (), None, None, None, tweak).tweak
+        == tweak
+    )
+
+
+def test_tweak_models_hold_their_values() -> None:
+    rnd = TweakRound("abc", "bold title")
+    tweak = Tweak("abc", "app", (rnd,))
+    assert (rnd.before, rnd.what) == ("abc", "bold title")
+    assert (tweak.start, tweak.part, tweak.rounds) == ("abc", "app", (rnd,))
+
+
+def test_start_feature_takes_tweak_as_a_last_parameter_defaulting_to_false() -> None:
+    params = list(inspect.signature(StatusStore.start_feature).parameters.values())
+    assert [p.name for p in params] == ["self", "slug", "tweak"]
+    assert params[-1].default is False
+
+
+def test_tweak_store_methods_take_their_documented_parameters() -> None:
+    def names(fn: Any) -> list[str]:
+        return list(inspect.signature(fn).parameters)
+
+    assert names(StatusStore.open_tweak) == ["self", "start", "part"]
+    assert names(StatusStore.set_rounds) == ["self", "rounds"]
+    assert names(StatusStore.close_tweak) == ["self"]
