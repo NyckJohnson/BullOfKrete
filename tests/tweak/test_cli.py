@@ -209,6 +209,18 @@ def test_accept_prints_each_reopened_unit_of_each_module() -> None:
     assert any("counter: unit 3" in line for line in lines)
 
 
+def test_accept_with_only_outside_files_reopens_no_units() -> None:
+    tweaks = MockTweaks()
+    outside = "src/app/Assets/colors.fx"
+    tweaks.accepted = replace(
+        sample_accepted(), touched=(outside,), reopened={}, outside_modules=(outside,)
+    )
+    code, text = Rig(tweaks).run("accept")
+    assert code == 0
+    assert outside in text
+    assert "unit" not in text.lower().replace("reopened: none", "")
+
+
 def test_accept_without_touched_files_is_refused() -> None:
     rig = Rig(MockTweaks(replace(sample_info(), touched=())))
     with pytest.raises(BullError, match="nothing changed since the tweak started"):
@@ -239,6 +251,17 @@ def test_status_prints_slug_part_short_start_rounds_and_touched(rig: Rig) -> Non
     assert "2. wider margins" in text
     for path in sample_info().touched:
         assert path in text
+
+
+def test_status_of_a_tweak_with_no_rounds_and_nothing_touched() -> None:
+    tweaks = MockTweaks(replace(sample_info(), rounds=(), touched=()))
+    code, text = Rig(tweaks).run("status")
+    assert code == 0
+    assert "bolder-board" in text
+    assert SAMPLE_START[:7] in text
+    assert not [line for line in text.splitlines() if line.strip()[:2] == "1."]
+    assert "none" in text.lower()
+    assert "Views/" not in text
 
 
 def test_status_prints_the_short_start_not_the_full_one(rig: Rig) -> None:

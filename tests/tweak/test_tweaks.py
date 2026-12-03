@@ -361,6 +361,18 @@ def test_start_in_an_app_with_parts_needs_the_part(tmp_path: Path) -> None:
     )
 
 
+def test_start_with_an_unknown_part_names_the_known_parts(tmp_path: Path) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    rig.parts.parts.append(
+        Part("web", "fixture", "web", tmp_path / "web", Path(SRC), Path("t"))
+    )
+    refused(rig, lambda: rig.tweaks.start("Bolder board", "ghost"), "no part named")
+    with pytest.raises(BullError) as caught:
+        rig.tweaks.start("Bolder board", "ghost")
+    assert "app" in caught.value.message
+    assert "web" in caught.value.message
+
+
 def test_start_with_a_part_opens_the_rounds_for_that_part(tmp_path: Path) -> None:
     rig = _standalone_start_rig(tmp_path)
     rig.parts.parts.append(
@@ -777,6 +789,26 @@ def test_accept_refuses_when_nothing_is_touched(rig: Rig) -> None:
     rig.git.changed = [OUTLINE]
     error = refused(rig, rig.tweaks.accept, "nothing changed since the tweak started")
     assert "bull tweak discard" in error.message + error.fix
+
+
+def test_accept_lists_a_look_file_directly_under_modules_as_outside(rig: Rig) -> None:
+    shared = f"{SRC}/Modules/Shared.fx"
+    rig.look.globs = ("Modules/*.fx",)
+    rig.git.changed = [shared]
+    done = rig.tweaks.accept()
+    assert done.outside_modules == (shared,)
+    assert done.touched == (shared,)
+    assert done.reopened == {}
+    assert [n for n, _ in rig.store.calls if n == "reopen"] == []
+
+
+def test_accept_refuses_a_source_folder_outside_the_app(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+    rig.parts.parts = [
+        Part("app", "fixture", ".", tmp_path, Path("../x"), Path("tests"))
+    ]
+    rig.git.changed = [BOARD]
+    refused(rig, rig.tweaks.accept, "the app part's source folder is outside the app")
 
 
 def test_accept_refuses_a_look_file_no_unit_holds(rig: Rig) -> None:
