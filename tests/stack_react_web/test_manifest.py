@@ -109,3 +109,11 @@ def test_readers_define_every_required_function_and_interface_check(
     for fn in ("contract_declarations", "test_results", "uncovered", "check"):
         assert callable(getattr(stack.readers, fn))
     assert stack.optional.interface_check is not None
+
+
+def test_manifest_tweak_glob_names_view_and_css_look_files(stack: Stack) -> None:
+    assert stack.manifest.tweak_glob == (
+        "Modules/*/Views/**/*.tsx",
+        "Modules/*/Views/**/*.css",
+        "**/*.css",
+    )
