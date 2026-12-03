@@ -482,3 +482,39 @@ def test_list_json_adds_from_null_when_not_set_and_the_base_when_set(rig: Rig) -
     data = json.loads(rig.run("list", "--json")[1])
     assert [d["from"] for d in data] == [None, None, "landed"]
     assert all("from" in d for d in data)
+
+
+# --- list: tweak items (feature tweak-flow) ----------------------------------------------
+
+
+def _with_tweak(rig: Rig) -> None:
+    rig.backlog.backlog = [
+        replace(
+            sample_item("bolder-board", "Bolder board"),
+            state=ItemState.ACTIVE,
+            tweak=True,
+        ),
+        sample_item("reset-button", "Reset button"),
+    ]
+
+
+def test_list_shows_tweak_after_the_state_of_a_tweak_item(rig: Rig) -> None:
+    _with_tweak(rig)
+    _, text = rig.run("list")
+    tweak_line = next(line for line in text.splitlines() if "bolder-board" in line)
+    assert "active tweak" in tweak_line
+    assert tweak_line.index("active") < tweak_line.index("tweak ")
+
+
+def test_list_does_not_show_tweak_for_an_ordinary_item(rig: Rig) -> None:
+    _with_tweak(rig)
+    _, text = rig.run("list")
+    other = next(line for line in text.splitlines() if "reset-button" in line)
+    assert "tweak" not in other
+
+
+def test_list_json_adds_tweak_true_for_a_tweak_and_false_for_others(rig: Rig) -> None:
+    _with_tweak(rig)
+    data = json.loads(rig.run("list", "--json")[1])
+    assert [d["tweak"] for d in data] == [True, False]
+    assert all(isinstance(d["tweak"], bool) for d in data)

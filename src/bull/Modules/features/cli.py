@@ -83,6 +83,7 @@ def register(
                     "state": i.state.value,
                     "title": i.title,
                     "from": i.base,
+                    "tweak": i.tweak,
                 }
                 for i in items
             ]
@@ -90,7 +91,8 @@ def register(
             out.write("\n")
         else:
             out.writelines(
-                f"{positions.get(i.slug, '-')!s:>3}  {i.slug}  {i.state.value}  {i.title}\n"
+                f"{positions.get(i.slug, '-')!s:>3}  {i.slug}  {i.state.value}"
+                f"{' tweak' if i.tweak else ''}  {i.title}\n"
                 for i in items
             )
         return 0

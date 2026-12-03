@@ -1127,3 +1127,92 @@ def test_abandon_with_invalid_json_on_the_feature_branch_names_branch_and_path()
     ):
         rig.cycle.abandon()
     assert rig.store_calls("end_feature") == []
+
+
+# --- tweaks (feature tweak-flow) ---------------------------------------------------------
+
+
+def _tweak_raw(slug: str, state: str = "queued") -> dict[str, Any]:
+    return {**_raw(slug, state), "tweak": True}
+
+
+def _tweak_rig() -> Rig:
+    return Rig([_tweak_raw("bolder-board"), _raw("dark-mode")])
+
+
+def test_start_tweak_activates_the_tweak_item() -> None:
+    rig = _tweak_rig()
+    item = rig.cycle.start("bolder-board", None, True)
+    assert item.slug == "bolder-board"
+    assert item.state is ItemState.ACTIVE
+    assert rig.states() == {"bolder-board": "active", "dark-mode": "queued"}
+
+
+def test_start_tweak_calls_status_start_feature_with_tweak() -> None:
+    rig = _tweak_rig()
+    rig.cycle.start("bolder-board", None, True)
+    assert rig.store_calls("start_feature") == [("bolder-board", True)]
+    assert rig.store.status.feature is not None
+    assert rig.store.status.feature.standalone_tweak is True
+
+
+def test_start_tweak_commits_and_branches_like_an_ordinary_start() -> None:
+    rig = _tweak_rig()
+    rig.cycle.start("bolder-board", None, True)
+    assert (ROOT, "chore: start feature bolder-board") in rig.git_calls("commit_all")
+    assert rig.git.branch == "feature/bolder-board/main"
+    created = rig.git_calls("create_branch")
+    assert created[0][1:3] == ("feature/bolder-board/main", "main")
+
+
+def test_start_tweak_keeps_the_ordinary_refusals() -> None:
+    rig = _tweak_rig()
+    rig.git.clean = False
+    with pytest.raises(BullError):
+        rig.cycle.start("bolder-board", None, True)
+    assert rig.store_calls("start_feature") == []
+
+
+def test_start_tweak_of_an_item_that_is_not_a_tweak_is_refused() -> None:
+    rig = _tweak_rig()
+    with pytest.raises(BullError, match="dark-mode is not a tweak"):
+        rig.cycle.start("dark-mode", None, True)
+    assert rig.states() == {"bolder-board": "queued", "dark-mode": "queued"}
+    assert rig.store_calls("start_feature") == []
+    assert rig.git_calls("commit_all") == []
+
+
+def test_start_tweak_with_a_base_is_refused() -> None:
+    rig = _tweak_rig()
+    _publish_trunk_backlog(rig, [_raw("base-feat", "accepted")])
+    rig.git.branches.add("feature/base-feat/main")
+    with pytest.raises(BullError):
+        rig.cycle.start("bolder-board", "base-feat", True)
+    assert rig.store_calls("start_feature") == []
+    assert rig.states()["bolder-board"] == "queued"
+
+
+def test_start_of_a_tweak_item_without_tweak_is_refused() -> None:
+    rig = _tweak_rig()
+    with pytest.raises(
+        BullError, match="bolder-board is a tweak: start it with `bull tweak start`"
+    ):
+        rig.cycle.start("bolder-board")
+    assert rig.states() == {"bolder-board": "queued", "dark-mode": "queued"}
+    assert rig.store_calls("start_feature") == []
+    assert rig.git_calls("commit_all") == []
+
+
+def test_start_without_slug_skips_queued_tweak_items() -> None:
+    rig = _tweak_rig()
+    item = rig.cycle.start()
+    assert item.slug == "dark-mode"
+    assert rig.states() == {"bolder-board": "queued", "dark-mode": "active"}
+    assert rig.store_calls("start_feature") == [("dark-mode",)]
+
+
+def test_start_without_slug_is_refused_when_only_tweak_items_are_queued() -> None:
+    rig = Rig([_tweak_raw("bolder-board")])
+    with pytest.raises(BullError):
+        rig.cycle.start()
+    assert rig.store_calls("start_feature") == []
