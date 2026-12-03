@@ -38,9 +38,17 @@ Discuss (human, 2026-12-03):
 - Look files live in the stack (human, 2026-12-03): a `tweak_glob` list in stack.toml; a stack
   without it can't be tweaked.
 
+Widened (human, 2026-12-03, after stage 5 had built the scope above): tweaks also run in the first
+build, at the prototype stage (4) and at verify (6) before `app-accepted`, without a title, on the
+trunk. Not at stages 1–3 or 5 (half-built modules and open look rounds don't mix). Accept reopens
+the touched units as inside a feature, but writes no `Changes` lines (there is no feature slug); at
+verify the reopened units go back through the Stage 5 loop before verify continues. A title before
+`app-accepted` is refused (a stand-alone tweak needs an accepted app).
+
 ## Agreed scope
 
-Agreed by the human, 2026-12-03 (tweaks inside a feature at its prototype stage and at verify).
+Agreed by the human, 2026-12-03 (tweaks inside a feature at its prototype stage and at verify;
+widened the same day to the first build's prototype stage and verify).
 
 - **Look files.** stack.toml gains an optional `tweak_glob` (patterns relative to the part's
   `source_dir`): ios `Modules/*/Views/*.swift` and `**/*.xcassets/**`; react_web
@@ -54,9 +62,12 @@ Agreed by the human, 2026-12-03 (tweaks inside a feature at its prototype stage 
   - With no feature active: `bull tweak start "<Title>"` adds a backlog item and starts it as a
     feature with the outline, setup and skeleton checkpoints recorded, at stage 4, on
     `feature/<slug>/main`; the backlog item is marked as a tweak.
+  - In the first build (no feature, before `app-accepted`; widened 2026-12-03): `bull tweak start`
+    with no title opens rounds on the trunk at the prototype stage (4) or verify (6). A title is
+    refused ("a stand-alone tweak needs an accepted app"). Commits carry no slug (`tweak: <what>`).
   - Refused: on a stack (or, in an app with parts, a part) with no `tweak_glob`; with a feature
-    active at another stage; during an adoption; before `app-accepted`; while rounds are already
-    open.
+    active at another stage; in the first build at a stage other than 4 or 6; during an adoption;
+    while rounds are already open.
 - **Status.** status.json gains `tweak`: `{start: sha, rounds: list[{sha, what}]}` or null. It is
   cleared by accept and discard.
 - **Hook.** While rounds are open, BEFORE_EDIT blocks any edit (by any agent) to a path outside the
@@ -70,15 +81,18 @@ Agreed by the human, 2026-12-03 (tweaks inside a feature at its prototype stage 
   Inside a feature, its stage 5 loop then picks them up (at verify, the reopened units go back
   through the loop before verify continues). Stand-alone: `ui-approved` is recorded, stage 5 runs
   for the reopened units, then the short verify (all journeys, reviewer with `SCOPE: feature
-  <slug>`, no hands-on), then `bull feature accept` → merge queue.
+  <slug>`, no hands-on), then `bull feature accept` → merge queue. In the first build: the same
+  reopening, no memo lines; at verify the stage goes back to 5 for the reopened units, then verify
+  continues; at the prototype stage nothing is built yet, so the units simply stay pending.
 - **Discard.** Reverts every round. Stand-alone, it then abandons the feature.
 - **Plugin text.** A new `/bull:tweak` command; `/bull:prototype` (step 6) and verify's hands-on
-  recommend it for look-only feedback; screen-builder learns `MODE: tweak` (only the files the
+  recommend it for look-only feedback, in the first build and in a feature; screen-builder learns `MODE: tweak` (only the files the
   change needs, only look files, no gates).
 - **Journeys.** A new journey: a stand-alone tweak on a fixture app (two rounds, an undo, a hook
   refusal of a logic file, accept, the reopened unit through stage 5, merge queue). Failure paths: a
   stack without `tweak_glob`; a stand-alone tweak while another feature is active; accept with a new
-  file not in the memo. A variant inside a feature at stage 4.
+  file not in the memo. A variant inside a feature at stage 4. A variant in the first build (stage 4
+  rounds accepted; refused at stage 5; a title refused).
 - **Out of scope:** tweaks to logic; a stand-alone tweak alongside an active feature; protecting
   against shell writes during rounds (the hook covers edits only, as test protection does today);
   multi-part apps get per-part globs but no tweak spanning parts in one round.
