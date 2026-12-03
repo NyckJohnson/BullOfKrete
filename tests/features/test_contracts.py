@@ -94,8 +94,8 @@ def test_feature_plan_is_frozen() -> None:
 
 def test_backlog_item_base_is_last_field_and_defaults_to_none() -> None:
     fields = dataclasses.fields(BacklogItem)
-    assert fields[-1].name == "base"
-    assert fields[-1].default is None
+    assert fields[-2].name == "base"  # signature updated (feature tweak-flow)
+    assert fields[-2].default is None  # signature updated (feature tweak-flow)
     assert _item().base is None
 
 
@@ -117,7 +117,8 @@ def test_backlog_place_takes_slug_and_after() -> None:
 
 def test_cycle_start_takes_slug_then_optional_base() -> None:
     params = inspect.signature(FeatureCycle.start).parameters
-    assert list(params) == ["self", "slug", "base"]
+    # signature updated (feature tweak-flow)
+    assert list(params) == ["self", "slug", "base", "tweak"]
     assert params["slug"].default is None
     assert params["base"].default is None
 

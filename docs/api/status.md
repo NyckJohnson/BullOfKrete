@@ -68,6 +68,14 @@ Plan.items: tuple[PlanItem, ...]
 ActiveFeature.slug: str
 ActiveFeature.track: Track
 ActiveFeature.applied_contracts: tuple[str, ...]
+ActiveFeature.standalone_tweak: bool
+@dataclass(frozen=True) class TweakRound
+TweakRound.before: str
+TweakRound.what: str
+@dataclass(frozen=True) class Tweak
+Tweak.start: str
+Tweak.part: str
+Tweak.rounds: tuple[TweakRound, ...]
 @dataclass(frozen=True) class Status
 Status.format: int
 Status.app: Track
@@ -78,6 +86,7 @@ Status.approvals: tuple[Approval, ...]
 Status.plan: Plan | None
 Status.feature: ActiveFeature | None
 Status.adoption: Track | None
+Status.tweak: Tweak | None
 @dataclass(frozen=True) class NextStep
 NextStep.text: str
 NextStep.mode: Mode
@@ -101,7 +110,7 @@ StatusStore.def record_scan(module: str, covered: int, missed: int, contradicts:
 StatusStore.def set_plan(label: str, items: Sequence[str]) -> Status
 StatusStore.def tick(item: str) -> Status
 StatusStore.def clear_plan() -> Status
-StatusStore.def start_feature(slug: str) -> Status
+StatusStore.def start_feature(slug: str, tweak: bool=False) -> Status
 StatusStore.def end_feature() -> Status
 StatusStore.def resume_feature(slug: str) -> Status
 StatusStore.def mark_contract_applied(module: str) -> Status
@@ -110,6 +119,9 @@ StatusStore.def add_modules(entries: Sequence[ModuleEntry]) -> Status
 StatusStore.def start_adoption() -> Status
 StatusStore.def finish_adoption() -> Status
 StatusStore.def abandon_adoption() -> Status
+StatusStore.def open_tweak(start: str, part: str) -> Status
+StatusStore.def set_rounds(rounds: Sequence[TweakRound]) -> Status
+StatusStore.def close_tweak() -> Status
 class Refs(Protocol)
 Refs.def trunk() -> str
 Refs.def base() -> str

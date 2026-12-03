@@ -9,13 +9,19 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "gitrepo",
+      "stacks",
+      "status",
+      "features"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "tweak-flow",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",

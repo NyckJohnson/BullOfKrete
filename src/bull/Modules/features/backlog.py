@@ -146,7 +146,7 @@ class LiveBacklog(Backlog):
     def items(self) -> list[BacklogItem]:
         return self._load()
 
-    def add(self, idea: Idea, top: bool = False) -> BacklogItem:
+    def add(self, idea: Idea, top: bool = False, tweak: bool = False) -> BacklogItem:
         items = self._load()
         item = self._new_item(idea, items)
         if top:

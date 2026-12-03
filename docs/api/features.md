@@ -19,6 +19,7 @@ BacklogItem.state: ItemState
 BacklogItem.added: datetime
 BacklogItem.brief: str
 BacklogItem.base: str | None
+BacklogItem.tweak: bool
 @dataclass(frozen=True) class Idea
 Idea.title: str
 Idea.description: str
@@ -29,7 +30,7 @@ FeaturePlan.contract_changes: tuple[str, ...]
 FeaturePlan.skeleton_needed: bool
 class Backlog(Protocol)
 Backlog.def items() -> list[BacklogItem]
-Backlog.def add(idea: Idea, top: bool=False) -> BacklogItem
+Backlog.def add(idea: Idea, top: bool=False, tweak: bool=False) -> BacklogItem
 Backlog.def import_ideas(ideas: Sequence[Idea]) -> list[BacklogItem]
 Backlog.def move(slug: str, position: int) -> None
 Backlog.def drop(slug: str) -> None
@@ -39,7 +40,7 @@ class IdeaReader(Protocol)
 IdeaReader.def read(text: str, section: str | None=None) -> list[Idea]
 IdeaReader.def slug(title: str, taken: Collection[str]) -> str
 class FeatureCycle(Protocol)
-FeatureCycle.def start(slug: str | None=None, base: str | None=None) -> BacklogItem
+FeatureCycle.def start(slug: str | None=None, base: str | None=None, tweak: bool=False) -> BacklogItem
 FeatureCycle.def plan() -> FeaturePlan
 FeatureCycle.def accept() -> BacklogItem
 FeatureCycle.def abandon() -> BacklogItem

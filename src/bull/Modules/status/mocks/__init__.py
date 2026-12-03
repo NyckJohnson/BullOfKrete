@@ -29,6 +29,8 @@ from bull.Modules.status.Contracts import (
     StatusError,
     StatusStore,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitKind,
     UnitState,
@@ -84,11 +86,24 @@ def sample_status() -> Status:
     )
 
 
+def sample_tweak() -> Tweak:
+    """Feature tweak-flow: rounds opened on `display`'s board view, two rounds in."""
+    start = "9b2e4c7a1f0d3e6b8a5c2f9e7d4b1a0c3e6f8d2b"
+    first = "4d7a1c9e2b5f8a3d6c0e9b2f5a8d1c4e7b0a3f6d"
+    return Tweak(
+        start=start,
+        part="app",
+        rounds=(TweakRound(start, "bold title"), TweakRound(first, "wider margins")),
+    )
+
+
 class MockStatusStore(StatusStore):
     """Keeps a `Status` in memory and applies each change without the real rules."""
 
     def __init__(self, status: Status | None = None) -> None:
         self.status = status if status is not None else sample_status()
+        # feature tweak-flow: set to make the tweak methods raise it.
+        self.error: StatusError | None = None
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def _module(self, name: str) -> ModuleStatus:
@@ -228,9 +243,13 @@ class MockStatusStore(StatusStore):
         self.status = replace(self.status, plan=None)
         return self.status
 
-    def start_feature(self, slug: str) -> Status:
-        self.calls.append(("start_feature", (slug,)))
-        feature = ActiveFeature(slug, Track(1, ()), ())
+    def start_feature(self, slug: str, tweak: bool = False) -> Status:
+        self.calls.append(("start_feature", (slug, True) if tweak else (slug,)))
+        if tweak:
+            track = Track(4, ("outline-approved", "setup", "skeleton"))
+            feature = ActiveFeature(slug, track, (), standalone_tweak=True)
+        else:
+            feature = ActiveFeature(slug, Track(1, ()), ())
         self.status = replace(self.status, feature=feature)
         return self.status
 
@@ -303,6 +322,29 @@ class MockStatusStore(StatusStore):
     def abandon_adoption(self) -> Status:
         self.calls.append(("abandon_adoption", ()))
         self.status = replace(self.status, adoption=None)
+        return self.status
+
+    # feature tweak-flow:
+    def open_tweak(self, start: str, part: str) -> Status:
+        self.calls.append(("open_tweak", (start, part)))
+        if self.error is not None:
+            raise self.error
+        self.status = replace(self.status, tweak=Tweak(start, part, ()))
+        return self.status
+
+    def set_rounds(self, rounds: Sequence[TweakRound]) -> Status:
+        self.calls.append(("set_rounds", (tuple(rounds),)))
+        if self.error is not None:
+            raise self.error
+        current = self.status.tweak or sample_tweak()
+        self.status = replace(self.status, tweak=replace(current, rounds=tuple(rounds)))
+        return self.status
+
+    def close_tweak(self) -> Status:
+        self.calls.append(("close_tweak", ()))
+        if self.error is not None:
+            raise self.error
+        self.status = replace(self.status, tweak=None)
         return self.status
 
 

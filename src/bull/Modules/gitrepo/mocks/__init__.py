@@ -38,6 +38,11 @@ class MockGit(Git):
         self.fast_forward_error: GitError | None = None
         self.ancestor = True
         self.base_sha: str | None = SAMPLE_SHA
+        # feature tweak-flow: what `dirty_paths` answers.
+        self.dirty: list[str] = [
+            "src/app/Modules/display/Views/board.fx",
+            "src/app/Modules/display/Views/legend.fx",
+        ]
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def is_repo(self, path: Path) -> bool:
@@ -167,3 +172,8 @@ class MockGit(Git):
 
     def stage(self, root: Path, paths: Sequence[str]) -> None:
         self.calls.append(("stage", (root, list(paths))))
+
+    # feature tweak-flow:
+    def dirty_paths(self, root: Path) -> list[str]:
+        self.calls.append(("dirty_paths", (root,)))
+        return sorted(self.dirty)

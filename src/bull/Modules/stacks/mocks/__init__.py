@@ -33,9 +33,15 @@ SAMPLE_STACK_HOME = Path("/tmp/bull/Modules/stack_fixture/fixture")
 
 
 def sample_manifest(
-    name: str = "fixture", maturity: Maturity = Maturity.TEST
+    name: str = "fixture",
+    maturity: Maturity = Maturity.TEST,
+    tweak_glob: tuple[str, ...] = (),
 ) -> StackManifest:
-    """A manifest shaped like the built-in `fixture` stack's."""
+    """A manifest shaped like the built-in `fixture` stack's.
+
+    `tweak_glob` (feature tweak-flow) sets its look files, for example
+    `("Modules/*/Views/*.fx",)`; the default declares none.
+    """
     step = ("{python}", "-m", "bull.Modules.stack_fixture.tool")
     return StackManifest(
         name=name,
@@ -77,6 +83,7 @@ def sample_manifest(
         run=None,
         interface_formats=("json-schema",),
         commands={},
+        tweak_glob=tweak_glob,
     )
 
 

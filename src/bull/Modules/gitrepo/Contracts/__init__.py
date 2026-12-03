@@ -45,3 +45,5 @@ class Git(Protocol):
         """Run `git add -- <paths>`; during a merge this marks a conflicted path
         resolved. An empty `paths` does nothing. Raises `GitError` if git fails."""
         ...
+
+    def dirty_paths(self, root: Path) -> list[str]: ...  # feature tweak-flow

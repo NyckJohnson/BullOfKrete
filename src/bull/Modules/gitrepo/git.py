@@ -299,3 +299,8 @@ class LiveGit(Git):
         if not paths:
             return
         self._run(root, "add", "--", *paths)
+
+    def dirty_paths(self, root: Path) -> list[str]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.dirty_paths (feature tweak-flow)"
+        )

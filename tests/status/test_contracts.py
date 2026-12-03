@@ -105,7 +105,8 @@ def test_status_error_is_a_bull_error_with_message_and_fix() -> None:
         (Approval, ["module", "note", "time"]),
         (PlanItem, ["name", "done"]),
         (Plan, ["label", "items"]),
-        (ActiveFeature, ["slug", "track", "applied_contracts"]),
+        # signature updated (feature tweak-flow)
+        (ActiveFeature, ["slug", "track", "applied_contracts", "standalone_tweak"]),
         (
             Status,
             [
@@ -118,6 +119,7 @@ def test_status_error_is_a_bull_error_with_message_and_fix() -> None:
                 "plan",
                 "feature",
                 "adoption",
+                "tweak",  # signature updated (feature tweak-flow)
             ],
         ),
         (NextStep, ["text", "mode"]),

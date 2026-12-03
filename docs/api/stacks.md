@@ -55,6 +55,7 @@ StackManifest.gates: GateCommands
 StackManifest.run: RunCommands | None
 StackManifest.interface_formats: tuple[str, ...]
 StackManifest.commands: Mapping[str, tuple[str, ...]]
+StackManifest.tweak_glob: tuple[str, ...]
 @dataclass(frozen=True) class CheckItem
 CheckItem.ok: bool
 CheckItem.item: str

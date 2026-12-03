@@ -48,6 +48,13 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
         ),
         "The merge queue: accepted features waiting to merge",
     ),
+    (
+        (
+            'bull tweak start ["<Title>"] [--part p] | round "<what>"',
+            "bull tweak undo | restart | accept | discard | status [--json]",
+        ),
+        "Look-only rounds with no gates between them",
+    ),
     (("bull adopt start | legacy [--json] | finish | abandon",), "Adoption"),
     (
         ("bull stack detect [--apply [<stack>]] [--json]",),

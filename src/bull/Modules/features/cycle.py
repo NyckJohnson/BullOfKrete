@@ -92,7 +92,9 @@ class LiveFeatureCycle(FeatureCycle):
 
     # --- start -----------------------------------------------------------------------
 
-    def start(self, slug: str | None = None, base: str | None = None) -> BacklogItem:
+    def start(
+        self, slug: str | None = None, base: str | None = None, tweak: bool = False
+    ) -> BacklogItem:
         """Starts `slug` (default: the first queued item) on the trunk.
 
         With `base`, the item records it as its `from`, and the feature branch is created

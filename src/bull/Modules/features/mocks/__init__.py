@@ -48,10 +48,13 @@ class MockBacklog(Backlog):
         self.calls.append(("items", ()))
         return list(self.backlog)
 
-    def add(self, idea: Idea, top: bool = False) -> BacklogItem:
-        self.calls.append(("add", (idea, top)))
+    def add(self, idea: Idea, top: bool = False, tweak: bool = False) -> BacklogItem:
+        # Recorded as (idea, top) unless `tweak` (feature tweak-flow) is set.
+        self.calls.append(("add", (idea, top, True) if tweak else (idea, top)))
         item = replace(
-            sample_item(_slug(idea.title), idea.title), description=idea.description
+            sample_item(_slug(idea.title), idea.title),
+            description=idea.description,
+            tweak=tweak,
         )
         if top:
             self.backlog.insert(0, item)
@@ -147,12 +150,20 @@ class MockFeatureCycle(FeatureCycle):
         ]
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
-    def start(self, slug: str | None = None, base: str | None = None) -> BacklogItem:
-        # Recorded as (slug,) without a base, as before the merge queue.
-        self.calls.append(("start", (slug,) if base is None else (slug, base)))
+    def start(
+        self, slug: str | None = None, base: str | None = None, tweak: bool = False
+    ) -> BacklogItem:
+        # Recorded as (slug,) without a base, as before the merge queue; with
+        # `tweak` (feature tweak-flow) as (slug, base, True).
+        if tweak:
+            self.calls.append(("start", (slug, base, True)))
+        else:
+            self.calls.append(("start", (slug,) if base is None else (slug, base)))
         self.item = replace(self.item, state=ItemState.ACTIVE)
         if base is not None:
             self.item = replace(self.item, base=base)
+        if tweak:
+            self.item = replace(self.item, tweak=True)
         return self.item
 
     def plan(self) -> FeaturePlan:

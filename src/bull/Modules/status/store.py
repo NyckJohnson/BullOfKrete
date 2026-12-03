@@ -28,6 +28,7 @@ from bull.Modules.status.Contracts import (
     StatusError,
     StatusStore,
     Track,
+    TweakRound,
     Unit,
     UnitState,
 )
@@ -291,7 +292,7 @@ class LiveStatusStore(StatusStore):
     def clear_plan(self) -> Status:
         return self._change("clear_plan", transitions.clear_plan)
 
-    def start_feature(self, slug: str) -> Status:
+    def start_feature(self, slug: str, tweak: bool = False) -> Status:
         return self._change(
             "start_feature", lambda s: transitions.start_feature(s, slug), slug=slug
         )
@@ -334,3 +335,19 @@ class LiveStatusStore(StatusStore):
 
     def abandon_adoption(self) -> Status:
         return self._change("abandon_adoption", transitions.abandon_adoption)
+
+    # feature tweak-flow:
+    def open_tweak(self, start: str, part: str) -> Status:
+        raise NotImplementedError(
+            f"{type(self).__name__}.open_tweak (feature tweak-flow)"
+        )
+
+    def set_rounds(self, rounds: Sequence[TweakRound]) -> Status:
+        raise NotImplementedError(
+            f"{type(self).__name__}.set_rounds (feature tweak-flow)"
+        )
+
+    def close_tweak(self) -> Status:
+        raise NotImplementedError(
+            f"{type(self).__name__}.close_tweak (feature tweak-flow)"
+        )
