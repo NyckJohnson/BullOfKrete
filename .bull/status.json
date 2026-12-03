@@ -919,7 +919,7 @@
       "part": "app",
       "reference_tests": true,
       "scan": null,
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -939,7 +939,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "tests"
         },
         {
           "attempts": 2,
