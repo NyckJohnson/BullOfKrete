@@ -190,6 +190,24 @@ def test_manifest_is_immutable() -> None:
         manifest.name = "other"  # type: ignore[misc]
 
 
+def test_manifest_tweak_glob_is_last_field_and_defaults_to_empty() -> None:
+    fields = dataclasses.fields(StackManifest)
+    assert fields[-1].name == "tweak_glob"
+    assert fields[-1].default == ()
+
+
+def test_manifest_built_without_tweak_glob_has_none() -> None:
+    from bull.Modules.stacks.mocks import sample_manifest
+
+    base = sample_manifest()
+    values = {
+        f.name: getattr(base, f.name)
+        for f in dataclasses.fields(StackManifest)
+        if f.name != "tweak_glob"
+    }
+    assert StackManifest(**values).tweak_glob == ()
+
+
 def _protocol_methods(proto: type) -> set[str]:
     return {
         n for n in vars(proto) if not n.startswith("_") and callable(getattr(proto, n))

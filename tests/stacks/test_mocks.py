@@ -48,6 +48,15 @@ def test_sample_manifest_defaults_to_fixture_with_test_maturity() -> None:
     assert manifest.maturity is Maturity.TEST
 
 
+def test_sample_manifest_declares_no_tweak_glob_by_default() -> None:
+    assert sample_manifest().tweak_glob == ()
+
+
+def test_sample_manifest_carries_a_given_tweak_glob() -> None:
+    manifest = sample_manifest(tweak_glob=("Modules/*/Views/*.fx",))
+    assert manifest.tweak_glob == ("Modules/*/Views/*.fx",)
+
+
 def test_sample_stack_wraps_a_manifest_with_default_readers() -> None:
     stack = sample_stack("zed", Maturity.EXPERIMENTAL)
     assert isinstance(stack, Stack)
