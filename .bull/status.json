@@ -1011,13 +1011,13 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/tweak.md"
           ],
           "kind": "code",
           "number": 9,
-          "state": "tests"
+          "state": "done"
         }
       ]
     },
