@@ -92,11 +92,29 @@ def test_feature_plan_is_frozen() -> None:
         plan.skeleton_needed = True  # type: ignore[misc]
 
 
-def test_backlog_item_base_is_last_field_and_defaults_to_none() -> None:
+def test_backlog_item_base_is_second_to_last_field_and_defaults_to_none() -> None:
     fields = dataclasses.fields(BacklogItem)
-    assert fields[-2].name == "base"  # signature updated (feature tweak-flow)
-    assert fields[-2].default is None  # signature updated (feature tweak-flow)
+    assert fields[-2].name == "base"
+    assert fields[-2].default is None
     assert _item().base is None
+
+
+def test_backlog_item_tweak_is_last_field_and_defaults_to_false() -> None:
+    fields = dataclasses.fields(BacklogItem)
+    assert fields[-1].name == "tweak"
+    assert fields[-1].default is False
+    assert _item().tweak is False
+
+
+def test_backlog_item_holds_a_tweak_flag() -> None:
+    assert dataclasses.replace(_item(), tweak=True).tweak is True
+
+
+def test_backlog_add_takes_idea_top_then_optional_tweak() -> None:
+    params = inspect.signature(Backlog.add).parameters
+    assert list(params) == ["self", "idea", "top", "tweak"]
+    assert params["top"].default is False
+    assert params["tweak"].default is False
 
 
 def test_backlog_item_holds_a_base() -> None:
@@ -115,12 +133,12 @@ def test_backlog_place_takes_slug_and_after() -> None:
     assert list(params) == ["self", "slug", "after"]
 
 
-def test_cycle_start_takes_slug_then_optional_base() -> None:
+def test_cycle_start_takes_slug_base_then_optional_tweak() -> None:
     params = inspect.signature(FeatureCycle.start).parameters
-    # signature updated (feature tweak-flow)
     assert list(params) == ["self", "slug", "base", "tweak"]
     assert params["slug"].default is None
     assert params["base"].default is None
+    assert params["tweak"].default is False
 
 
 def test_cycle_declares_merge_queue() -> None:

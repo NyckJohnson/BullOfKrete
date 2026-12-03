@@ -196,3 +196,45 @@ def test_cycle_merge_queue_returns_a_copy() -> None:
     c = MockFeatureCycle()
     c.merge_queue().clear()
     assert len(c.merge_queue()) == 2
+
+
+def test_sample_item_is_not_a_tweak() -> None:
+    assert sample_item().tweak is False
+
+
+def test_backlog_add_defaults_to_a_non_tweak_and_records_idea_and_top() -> None:
+    b = MockBacklog()
+    idea = Idea("Export", "csv")
+    item = b.add(idea)
+    assert item.tweak is False
+    assert b.calls[-1] == ("add", (idea, False))
+
+
+def test_backlog_add_tweak_marks_item_and_records_the_flag() -> None:
+    b = MockBacklog()
+    idea = Idea("Bolder board", "Make it bold.")
+    item = b.add(idea, tweak=True)
+    assert item.tweak is True
+    assert item.slug == "bolder-board"
+    assert b.calls[-1] == ("add", (idea, False, True))
+    assert b.items()[-1] == item
+
+
+def test_backlog_add_tweak_with_top_inserts_first_and_records_both() -> None:
+    b = MockBacklog()
+    idea = Idea("Bolder board", "Make it bold.")
+    item = b.add(idea, top=True, tweak=True)
+    assert b.calls[-1] == ("add", (idea, True, True))
+    assert b.items()[0] == item
+
+
+def test_cycle_start_tweak_marks_item_and_records_the_flag() -> None:
+    c = MockFeatureCycle()
+    item = c.start("bolder-board", tweak=True)
+    assert item.tweak is True
+    assert item.state is ItemState.ACTIVE
+    assert c.calls[-1] == ("start", ("bolder-board", None, True))
+
+
+def test_cycle_start_without_tweak_leaves_item_a_non_tweak() -> None:
+    assert MockFeatureCycle().start("reset-button").tweak is False
