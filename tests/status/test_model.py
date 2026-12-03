@@ -23,6 +23,8 @@ from bull.Modules.status.Contracts import (
     ScanRecord,
     Status,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitKind,
     UnitState,
@@ -406,3 +408,94 @@ def test_to_json_writes_a_naive_time_as_utc_with_z() -> None:
     )
     data: Any = model.status_to_json(status)
     assert data["pause"]["since"] == TIME_TEXT
+
+
+# --- feature tweak-flow ---
+
+
+def with_tweak(tweak: Tweak | None, standalone: bool = False) -> Status:
+    base = sample_status()
+    feature = ActiveFeature("f", Track(4, ()), (), standalone)
+    return replace(base, feature=feature, tweak=tweak)
+
+
+def test_a_missing_tweak_reads_as_none_and_missing_standalone_as_false() -> None:
+    data: Any = copy.deepcopy(model.status_to_json(with_tweak(None)))
+    del data["tweak"]
+    del data["feature"]["standalone_tweak"]
+    status = model.status_from_json(data)
+    assert status.tweak is None
+    assert status.feature is not None
+    assert status.feature.standalone_tweak is False
+
+
+def test_to_json_writes_tweak_null_when_none() -> None:
+    data = model.status_to_json(with_tweak(None))
+    assert "tweak" in data
+    assert data["tweak"] is None
+
+
+def test_to_json_writes_standalone_tweak_only_when_true() -> None:
+    off: Any = model.status_to_json(with_tweak(None, False))
+    on: Any = model.status_to_json(with_tweak(None, True))
+    assert "standalone_tweak" not in off["feature"]
+    assert on["feature"]["standalone_tweak"] is True
+
+
+def test_standalone_tweak_round_trips() -> None:
+    status = with_tweak(None, True)
+    assert model.status_from_json(model.status_to_json(status)) == status
+
+
+def test_an_open_tweak_round_trips_with_its_json_shape() -> None:
+    tweak = Tweak("aaa", "app", (TweakRound("aaa", "bold"), TweakRound("bbb", "wide")))
+    status = with_tweak(tweak)
+    data: Any = model.status_to_json(status)
+    assert data["tweak"] == {
+        "start": "aaa",
+        "part": "app",
+        "rounds": [
+            {"before": "aaa", "what": "bold"},
+            {"before": "bbb", "what": "wide"},
+        ],
+    }
+    assert model.status_from_json(data) == status
+
+
+def test_a_tweak_with_no_rounds_round_trips() -> None:
+    status = with_tweak(Tweak("aaa", "app", ()))
+    assert model.status_from_json(model.status_to_json(status)) == status
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        pytest.param(["tweak"], "text", id="not-an-object"),
+        pytest.param(["tweak"], [], id="list"),
+        pytest.param(["tweak", "start"], 3, id="start-number"),
+        pytest.param(["tweak", "start"], None, id="start-null"),
+        pytest.param(["tweak", "part"], 3, id="part-number"),
+        pytest.param(["tweak", "rounds"], "x", id="rounds-string"),
+        pytest.param(["tweak", "rounds"], {}, id="rounds-object"),
+        pytest.param(["tweak", "rounds", 0], "x", id="round-string"),
+        pytest.param(["tweak", "rounds", 0, "before"], 1, id="before-number"),
+        pytest.param(["tweak", "rounds", 0, "what"], None, id="what-null"),
+        pytest.param(["tweak", "rounds", 0, "what"], _DELETE, id="what-missing"),
+    ],
+)
+def test_from_json_rejects_a_malformed_tweak_naming_the_field(
+    path: list[str | int], value: object
+) -> None:
+    base: Any = copy.deepcopy(
+        model.status_to_json(with_tweak(Tweak("a", "app", (TweakRound("a", "x"),))))
+    )
+    target = base
+    for step in path[:-1]:
+        target = target[step]
+    if value is _DELETE:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = value
+    with pytest.raises(FileFormatError) as caught:
+        model.status_from_json(base)
+    assert "tweak" in caught.value.message or str(path[-1]) in caught.value.message

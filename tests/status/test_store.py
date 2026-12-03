@@ -27,6 +27,8 @@ from bull.Modules.status.Contracts import (
     Status,
     StatusError,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitState,
     Waiting,
@@ -917,3 +919,204 @@ def test_pause_with_a_naive_clock_time_is_saved_as_utc_with_z() -> None:
     assert loaded is not None
     assert loaded.since == datetime(2026, 11, 7, 12, 0, 0, tzinfo=UTC)
     assert loaded.since.utcoffset() == UTC.utcoffset(None)
+
+
+# --- feature tweak-flow ---
+
+TWEAK_CPS = ("outline-approved", "setup", "skeleton")
+
+
+def with_feature(stage: int, cps: tuple[str, ...] = ()) -> Status:
+    return replace(accepted(), feature=ActiveFeature("one", Track(stage, cps), ()))
+
+
+def open_env(status: Status | None = None) -> Env:
+    env = Env()
+    env.seed(status if status is not None else accepted())
+    env.store.open_tweak("abc", "app")
+    return env
+
+
+def test_start_feature_tweak_starts_at_stage_4_with_three_checkpoints() -> None:
+    env = Env()
+    env.seed(accepted())
+    result = env.store.start_feature("bolder", tweak=True)
+    expected = ActiveFeature("bolder", Track(4, TWEAK_CPS), (), True)
+    assert result.feature == expected
+    assert model.status_from_json(env.on_disk()).feature == expected
+    assert env.on_disk()["feature"]["standalone_tweak"] is True
+
+
+def test_start_feature_without_tweak_is_not_standalone() -> None:
+    env = Env()
+    env.seed(accepted())
+    env.store.start_feature("plain")
+    feature = model.status_from_json(env.on_disk()).feature
+    assert feature is not None
+    assert feature.standalone_tweak is False
+
+
+def test_start_feature_tweak_refused_before_app_accepted() -> None:
+    env = Env()
+    env.seed(sample_status())
+    with pytest.raises(StatusError):
+        env.store.start_feature("x", tweak=True)
+    assert env.status_writes() == []
+
+
+def test_start_feature_tweak_refused_during_an_adoption() -> None:
+    env = Env()
+    env.seed(replace(accepted(), adoption=Track(3, ())))
+    with pytest.raises(StatusError):
+        env.store.start_feature("x", tweak=True)
+    assert env.status_writes() == []
+
+
+def test_start_feature_tweak_refused_with_a_feature_active() -> None:
+    env = Env()
+    env.seed(with_feature(2))
+    with pytest.raises(StatusError):
+        env.store.start_feature("x", tweak=True)
+    assert env.status_writes() == []
+
+
+def test_open_tweak_with_no_feature_sets_an_empty_tweak_and_persists() -> None:
+    env = Env()
+    env.seed(accepted())
+    result = env.store.open_tweak("abc", "app")
+    assert result.tweak == Tweak("abc", "app", ())
+    assert model.status_from_json(env.on_disk()).tweak == Tweak("abc", "app", ())
+    assert env.on_disk()["tweak"] == {"start": "abc", "part": "app", "rounds": []}
+
+
+def test_open_tweak_is_allowed_at_feature_stage_4() -> None:
+    env = Env()
+    env.seed(with_feature(4, TWEAK_CPS))
+    env.store.open_tweak("abc", "app")
+    assert model.status_from_json(env.on_disk()).tweak == Tweak("abc", "app", ())
+
+
+def test_open_tweak_is_allowed_at_stage_6_without_accepted() -> None:
+    env = Env()
+    env.seed(with_feature(6, ("outline-approved", "ui-approved")))
+    env.store.open_tweak("abc", "app")
+    assert model.status_from_json(env.on_disk()).tweak is not None
+
+
+def test_open_tweak_is_refused_at_stage_6_with_accepted() -> None:
+    env = Env()
+    env.seed(with_feature(6, ("outline-approved", "accepted")))
+    with pytest.raises(StatusError) as caught:
+        env.store.open_tweak("abc", "app")
+    assert "tweaks run at a feature's prototype stage (4) or verify (6)" in str(
+        caught.value.message
+    )
+    assert env.status_writes() == []
+
+
+@pytest.mark.parametrize("stage", [1, 2, 3, 5])
+def test_open_tweak_is_refused_at_other_feature_stages(stage: int) -> None:
+    env = Env()
+    env.seed(with_feature(stage))
+    with pytest.raises(StatusError) as caught:
+        env.store.open_tweak("abc", "app")
+    assert "tweaks run at a feature's prototype stage (4) or verify (6)" in str(
+        caught.value.message
+    )
+    assert env.status_writes() == []
+
+
+def test_open_tweak_is_refused_before_app_accepted() -> None:
+    env = Env()
+    env.seed(sample_status())
+    with pytest.raises(StatusError):
+        env.store.open_tweak("abc", "app")
+    assert env.status_writes() == []
+
+
+def test_open_tweak_is_refused_during_an_adoption() -> None:
+    env = Env()
+    env.seed(replace(accepted(), adoption=Track(3, ())))
+    with pytest.raises(StatusError):
+        env.store.open_tweak("abc", "app")
+    assert env.status_writes() == []
+
+
+def test_open_tweak_is_refused_while_rounds_are_open() -> None:
+    env = open_env()
+    before = env.files.texts[LAYOUT.status_file]
+    with pytest.raises(StatusError) as caught:
+        env.store.open_tweak("def", "app")
+    assert "tweak rounds are already open" in str(caught.value.message)
+    assert env.files.texts[LAYOUT.status_file] == before
+
+
+def test_set_rounds_replaces_the_rounds_and_persists() -> None:
+    env = open_env()
+    first = (TweakRound("abc", "bold"),)
+    env.store.set_rounds(first)
+    assert env.on_disk()["tweak"]["rounds"] == [{"before": "abc", "what": "bold"}]
+    second = (TweakRound("abc", "wide"), TweakRound("d1", "round"))
+    result = env.store.set_rounds(second)
+    tweak = model.status_from_json(env.on_disk()).tweak
+    assert tweak == Tweak("abc", "app", second)
+    assert result.tweak == tweak
+
+
+def test_set_rounds_can_empty_the_rounds() -> None:
+    env = open_env()
+    env.store.set_rounds((TweakRound("abc", "bold"),))
+    env.store.set_rounds(())
+    assert model.status_from_json(env.on_disk()).tweak == Tweak("abc", "app", ())
+
+
+def test_set_rounds_with_no_open_tweak_is_refused() -> None:
+    env = Env()
+    env.seed(accepted())
+    with pytest.raises(StatusError) as caught:
+        env.store.set_rounds((TweakRound("a", "b"),))
+    assert "no tweak rounds are open" in str(caught.value.message)
+    assert env.status_writes() == []
+
+
+def test_close_tweak_clears_the_tweak_and_persists() -> None:
+    env = open_env()
+    result = env.store.close_tweak()
+    assert result.tweak is None
+    assert env.on_disk()["tweak"] is None
+
+
+def test_close_tweak_with_no_open_tweak_is_refused() -> None:
+    env = Env()
+    env.seed(accepted())
+    with pytest.raises(StatusError) as caught:
+        env.store.close_tweak()
+    assert "no tweak rounds are open" in str(caught.value.message)
+    assert env.status_writes() == []
+
+
+def test_a_tweak_can_be_opened_again_after_closing() -> None:
+    env = open_env()
+    env.store.close_tweak()
+    env.store.open_tweak("new", "app")
+    assert model.status_from_json(env.on_disk()).tweak == Tweak("new", "app", ())
+
+
+def test_end_feature_is_refused_while_a_tweak_is_open() -> None:
+    env = Env()
+    env.seed(with_feature(4, TWEAK_CPS))
+    env.store.open_tweak("abc", "app")
+    before = env.files.texts[LAYOUT.status_file]
+    with pytest.raises(StatusError) as caught:
+        env.store.end_feature()
+    assert "accept or discard the tweak first" in str(caught.value.message)
+    assert env.files.texts[LAYOUT.status_file] == before
+
+
+def test_end_feature_works_after_the_tweak_is_closed() -> None:
+    env = Env()
+    env.seed(with_feature(4, TWEAK_CPS))
+    env.store.open_tweak("abc", "app")
+    env.store.close_tweak()
+    env.store.end_feature()
+    assert env.on_disk()["feature"] is None
