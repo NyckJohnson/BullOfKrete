@@ -10,6 +10,7 @@ kind = "app"
 maturity = "experimental"
 source_glob = "*.swift"
 test_glob = ["*Tests.swift"]
+tweak_glob = ["Modules/*/Views/*.swift", "**/*.xcassets/**"]
 comment = "//"
 scaffold = ["App"]
 gitignore = ["xcuserdata/", "*.xcuserstate", ".DS_Store"]
