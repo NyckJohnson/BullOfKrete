@@ -40,7 +40,7 @@ Discuss (human, 2026-12-03):
 
 ## Agreed scope
 
-(Draft, for the human's OK at discuss.)
+Agreed by the human, 2026-12-03 (tweaks inside a feature at its prototype stage and at verify).
 
 - **Look files.** stack.toml gains an optional `tweak_glob` (patterns relative to the part's
   `source_dir`): ios `Modules/*/Views/*.swift` and `**/*.xcassets/**`; react_web
