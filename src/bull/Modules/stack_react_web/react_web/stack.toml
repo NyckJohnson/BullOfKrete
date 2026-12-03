@@ -13,6 +13,7 @@ kind = "app"
 maturity = "experimental"
 source_glob = "*.ts*"
 test_glob = ["*.test.ts", "*.test.tsx", "*.spec.ts"]
+tweak_glob = ["Modules/*/Views/**/*.tsx", "Modules/*/Views/**/*.css", "**/*.css"]
 comment = "//"
 scaffold = ["src", "tests"]
 gitignore = ["node_modules/", "dist/", "test-results/", "playwright-report/"]
