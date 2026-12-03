@@ -2491,10 +2491,13 @@ the `python_service` stack.)
     before `app-accepted`, and commits what it changes (git `commit_all`). Every command except
     `start` needs open rounds ("no tweak rounds are open", fix "`bull tweak start`") and the
     current branch `feature/<slug>/main` of the active feature ("switch to <branch> first").
+  - A repository with no commit (`git.head` → None) → refused ("the repository has no commit
+    yet", fix: commit once), nothing written (auto-approved, defensive).
   - start(title, part): the part: `part`, or the only part; in an app with parts and no `part` →
-    refused ("say which part: `--part <name>`"). Its stack has no `tweak_glob` → refused ("the
-    <stack> stack declares no look files (`tweak_glob`), so it can't be tweaked"). Tree not clean →
-    refused ("commit first"). All refusals are checked before any write.
+    refused ("say which part: `--part <name>`"); a `part` that isn't a part of the app → refused
+    ("no part named …", listing the known parts) (auto-approved, defensive). Its stack has no
+    `tweak_glob` → refused ("the <stack> stack declares no look files (`tweak_glob`), so it can't
+    be tweaked"). Tree not clean → refused ("commit first"). All refusals are checked before any write.
     - A feature is active: `title` given → refused ("a feature is active (<slug>): run `bull
       tweak start` without a title to tweak inside it"); else on `feature/<slug>/main`,
       `status.open_tweak(head, part)` (its stage refusal applies) and commit `chore(<slug>): tweak
@@ -2526,14 +2529,18 @@ the `python_service` stack.)
     module in the status → refused, nothing written, listing each ("<path>: list it in a new unit
     of <M> in docs/outline.md (`| <file>`), run `bull feature plan`, then accept again"). Touched
     files outside every module folder (e.g. shared assets) need no unit: listed in
-    `outside_modules`. Then, for each module: `status.reopen(M, files)`; the memo
+    `outside_modules`. A part whose source folder resolves outside the app root → refused
+    (`BullError` "the <part> part's source folder is outside the app"), nothing written
+    (auto-approved, defensive). A memo file that can't be read → refused ("<memo> is missing",
+    fix: restore it from git), nothing written (auto-approved, defensive). Then, for each module:
+    `status.reopen(M, files)`; the memo
     (`memo_changes.py`) gets `- Changes (<slug>): <files>` in that module's block (after its last
     `- Changes (` line, else after `- Files:`; an existing line for `<slug>` gains the new files,
     sorted, without duplicates); `status.close_tweak()`. Stage: stand-alone → checkpoint
     `ui-approved`, stage 5; inside a feature at stage 6 → stage 5 (the reopened units go through
     the loop before verify continues); at stage 4 → unchanged. Commit `docs(<slug>): tweak
-    accepted`. The cli prints the touched files, the reopened units (`<M>: unit <n>, …`), the
-    files outside modules, and the next step from `status next`.
+    accepted`. The cli prints the touched files, the reopened units (`<M>: unit <n>, …`) and the
+    files outside modules (`/bull:tweak` says what comes next).
   - discard: tree not clean → refused (as undo). Puts every look file back as it was at `start` (as
     restart does), `status.close_tweak()`, commits `tweak(<slug>): discard`. Stand-alone: then
     switches to the trunk, runs `FeatureCycle.abandon()` and commits `chore: abandon feature
@@ -2549,7 +2556,9 @@ the `python_service` stack.)
 - Construction (internal; not contracts): look_files.py `LiveLookFiles(registry: StackRegistry,
   parts: Parts, settings: Settings)`; memo_changes.py pure `add_changes(memo_text: str, slug:
   str, files: Mapping[str, Sequence[str]]) -> str` (a module block missing from the memo →
-  `BullError` naming it); tweaks.py `LiveTweaks(app: AppLayout, git: Git, files: Files, store:
+  `BullError` naming it; a module mapped to an empty file list is skipped, no line added; a module
+  block with neither a `- Files:` nor a `- Changes (` line → `BullError` naming the module, fix:
+  add a `- Files:` line (auto-approved, defensive)); tweaks.py `LiveTweaks(app: AppLayout, git: Git, files: Files, store:
   StatusStore, refs: Refs, backlog: Backlog, cycle: FeatureCycle, look: LookFiles, parts: Parts,
   settings: Settings)`; cli.py `register(commands, tweaks: Callable[[], Tweaks])`.
 - Reference tests: none.
@@ -3740,3 +3749,7 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-01: feature merge-queue-and-night-run hands-on findings — human decided (as recommended): fix now (1) `queue fix` stages the bookkeeping files it wrote without a conflict of their own, so only real conflicts are left (new `Git.stage(root, paths)`, `git add -- <paths>`; contract change approved by Nicholas Johnson); (2) `queue fix` also reopens a feature `queue remove` took out (trunk item `abandoned`, its branch's backlog `accepted`), and remove's output says so; (3) `queue move` prints a line when a feature is now listed before its base; (4) `feature accept` places the item before the first queued item built on it, so a fixed feature stays ahead of its dependents. Later (queued): module-name-case, status-points-to-the-merge-queue, merge-queue-polish (the stale from column, UTC dates in queue branch names, the backlog's `queued` naming). Dropped: the merge guard checking a whole multi-step command (expected). gitrepo, mergequeue, features
 - 2026-12-02: feature help-lists-tmux — `bull help` showed `bull open` without `--tmux`, which `bull open --help` and the Commands table list; the help line is fixed to match. cli help.py only; no contract change.
 - 2026-12-02: feature tweak-flow (split off from faster-gates-for-low-risk-changes) — `/bull:tweak` and `bull tweak …`: quick rounds of look-only changes with no gates between them, one commit per round (`undo` and `restart` put the look files back in new commits; no history rewritten). Look files come from the stack: optional `tweak_glob` in stack.toml (ios views and asset catalogs, react_web views and CSS, the fixture stack's views; python stacks none), and a stack without it can't be tweaked. While rounds are open a `before-edit` hook blocks any edit outside the look files, except the memo and the feature briefs. Usable inside the active feature (stage 4, or stage 6 before acceptance) or stand-alone as a short feature (`bull tweak start "<Title>"`: a tweak backlog item started at stage 4 with `outline-approved`, `setup`, `skeleton` recorded; after accept, the Stage 5 loop for the reopened units, a short verify without hands-on, then the merge queue). Accept reopens the units holding the touched files and writes their `Changes (<slug>)` lines; a touched file in a module folder that no unit lists is refused until the memo lists it; touched files outside every module (shared assets) need no unit. Discard puts everything back (stand-alone: abandons the feature). Settled at the outline: rounds record the head *before* each round (`before`), so the round and its status change are one commit; round refuses any changed file that isn't a look file. New module tweak; new journey 16. Contract changes: gitrepo (`Git.dirty_paths`), stacks (`StackManifest.tweak_glob`), status (`TweakRound`, `Tweak`, `Status.tweak`, `ActiveFeature.standalone_tweak`, `start_feature(tweak=)`, `open_tweak`/`set_rounds`/`close_tweak`), features (`BacklogItem.tweak`, `Backlog.add(tweak=)`, `FeatureCycle.start(tweak=)`). gitrepo, stacks, status, features, tweak (new), hooks, plugin_text, cli, stack_fixture, stack_ios, stack_react_web — approved by Nicholas Johnson
+- 2026-12-02: feature tweak-flow, tweak unit 2 — auto-approved (defensive): `add_changes` skips a module mapped to an empty file list (no line added), and refuses a module block with neither a `- Files:` nor a `- Changes (` line (`BullError` naming the module; replaces an unspecified end-of-block fallback). Reviewer confirmed both against the five rules. tweak (memo_changes.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak unit 3 — the memo had `bull tweak accept` print the next step from `status next`, but the tweak cli's `register(commands, tweaks)` has no status access; the line is dropped (orchestrator, a spec inconsistency): `/bull:tweak` already says what follows accept. tweak (cli.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `bull tweak start --part <unknown>` is refused naming the known parts; `accept` refuses a part whose source folder resolves outside the app root. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `accept` refuses when the memo file can't be read; tweak commands refuse in a repository with no commit. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
