@@ -2491,6 +2491,8 @@ the `python_service` stack.)
     before `app-accepted`, and commits what it changes (git `commit_all`). Every command except
     `start` needs open rounds ("no tweak rounds are open", fix "`bull tweak start`") and the
     current branch `feature/<slug>/main` of the active feature ("switch to <branch> first").
+  - A repository with no commit (`git.head` → None) → refused ("the repository has no commit
+    yet", fix: commit once), nothing written (auto-approved, defensive).
   - start(title, part): the part: `part`, or the only part; in an app with parts and no `part` →
     refused ("say which part: `--part <name>`"); a `part` that isn't a part of the app → refused
     ("no part named …", listing the known parts) (auto-approved, defensive). Its stack has no
@@ -2529,7 +2531,9 @@ the `python_service` stack.)
     files outside every module folder (e.g. shared assets) need no unit: listed in
     `outside_modules`. A part whose source folder resolves outside the app root → refused
     (`BullError` "the <part> part's source folder is outside the app"), nothing written
-    (auto-approved, defensive). Then, for each module: `status.reopen(M, files)`; the memo
+    (auto-approved, defensive). A memo file that can't be read → refused ("<memo> is missing",
+    fix: restore it from git), nothing written (auto-approved, defensive). Then, for each module:
+    `status.reopen(M, files)`; the memo
     (`memo_changes.py`) gets `- Changes (<slug>): <files>` in that module's block (after its last
     `- Changes (` line, else after `- Files:`; an existing line for `<slug>` gains the new files,
     sorted, without duplicates); `status.close_tweak()`. Stage: stand-alone → checkpoint
@@ -3748,3 +3752,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-02: feature tweak-flow, tweak unit 2 — auto-approved (defensive): `add_changes` skips a module mapped to an empty file list (no line added), and refuses a module block with neither a `- Files:` nor a `- Changes (` line (`BullError` naming the module; replaces an unspecified end-of-block fallback). Reviewer confirmed both against the five rules. tweak (memo_changes.py) only; no contract change.
 - 2026-12-02: feature tweak-flow, tweak unit 3 — the memo had `bull tweak accept` print the next step from `status next`, but the tweak cli's `register(commands, tweaks)` has no status access; the line is dropped (orchestrator, a spec inconsistency): `/bull:tweak` already says what follows accept. tweak (cli.py) only; no contract change.
 - 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `bull tweak start --part <unknown>` is refused naming the known parts; `accept` refuses a part whose source folder resolves outside the app root. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `accept` refuses when the memo file can't be read; tweak commands refuse in a repository with no commit. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
