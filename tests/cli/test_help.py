@@ -15,6 +15,7 @@ _TABLE_ORDER = [
     "status",
     "feature",
     "queue",
+    "tweak",
     "adopt",
     "gates",
     "coverage",
@@ -105,3 +106,10 @@ def test_help_lists_queue_right_after_feature() -> None:
 
     last_feature = len(tokens) - 1 - tokens[::-1].index("feature")
     assert last_feature < tokens.index("queue") < tokens.index("adopt")
+
+
+def test_help_lists_tweak_right_after_queue() -> None:
+    tokens = _first_tokens(render_help())
+
+    last_queue = len(tokens) - 1 - tokens[::-1].index("queue")
+    assert last_queue < tokens.index("tweak") < tokens.index("adopt")

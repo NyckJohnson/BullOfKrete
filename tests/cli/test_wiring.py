@@ -36,6 +36,7 @@ from bull.Modules.stacktest.mocks import MockStackTester
 from bull.Modules.status.refs import LiveRefs
 from bull.Modules.status.store import LiveStatusStore
 from bull.Modules.status.summary import LiveProgress
+from bull.Modules.tweak.tweaks import LiveTweaks
 from bull.Modules.usage.usage import LiveUsage
 
 _COMMANDS = [
@@ -46,6 +47,7 @@ _COMMANDS = [
     "status",
     "feature",
     "queue",
+    "tweak",
     "adopt",
     "gates",
     "coverage",
@@ -160,6 +162,42 @@ def test_building_the_queue_command_does_not_build_the_queue(
         original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args to the real __init__
 
     monkeypatch.setattr(LiveMergeQueue, "__init__", recording)
+
+    _table()
+
+    assert built == []
+
+
+@pytest.mark.parametrize(
+    "leaf", ["start", "round", "undo", "restart", "accept", "discard", "status"]
+)
+def test_the_tweak_command_has_every_subcommand_of_the_commands_table(
+    leaf: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parser = argparse.ArgumentParser(prog="bull")
+    commands = parser.add_subparsers(dest="command")
+    wiring.get_wiring().register_commands(commands)
+
+    with pytest.raises(SystemExit) as raised:
+        parser.parse_args(["tweak", leaf, "--help"])
+
+    assert raised.value.code == 0
+    assert capsys.readouterr().out != ""
+
+
+def test_building_the_tweak_command_does_not_build_the_tweaks(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _folder(isolated / "app", _APP_STATUS)
+    monkeypatch.chdir(app)
+    built: list[object] = []
+    original = LiveTweaks.__init__
+
+    def recording(self: LiveTweaks, *args: object, **kwargs: object) -> None:
+        built.append(self)
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args to the real __init__
+
+    monkeypatch.setattr(LiveTweaks, "__init__", recording)
 
     _table()
 
@@ -763,6 +801,7 @@ def test_memo_parses_the_apps_outline_and_is_empty_when_missing(
         ("_backlog", LiveBacklog),
         ("_cycle", LiveFeatureCycle),
         ("_queue", LiveMergeQueue),
+        ("_tweaks", LiveTweaks),
         ("_gates", LiveGates),
         ("_snapshots", LiveApiSnapshots),
     ],
@@ -1165,3 +1204,71 @@ def test_apps_forget_of_an_unregistered_path_is_refused(
     captured = capsys.readouterr()
     assert code == 1
     assert "not registered" in captured.err
+
+
+def _before_edit(app: Path, target: Path, monkeypatch: pytest.MonkeyPatch) -> int:
+    payload = {"cwd": str(app), "tool_input": {"file_path": str(target)}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    return main(["hook", "before-edit"])
+
+
+def _open_tweak_app(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    status = {
+        **_APP_STATUS,
+        "stage": 0,
+        "checkpoints": [],
+        "modules": [],
+        "pause": None,
+        "waiting": None,
+        "approvals": [],
+        "plan": None,
+        "feature": None,
+        "adoption": None,
+        "tweak": {"start": "abc", "part": "app", "rounds": []},
+    }
+    app = _folder(isolated / "app", status)
+    (app / ".bull" / "config.toml").write_text(
+        'format = 1\nstack = "fixture"\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(app)
+    return app
+
+
+def test_the_before_edit_hook_blocks_a_non_look_file_while_tweak_rounds_are_open(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _open_tweak_app(isolated, monkeypatch)
+
+    code = _before_edit(app, app / "src/Modules/counter/counter.fx", monkeypatch)
+
+    assert code == 2
+    assert "a tweak edits only view and style files" in capsys.readouterr().err
+
+
+def test_the_before_edit_hook_allows_the_memo_while_tweak_rounds_are_open(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _open_tweak_app(isolated, monkeypatch)
+
+    code = _before_edit(app, app / "docs" / "outline.md", monkeypatch)
+
+    assert code == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_the_before_edit_hook_allows_any_file_when_no_tweak_rounds_are_open(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _open_tweak_app(isolated, monkeypatch)
+    status = json.loads((app / ".bull" / "status.json").read_text("utf-8"))
+    del status["tweak"]
+    (app / ".bull" / "status.json").write_text(json.dumps(status), encoding="utf-8")
+
+    code = _before_edit(app, app / "src/Modules/counter/counter.fx", monkeypatch)
+
+    assert code == 0
