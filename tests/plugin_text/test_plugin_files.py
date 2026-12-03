@@ -339,10 +339,10 @@ def test_real_files_are_exactly_the_memo_files_line() -> None:
     assert [f.path for f in LivePluginText().files()] == REAL_PATHS
 
 
-def test_real_files_count_is_one_orchestrator_twelve_commands_nine_agents() -> None:
+def test_real_files_count_is_one_orchestrator_thirteen_commands_nine_agents() -> None:
     paths = [f.path for f in LivePluginText().files()]
     assert paths.count("orchestrator.md") == 1
-    assert sum(p.startswith("commands/") for p in paths) == 12
+    assert sum(p.startswith("commands/") for p in paths) == 13
     assert sum(p.startswith("agents/") for p in paths) == 9
 
 
