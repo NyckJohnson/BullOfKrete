@@ -971,11 +971,11 @@ def test_prototype_tweak_recommendation_gives_quicker_rounds_and_tested_loop() -
 
 
 def test_verify_hands_on_step_recommends_tweak_for_look_only_feedback() -> None:
-    _recommends_tweak(_section("verify", "8. hands-on", "9. "))
+    _recommends_tweak(_section("verify", "8. **hands-on", "9. "))
 
 
 def test_verify_tweak_recommendation_gives_quicker_rounds_and_tested_loop() -> None:
-    s = _section("verify", "8. hands-on", "9. ")
+    s = _section("verify", "8. **hands-on", "9. ")
     assert "quicker" in s and "tested loop" in s
 
 
