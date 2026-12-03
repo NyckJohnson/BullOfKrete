@@ -126,3 +126,67 @@ def test_module_missing_under_its_name_is_an_error() -> None:
     memo = MEMO.replace("### counter", "### other")
     with pytest.raises(BullError, match="counter"):
         add_changes(memo, "s", {"counter": ["x.fx"]})
+
+
+def test_empty_file_list_for_missing_module_is_skipped() -> None:
+    assert add_changes(MEMO, "s", {"ghost": []}) == MEMO
+
+
+def test_empty_file_list_for_existing_module_adds_no_line() -> None:
+    out = add_changes(MEMO, "s", {"display": [], "counter": ["c.fx"]})
+    assert "- Changes (s)" not in "\n".join(_block(out, "display"))
+    assert "- Changes (s): c.fx" in _block(out, "counter")
+
+
+def test_block_without_files_or_changes_line_is_an_error_naming_it() -> None:
+    memo = "## Modules\n\n### bare\n- Purpose: nothing.\n\n### other\n- Files: a.fx\n"
+    original = memo
+    with pytest.raises(BullError, match="bare"):
+        add_changes(memo, "s", {"bare": ["x.fx"]})
+    assert memo == original
+
+
+def test_fenced_hash_lines_are_not_headings() -> None:
+    memo = (
+        "## Modules\n\n### display\n- Files: a.fx\n"
+        "```python\n# comment one\nx = 1\n# comment two\n```\n"
+        "- Changes (older): a.fx\n- Contract: none\n\n### counter\n- Files: c.fx\n"
+    )
+    out = add_changes(memo, "s", {"display": ["b.fx"]})
+    lines = out.splitlines()
+    i = lines.index("- Changes (older): a.fx")
+    assert lines[i + 1] == "- Changes (s): b.fx"
+    assert lines[i + 2] == "- Contract: none"
+    assert "- Changes (s): b.fx" not in _block(out, "counter")
+
+
+def test_new_line_goes_after_files_continuation_lines() -> None:
+    memo = (
+        "## Modules\n\n### display\n- Files: a.fx,\n  b.fx,\n  c.fx\n"
+        "- Contract: none\n\n### counter\n- Files: c.fx\n"
+    )
+    lines = add_changes(memo, "s", {"display": ["z.fx"]}).splitlines()
+    i = lines.index("  c.fx")
+    assert lines[i + 1] == "- Changes (s): z.fx"
+    assert lines[i + 2] == "- Contract: none"
+
+
+def test_existing_changes_line_with_continuation_lines_gains_files() -> None:
+    memo = (
+        "## Modules\n\n### display\n- Files: a.fx\n"
+        "- Changes (s): m.fx,\n  b.fx\n- Contract: none\n\n### counter\n- Files: c.fx\n"
+    )
+    out = add_changes(memo, "s", {"display": ["z.fx", "b.fx", "a.fx"]})
+    text = "\n".join(_block(out, "display"))
+    for name in ("a.fx", "b.fx", "m.fx", "z.fx"):
+        assert text.count(name) >= 1
+    changes = text[text.index("- Changes (s)") : text.index("- Contract: none")]
+    assert changes.count("b.fx") == 1
+    assert [f.strip(" ,") for f in changes.split(":", 1)[1].split()] == [
+        "a.fx",
+        "b.fx",
+        "m.fx",
+        "z.fx",
+    ]
+    assert out.endswith("- Files: c.fx\n")
+    assert "- Contract: none" in _block(out, "display")
