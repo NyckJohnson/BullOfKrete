@@ -484,3 +484,16 @@ def test_tweak_methods_raise_the_error_that_is_set(call: str) -> None:
     with pytest.raises(StatusError, match="no tweak rounds are open"):
         getattr(store, call)(*args[call])
     assert store.status.tweak is None
+
+
+@pytest.mark.parametrize("call", ["set_rounds", "close_tweak"])
+def test_set_rounds_and_close_tweak_are_refused_when_no_tweak_is_open(
+    call: str,
+) -> None:
+    store = MockStatusStore()
+    before = store.status
+    args = {"set_rounds": ([TweakRound("abc", "bold")],), "close_tweak": ()}
+    with pytest.raises(StatusError, match="no tweak rounds are open"):
+        getattr(store, call)(*args[call])
+    assert store.status == before
+    assert store.status.tweak is None
