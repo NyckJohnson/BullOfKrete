@@ -365,7 +365,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "model.py",
             "store.py",
@@ -373,7 +373,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "tests"
+          "state": "done"
         },
         {
           "attempts": 1,

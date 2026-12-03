@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from bull.Modules.events.Contracts import EventKind, EventLog, EventValue
 from bull.Modules.foundation.Contracts import AppLayout, Clock, Files
@@ -21,6 +22,7 @@ from bull.Modules.parts.Contracts import Parts
 from bull.Modules.settings.Contracts import Settings
 from bull.Modules.status import model, modules, transitions
 from bull.Modules.status.Contracts import (
+    ActiveFeature,
     Approval,
     Mode,
     ModuleState,
@@ -28,6 +30,7 @@ from bull.Modules.status.Contracts import (
     StatusError,
     StatusStore,
     Track,
+    Tweak,
     TweakRound,
     Unit,
     UnitState,
@@ -293,12 +296,25 @@ class LiveStatusStore(StatusStore):
         return self._change("clear_plan", transitions.clear_plan)
 
     def start_feature(self, slug: str, tweak: bool = False) -> Status:
+        """Start feature `slug`; with `tweak`, as a stand-alone tweak at stage 4."""
+        if not tweak:
+            return self._change(
+                "start_feature",
+                lambda s: transitions.start_feature(s, slug),
+                slug=slug,
+            )
         return self._change(
-            "start_feature", lambda s: transitions.start_feature(s, slug), slug=slug
+            "start_feature",
+            lambda s: _start_tweak_feature(s, slug),
+            slug=slug,
+            tweak=True,
         )
 
     def end_feature(self) -> Status:
-        return self._change("end_feature", transitions.end_feature)
+        """Clear the active feature; refused while tweak rounds are open."""
+        return self._change(
+            "end_feature", lambda s: transitions.end_feature(_check_no_tweak(s))
+        )
 
     def resume_feature(self, slug: str) -> Status:
         return self._change(
@@ -338,16 +354,98 @@ class LiveStatusStore(StatusStore):
 
     # feature tweak-flow:
     def open_tweak(self, start: str, part: str) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.open_tweak (feature tweak-flow)"
+        """Open tweak rounds from head `start` in `part` (see `_open_tweak` for refusals)."""
+        return self._change(
+            "open_tweak",
+            lambda s: _open_tweak(s, start, part),
+            start=start,
+            part=part,
         )
 
     def set_rounds(self, rounds: Sequence[TweakRound]) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.set_rounds (feature tweak-flow)"
+        """Replace the open tweak's rounds; refused when no tweak is open."""
+        rounds = tuple(rounds)
+        return self._change(
+            "set_rounds", lambda s: _set_rounds(s, rounds), rounds=len(rounds)
         )
 
     def close_tweak(self) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.close_tweak (feature tweak-flow)"
+        """Clear the open tweak; refused when no tweak is open."""
+        return self._change("close_tweak", _close_tweak)
+
+
+# --- tweak transitions (feature tweak-flow) -----------------------------------------------
+
+_TWEAK_FEATURE_STAGE = 4
+_TWEAK_FEATURE_CHECKPOINTS = ("outline-approved", "setup", "skeleton")
+"""A stand-alone tweak's feature starts at stage 4 with the checkpoints before it."""
+
+
+def _start_tweak_feature(status: Status, slug: str) -> Status:
+    """Start `slug` as a stand-alone tweak: refused as `start_feature` is, then at stage 4."""
+    started = transitions.start_feature(status, slug)
+    track = Track(_TWEAK_FEATURE_STAGE, _TWEAK_FEATURE_CHECKPOINTS)
+    return replace(started, feature=ActiveFeature(slug, track, (), True))
+
+
+def _check_no_tweak(status: Status) -> Status:
+    """Raise `StatusError` while tweak rounds are open; else return `status`."""
+    if status.tweak is not None:
+        raise StatusError(
+            "tweak rounds are open: accept or discard the tweak first",
+            "run /bull:tweak to accept or discard them",
         )
+    return status
+
+
+def _open_tweak(status: Status, start: str, part: str) -> Status:
+    """Open empty tweak rounds.
+
+    Refused before `app-accepted`, during an adoption, while rounds are already open, and
+    with a feature active at a stage other than 4 (or 6 without `accepted`).
+    """
+    if status.adoption is not None:
+        raise StatusError(
+            "tweaks cannot run during an adoption", "finish the adoption first"
+        )
+    if "app-accepted" not in status.app.checkpoints:
+        raise StatusError(
+            "tweaks need the app-accepted checkpoint first",
+            "finish and accept the app in stage 6",
+        )
+    if status.tweak is not None:
+        raise StatusError(
+            "tweak rounds are already open",
+            "continue /bull:tweak, or accept or discard them",
+        )
+    feature = status.feature
+    if feature is not None:
+        stage = feature.track.stage
+        at_verify = (
+            stage == model.MAX_STAGE and "accepted" not in feature.track.checkpoints
+        )
+        if stage != _TWEAK_FEATURE_STAGE and not at_verify:
+            raise StatusError(
+                "tweaks run at a feature's prototype stage (4) or verify (6)",
+                f"feature {feature.slug} is at stage {stage}",
+            )
+    return replace(status, tweak=Tweak(start, part, ()))
+
+
+def _open(status: Status) -> Tweak:
+    if status.tweak is None:
+        raise StatusError(
+            "no tweak rounds are open", "start them with `bull tweak start`"
+        )
+    return status.tweak
+
+
+def _set_rounds(status: Status, rounds: tuple[TweakRound, ...]) -> Status:
+    """Replace the open tweak's rounds."""
+    return replace(status, tweak=replace(_open(status), rounds=rounds))
+
+
+def _close_tweak(status: Status) -> Status:
+    """Clear the open tweak."""
+    _open(status)
+    return replace(status, tweak=None)

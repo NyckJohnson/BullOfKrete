@@ -422,7 +422,8 @@ def with_tweak(tweak: Tweak | None, standalone: bool = False) -> Status:
 def test_a_missing_tweak_reads_as_none_and_missing_standalone_as_false() -> None:
     data: Any = copy.deepcopy(model.status_to_json(with_tweak(None)))
     del data["tweak"]
-    del data["feature"]["standalone_tweak"]
+    data["feature"].pop("standalone_tweak", None)
+    assert "standalone_tweak" not in data["feature"]
     status = model.status_from_json(data)
     assert status.tweak is None
     assert status.feature is not None
