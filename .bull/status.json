@@ -1095,7 +1095,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "wiring.py",
             "main.py",

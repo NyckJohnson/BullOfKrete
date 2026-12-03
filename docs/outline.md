@@ -370,6 +370,9 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   with the trunk merged in. `bull feature start --from <queued slug>` builds on a queued branch;
   bases run first and their dependents are held when they fail. New module mergequeue; new
   `Git.stage`. Journeys 4 (changed) and 15 (new). The night run is its own feature, `night-run`.
+- help-lists-tmux (accepted 2026-12-02): `bull help`'s `open` line lists `--tmux`
+  (`bull open [path] [--tmux] [--print-command] [-- <provider args>]`), matching `bull open --help` and
+  the Commands table. cli help.py only; no contract change.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
@@ -2909,6 +2912,7 @@ the `python_service` stack.)
 - Changes (context-use-in-the-status-line): statusline.py
 - Changes (gui): wiring.py, main.py, help.py
 - Changes (merge-queue-and-night-run): wiring.py, help.py
+- Changes (help-lists-tmux): help.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: no module depends on cli.
@@ -2930,6 +2934,8 @@ the `python_service` stack.)
     broken app never hides the list. `bull help` lists `apps` with `init`, `open` and `doctor`.
   - Feature merge-queue-and-night-run: wiring builds `LiveMergeQueue` (and `LiveBookkeeping`) for
     the app found and registers `bull queue …`; `bull help` lists `queue` after `feature`.
+  - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
+    `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
   - statusline (the `bull statusline` command): reads stdin through `Provider.parse_statusline`; in
     the app found from its `cwd` (`Layouts.find`; none outside an app) records the sample with
     `Usage.record` when there is one, and prints one line: `bull · stage N[ · feature <slug>] ·
@@ -3449,3 +3455,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-11-30: merge-queue-and-night-run, mergequeue coverage triage — not in spec, human decided keep: the memo merge doesn't treat a `## ` line inside a ``` fence as a heading, and rejoins sections so each heading starts its own line. Specified and tested. — approved by Nicholas Johnson
 - 2026-12-01: feature merge-queue-and-night-run verify review findings — human decided (as recommended): fix now (1) mergequeue: an error inside one `queue run` entry marks that entry failed with the error and the run continues, instead of aborting the run and losing its report; (2) gitrepo: `commit_all` with a merge in progress always concludes it as a merge commit, so `bull queue fix` never leaves a merge half-finished; (5) mergequeue: a merged `status.json` always has `format` 1; (6) plugin_text: orchestrator.md says the `bull queue` subcommands run on the trunk with a clean tree; (7) journey 15's gate-failure path is worded as "fails a gate (a test or coverage)", matching what the fixture stack can express. Later, queued as bookkeeping-merge-hardening: (3) a backlog item changed differently on both sides reports a conflict; (4) appended Decisions log/Features lines kept as written. No contract change. gitrepo, mergequeue, plugin_text reopened for the fixes — approved by Nicholas Johnson
 - 2026-12-01: feature merge-queue-and-night-run hands-on findings — human decided (as recommended): fix now (1) `queue fix` stages the bookkeeping files it wrote without a conflict of their own, so only real conflicts are left (new `Git.stage(root, paths)`, `git add -- <paths>`; contract change approved by Nicholas Johnson); (2) `queue fix` also reopens a feature `queue remove` took out (trunk item `abandoned`, its branch's backlog `accepted`), and remove's output says so; (3) `queue move` prints a line when a feature is now listed before its base; (4) `feature accept` places the item before the first queued item built on it, so a fixed feature stays ahead of its dependents. Later (queued): module-name-case, status-points-to-the-merge-queue, merge-queue-polish (the stale from column, UTC dates in queue branch names, the backlog's `queued` naming). Dropped: the merge guard checking a whole multi-step command (expected). gitrepo, mergequeue, features
+- 2026-12-02: feature help-lists-tmux — `bull help` showed `bull open` without `--tmux`, which `bull open --help` and the Commands table list; the help line is fixed to match. cli help.py only; no contract change.
