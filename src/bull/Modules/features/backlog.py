@@ -27,10 +27,11 @@ _FORMAT = 1
 _TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 
-def _to_json(item: BacklogItem) -> dict[str, str]:
-    """One item as JSON; `from` is written only when the item has a base, so files
-    written before the merge queue existed round-trip unchanged."""
-    raw = {
+def _to_json(item: BacklogItem) -> dict[str, str | bool]:
+    """One item as JSON; `from` is written only when the item has a base and `tweak`
+    only when it is true, so files written before those fields existed round-trip
+    unchanged."""
+    raw: dict[str, str | bool] = {
         "slug": item.slug,
         "title": item.title,
         "description": item.description,
@@ -40,6 +41,8 @@ def _to_json(item: BacklogItem) -> dict[str, str]:
     }
     if item.base is not None:
         raw["from"] = item.base
+    if item.tweak:
+        raw["tweak"] = True
     return raw
 
 
@@ -58,6 +61,10 @@ def _from_json(raw: object, where: str) -> BacklogItem:
         base = fields.get("from")
         if base is not None and not isinstance(base, str):
             raise TypeError("`from` must be a string or null")
+        # A missing `tweak` means an ordinary feature; a present one must be a bool.
+        tweak = fields.get("tweak", False)
+        if not isinstance(tweak, bool):
+            raise TypeError("`tweak` must be true or false")
         return BacklogItem(
             slug=values["slug"],
             title=values["title"],
@@ -66,6 +73,7 @@ def _from_json(raw: object, where: str) -> BacklogItem:
             added=datetime.strptime(values["added"], _TIME).replace(tzinfo=UTC),
             brief=values["brief"],
             base=base,
+            tweak=tweak,
         )
     except (KeyError, TypeError, ValueError) as e:
         raise FileFormatError(f"{where}: invalid backlog item: {e}") from e
@@ -135,12 +143,20 @@ class LiveBacklog(Backlog):
     def _save(self, items: Sequence[BacklogItem]) -> None:
         write_backlog(self._app, self._files, items)
 
-    def _new_item(self, idea: Idea, taken: Sequence[BacklogItem]) -> BacklogItem:
+    def _new_item(
+        self, idea: Idea, taken: Sequence[BacklogItem], tweak: bool = False
+    ) -> BacklogItem:
         slug = self._ideas.slug(idea.title, {i.slug for i in taken})
         brief = write_brief(self._app, self._files, slug, idea)
         added = self._clock.now().astimezone(UTC).replace(microsecond=0)
         return BacklogItem(
-            slug, idea.title, idea.description, ItemState.QUEUED, added, brief
+            slug,
+            idea.title,
+            idea.description,
+            ItemState.QUEUED,
+            added,
+            brief,
+            tweak=tweak,
         )
 
     def items(self) -> list[BacklogItem]:
@@ -148,7 +164,7 @@ class LiveBacklog(Backlog):
 
     def add(self, idea: Idea, top: bool = False, tweak: bool = False) -> BacklogItem:
         items = self._load()
-        item = self._new_item(idea, items)
+        item = self._new_item(idea, items, tweak)
         if top:
             items.insert(0, item)
         else:
