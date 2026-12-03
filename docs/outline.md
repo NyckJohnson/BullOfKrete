@@ -2562,7 +2562,7 @@ the `python_service` stack.)
   StatusStore, refs: Refs, backlog: Backlog, cycle: FeatureCycle, look: LookFiles, parts: Parts,
   settings: Settings)`; cli.py `register(commands, tweaks: Callable[[], Tweaks])`.
 - Reference tests: none.
-- Contract: (new in tweak-flow)
+- Contract: see `docs/api/tweak.md` (generated; do not edit by hand)
 
 ### stacktest
 - Purpose: a stack's self-test: the static shape check and the real run of `cases.json` against its
