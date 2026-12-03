@@ -97,7 +97,7 @@ def _field_names(cls: type) -> list[str]:
                 "run",
                 "interface_formats",
                 "commands",
-                "tweak_glob",  # signature updated (feature tweak-flow)
+                "tweak_glob",
             ],
         ),
         (CheckItem, ["ok", "item", "fix"]),
