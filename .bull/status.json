@@ -730,14 +730,14 @@
       "state": "in_progress",
       "units": [
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py"
           ],
           "kind": "code",
           "number": 1,
-          "state": "code"
+          "state": "tests"
         },
         {
           "attempts": 1,

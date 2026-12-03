@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -51,9 +52,9 @@ def test_tweak_accepted_holds_its_values() -> None:
 
 
 @pytest.mark.parametrize("instance", [_info(), _accepted()])
-def test_result_models_are_frozen(instance: object) -> None:
+def test_result_models_are_frozen(instance: Any) -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
-        instance.slug = "other"  # type: ignore[attr-defined]
+        instance.slug = "other"
 
 
 def _public(cls: type) -> set[str]:

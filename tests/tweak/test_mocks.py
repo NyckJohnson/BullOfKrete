@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -76,13 +77,66 @@ def test_tweaks_start_with_the_sample_info_and_record_calls() -> None:
     assert tweaks.calls == [("info", ())]
 
 
-def test_tweaks_can_start_from_a_given_info_or_none() -> None:
+def test_tweaks_can_start_from_a_given_info() -> None:
     info = TweakInfo("x", "app", False, "s", (), ())
     assert MockTweaks(info).info() == info
 
 
-def test_start_opens_empty_rounds_and_records_title_and_part() -> None:
+def test_tweaks_can_be_built_with_no_tweak_open() -> None:
+    tweaks = MockTweaks(open=False)
+    assert tweaks.info() is None
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda t: t.round("x"),
+        lambda t: t.undo(),
+        lambda t: t.restart(),
+        lambda t: t.accept(),
+        lambda t: t.discard(),
+    ],
+)
+def test_commands_refuse_when_no_tweak_is_open(
+    call: Callable[[MockTweaks], object],
+) -> None:
+    tweaks = MockTweaks(open=False)
+    with pytest.raises(BullError, match="no tweak rounds are open") as exc:
+        call(tweaks)
+    assert "bull tweak start" in exc.value.fix
+
+
+def test_start_refuses_while_rounds_are_open() -> None:
     tweaks = MockTweaks()
+    with pytest.raises(
+        BullError, match="tweak rounds are already open: accept or discard them first"
+    ):
+        tweaks.start("T")
+
+
+def test_undo_refuses_with_no_rounds() -> None:
+    tweaks = MockTweaks(TweakInfo("x", "app", True, "s", (), ("a.fx",)))
+    with pytest.raises(BullError, match="no round to undo"):
+        tweaks.undo()
+
+
+def test_restart_refuses_with_no_rounds() -> None:
+    tweaks = MockTweaks(TweakInfo("x", "app", True, "s", (), ("a.fx",)))
+    with pytest.raises(BullError, match="nothing to start over"):
+        tweaks.restart()
+
+
+def test_accept_refuses_when_nothing_was_touched() -> None:
+    tweaks = MockTweaks(TweakInfo("x", "app", True, "s", (TweakRound("s", "r"),), ()))
+    with pytest.raises(
+        BullError,
+        match="nothing changed since the tweak started: run `bull tweak discard`",
+    ):
+        tweaks.accept()
+
+
+def test_start_opens_empty_rounds_and_records_title_and_part() -> None:
+    tweaks = MockTweaks(open=False)
     info = tweaks.start("Bolder", "web")
     assert info.part == "web"
     assert info.standalone is True
@@ -93,7 +147,7 @@ def test_start_opens_empty_rounds_and_records_title_and_part() -> None:
 
 
 def test_start_without_a_title_is_not_standalone() -> None:
-    info = MockTweaks().start()
+    info = MockTweaks(open=False).start()
     assert info.standalone is False
     assert info.part == sample_info().part
 
@@ -135,16 +189,45 @@ def test_discard_returns_the_slug_and_closes_the_tweak() -> None:
     assert tweaks.info() is None
 
 
-def test_commands_work_on_the_sample_when_no_tweak_is_open() -> None:
-    tweaks = MockTweaks()
-    tweaks.current = None
-    assert tweaks.round("x").slug == sample_info().slug
+@pytest.mark.parametrize(
+    ("glob", "path", "expected"),
+    [
+        ("Modules/*/Views/*.fx", "src/app/Modules/a/Views/x.fx", True),
+        ("Modules/*/Views/*.fx", "src/app/Modules/a/b/Views/x/y.fx", False),
+        ("Modules/*/Views/*.fx", "src/app/Modules/a/Views/x/y.fx", False),
+        ("Modules/**/*.fx", "src/app/Modules/x.fx", True),
+        ("Modules/**/*.fx", "src/app/Modules/a/b/c/x.fx", True),
+        ("Modules/**/*.fx", "src/app/Other/x.fx", False),
+        ("**/*.css", "src/app/x.css", True),
+        ("**/*.css", "src/app/a/b/x.css", True),
+        ("*.css", "src/app/a/x.css", False),
+        ("Modules/*/Views/*.fx", "src/app/Modules/a/Views/X.FX", False),
+    ],
+)
+def test_is_look_file_matches_segment_by_segment(
+    glob: str, path: str, expected: bool
+) -> None:
+    look = MockLookFiles()
+    look.globs = (glob,)
+    assert look.is_look_file(sample_layout(), Path(path), "app") is expected
+
+
+def test_is_look_file_is_false_with_no_patterns() -> None:
+    look = MockLookFiles()
+    look.globs = ()
+    path = Path("src/app/Modules/a/Views/x.fx")
+    assert look.is_look_file(sample_layout(), path, "app") is False
+
+
+def test_is_look_file_is_false_outside_source_dir() -> None:
+    look = MockLookFiles()
+    look.globs = ("**/*.fx",)
+    assert look.is_look_file(sample_layout(), Path("elsewhere/x.fx"), "app") is False
 
 
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t: t.start("T"),
         lambda t: t.round("x"),
         lambda t: t.undo(),
         lambda t: t.restart(),
@@ -153,9 +236,18 @@ def test_commands_work_on_the_sample_when_no_tweak_is_open() -> None:
         lambda t: t.info(),
     ],
 )
-def test_injected_error_is_raised_by_every_command(call: object) -> None:
+def test_injected_error_is_raised_by_every_command(
+    call: Callable[[MockTweaks], object],
+) -> None:
     tweaks = MockTweaks()
-    tweaks.error = BullError("no tweak rounds are open", "bull tweak start")
-    with pytest.raises(BullError, match="no tweak rounds are open"):
-        call(tweaks)  # type: ignore[operator]
+    tweaks.error = BullError("boom", "fix it")
+    with pytest.raises(BullError, match="boom"):
+        call(tweaks)
     assert len(tweaks.calls) == 1
+
+
+def test_injected_error_is_raised_by_start() -> None:
+    tweaks = MockTweaks(open=False)
+    tweaks.error = BullError("boom", "fix it")
+    with pytest.raises(BullError, match="boom"):
+        tweaks.start("T")
