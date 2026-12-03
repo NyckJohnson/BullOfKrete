@@ -293,11 +293,22 @@ class LiveStatusStore(StatusStore):
         return self._change("clear_plan", transitions.clear_plan)
 
     def start_feature(self, slug: str, tweak: bool = False) -> Status:
+        """Start feature `slug`; with `tweak`, as a stand-alone tweak at stage 4."""
+        if not tweak:
+            return self._change(
+                "start_feature",
+                lambda s: transitions.start_feature(s, slug),
+                slug=slug,
+            )
         return self._change(
-            "start_feature", lambda s: transitions.start_feature(s, slug), slug=slug
+            "start_feature",
+            lambda s: transitions.start_feature(s, slug, tweak=True),
+            slug=slug,
+            tweak=True,
         )
 
     def end_feature(self) -> Status:
+        """Clear the active feature; refused while tweak rounds are open."""
         return self._change("end_feature", transitions.end_feature)
 
     def resume_feature(self, slug: str) -> Status:
@@ -338,16 +349,23 @@ class LiveStatusStore(StatusStore):
 
     # feature tweak-flow:
     def open_tweak(self, start: str, part: str) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.open_tweak (feature tweak-flow)"
+        """Open tweak rounds from head `start` in `part` (see `transitions.open_tweak` for refusals)."""
+        return self._change(
+            "open_tweak",
+            lambda s: transitions.open_tweak(s, start, part),
+            start=start,
+            part=part,
         )
 
     def set_rounds(self, rounds: Sequence[TweakRound]) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.set_rounds (feature tweak-flow)"
+        """Replace the open tweak's rounds; refused when no tweak is open."""
+        rounds = tuple(rounds)
+        return self._change(
+            "set_rounds",
+            lambda s: transitions.set_rounds(s, rounds),
+            rounds=len(rounds),
         )
 
     def close_tweak(self) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.close_tweak (feature tweak-flow)"
-        )
+        """Clear the open tweak; refused when no tweak is open."""
+        return self._change("close_tweak", transitions.close_tweak)

@@ -25,6 +25,8 @@ from bull.Modules.status.Contracts import (
     ScanRecord,
     Status,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitKind,
     UnitState,
@@ -109,6 +111,28 @@ def _module_to_json(module: ModuleStatus) -> dict[str, object]:
     }
 
 
+def _feature_to_json(feature: ActiveFeature) -> dict[str, object]:
+    data: dict[str, object] = {
+        "slug": feature.slug,
+        "stage": feature.track.stage,
+        "checkpoints": list(feature.track.checkpoints),
+        "applied_contracts": list(feature.applied_contracts),
+    }
+    if feature.standalone_tweak:  # written only when true (feature tweak-flow)
+        data["standalone_tweak"] = True
+    return data
+
+
+def _tweak_to_json(tweak: Tweak | None) -> dict[str, object] | None:
+    if tweak is None:
+        return None
+    return {
+        "start": tweak.start,
+        "part": tweak.part,
+        "rounds": [{"before": r.before, "what": r.what} for r in tweak.rounds],
+    }
+
+
 def status_to_json(status: Status) -> dict[str, object]:
     """The JSON object stored in `.bull/status.json` for `status`."""
     pause = status.pause
@@ -145,17 +169,11 @@ def status_to_json(status: Status) -> dict[str, object]:
             "label": plan.label,
             "items": [{"name": i.name, "done": i.done} for i in plan.items],
         },
-        "feature": None
-        if feature is None
-        else {
-            "slug": feature.slug,
-            "stage": feature.track.stage,
-            "checkpoints": list(feature.track.checkpoints),
-            "applied_contracts": list(feature.applied_contracts),
-        },
+        "feature": None if feature is None else _feature_to_json(feature),
         "adoption": None
         if status.adoption is None
         else _track_to_json(status.adoption),
+        "tweak": _tweak_to_json(status.tweak),
     }
 
 
@@ -204,6 +222,10 @@ class _Obj:
         if not low <= value <= high:
             raise _bad(self._path(key), f"an integer from {low} to {high}")
         return value
+
+    def has(self, key: str) -> bool:
+        """Whether `key` is present (for the optional fields added after format 1)."""
+        return key in self._data
 
     def bool_(self, key: str) -> bool:
         value = self._get(key)
@@ -340,6 +362,21 @@ def _read_feature(obj: _Obj) -> ActiveFeature:
         slug=obj.str_("slug"),
         track=_read_track(obj),
         applied_contracts=obj.strs("applied_contracts"),
+        standalone_tweak=obj.bool_("standalone_tweak")
+        if obj.has("standalone_tweak")
+        else False,
+    )
+
+
+def _read_round(obj: _Obj) -> TweakRound:
+    return TweakRound(before=obj.str_("before"), what=obj.str_("what"))
+
+
+def _read_tweak(obj: _Obj) -> Tweak:
+    return Tweak(
+        start=obj.str_("start"),
+        part=obj.str_("part"),
+        rounds=obj.objs("rounds", _read_round),
     )
 
 
@@ -365,4 +402,5 @@ def status_from_json(data: object) -> Status:
         plan=obj.opt_obj("plan", _read_plan),
         feature=obj.opt_obj("feature", _read_feature),
         adoption=obj.opt_obj("adoption", _read_track),
+        tweak=obj.opt_obj("tweak", _read_tweak) if obj.has("tweak") else None,
     )

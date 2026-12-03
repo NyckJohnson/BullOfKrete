@@ -18,6 +18,8 @@ from bull.Modules.status.Contracts import (
     StatusError,
     StatusStore,
     Track,
+    Tweak,
+    TweakRound,
     UnitState,
 )
 from bull.Modules.status.mocks import (
@@ -28,6 +30,7 @@ from bull.Modules.status.mocks import (
     MockStatusStore,
     sample_session,
     sample_status,
+    sample_tweak,
 )
 
 
@@ -420,3 +423,77 @@ def test_session_ask_rejects_an_empty_question_and_keeps_state(what: str) -> Non
     with pytest.raises(StatusError, match="say what you are asking"):
         store.ask(what)
     assert store.state == before
+
+
+def test_start_feature_as_a_tweak_starts_at_stage_four_as_standalone() -> None:
+    store = MockStatusStore()
+    feature = store.start_feature("bold", tweak=True).feature
+    assert feature is not None and feature.slug == "bold"
+    assert feature.standalone_tweak is True
+    assert feature.track.stage == 4
+    assert feature.track.checkpoints == ("outline-approved", "setup", "skeleton")
+    assert ("start_feature", ("bold", True)) in store.calls
+
+
+def test_start_feature_without_tweak_is_not_standalone() -> None:
+    feature = MockStatusStore().start_feature("dark").feature
+    assert feature is not None
+    assert feature.standalone_tweak is False
+    assert feature.track.stage == 1
+
+
+def test_sample_status_has_no_open_tweak_and_sample_tweak_has_two_rounds() -> None:
+    assert sample_status().tweak is None
+    tweak = sample_tweak()
+    assert len(tweak.rounds) == 2
+    assert tweak.rounds[0].before == tweak.start
+
+
+def test_open_tweak_sets_empty_rounds_and_records_the_call() -> None:
+    store = MockStatusStore()
+    status = store.open_tweak("abc", "app")
+    assert status.tweak == Tweak("abc", "app", ())
+    assert store.load().tweak == Tweak("abc", "app", ())
+    assert ("open_tweak", ("abc", "app")) in store.calls
+
+
+def test_set_rounds_replaces_the_rounds_of_the_open_tweak() -> None:
+    store = MockStatusStore()
+    store.open_tweak("abc", "app")
+    rounds = [TweakRound("abc", "bold"), TweakRound("def", "wide")]
+    status = store.set_rounds(rounds)
+    assert status.tweak == Tweak("abc", "app", tuple(rounds))
+    status = store.set_rounds([TweakRound("abc", "bold")])
+    assert status.tweak is not None and len(status.tweak.rounds) == 1
+    assert ("set_rounds", ((TweakRound("abc", "bold"),),)) in store.calls
+
+
+def test_close_tweak_clears_the_tweak() -> None:
+    store = MockStatusStore()
+    store.open_tweak("abc", "app")
+    assert store.close_tweak().tweak is None
+    assert store.load().tweak is None
+    assert ("close_tweak", ()) in store.calls
+
+
+@pytest.mark.parametrize("call", ["open_tweak", "set_rounds", "close_tweak"])
+def test_tweak_methods_raise_the_error_that_is_set(call: str) -> None:
+    store = MockStatusStore()
+    store.error = StatusError("no tweak rounds are open")
+    args = {"open_tweak": ("abc", "app"), "set_rounds": ([],), "close_tweak": ()}
+    with pytest.raises(StatusError, match="no tweak rounds are open"):
+        getattr(store, call)(*args[call])
+    assert store.status.tweak is None
+
+
+@pytest.mark.parametrize("call", ["set_rounds", "close_tweak"])
+def test_set_rounds_and_close_tweak_are_refused_when_no_tweak_is_open(
+    call: str,
+) -> None:
+    store = MockStatusStore()
+    before = store.status
+    args = {"set_rounds": ([TweakRound("abc", "bold")],), "close_tweak": ()}
+    with pytest.raises(StatusError, match="no tweak rounds are open"):
+        getattr(store, call)(*args[call])
+    assert store.status == before
+    assert store.status.tweak is None

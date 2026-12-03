@@ -28,6 +28,8 @@ from bull.Modules.status.Contracts import (
     Status,
     StatusError,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitState,
     Waiting,
@@ -403,14 +405,31 @@ def _check_feature_can_start(status: Status) -> None:
         )
 
 
-def start_feature(status: Status, slug: str) -> Status:
-    """Start feature `slug` at stage 1; needs `app-accepted`, no adoption, no feature."""
+_TWEAK_FEATURE_STAGE = 4
+_TWEAK_FEATURE_CHECKPOINTS = ("outline-approved", "setup", "skeleton")
+"""A stand-alone tweak's feature starts at stage 4 with the checkpoints before it."""
+
+
+def start_feature(status: Status, slug: str, *, tweak: bool = False) -> Status:
+    """Start feature `slug`; needs `app-accepted`, no adoption, no feature.
+
+    An ordinary feature starts at stage 1. With `tweak` it is a stand-alone tweak: stage 4,
+    checkpoints `outline-approved`, `setup` and `skeleton`, and `standalone_tweak` true.
+    """
     _check_feature_can_start(status)
+    if tweak:
+        track = Track(_TWEAK_FEATURE_STAGE, _TWEAK_FEATURE_CHECKPOINTS)
+        return replace(status, feature=ActiveFeature(slug, track, (), True))
     return replace(status, feature=ActiveFeature(slug, Track(1, ()), ()))
 
 
 def end_feature(status: Status) -> Status:
-    """Clear the active feature."""
+    """Clear the active feature; refused while tweak rounds are open."""
+    if status.tweak is not None:
+        raise StatusError(
+            "tweak rounds are open: accept or discard the tweak first",
+            "run /bull:tweak to accept or discard them",
+        )
     if status.feature is None:
         raise StatusError("no feature is active")
     return replace(status, feature=None)
@@ -443,6 +462,61 @@ def mark_contract_applied(status: Status, module: str) -> Status:
         return status
     applied = (*feature.applied_contracts, module)
     return replace(status, feature=replace(feature, applied_contracts=applied))
+
+
+# --- tweaks (feature tweak-flow) ----------------------------------------------------------
+
+
+def open_tweak(status: Status, start: str, part: str) -> Status:
+    """Open empty tweak rounds from head `start` in `part`.
+
+    Refused before `app-accepted`, during an adoption, while rounds are already open, and
+    with a feature active at a stage other than 4 (or 6 without `accepted`).
+    """
+    if status.adoption is not None:
+        raise StatusError(
+            "tweaks cannot run during an adoption", "finish the adoption first"
+        )
+    if "app-accepted" not in status.app.checkpoints:
+        raise StatusError(
+            "tweaks need the app-accepted checkpoint first",
+            "finish and accept the app in stage 6",
+        )
+    if status.tweak is not None:
+        raise StatusError(
+            "tweak rounds are already open",
+            "continue /bull:tweak, or accept or discard them",
+        )
+    feature = status.feature
+    if feature is not None:
+        stage = feature.track.stage
+        at_verify = stage == MAX_STAGE and "accepted" not in feature.track.checkpoints
+        if stage != _TWEAK_FEATURE_STAGE and not at_verify:
+            raise StatusError(
+                "tweaks run at a feature's prototype stage (4) or verify (6)",
+                f"feature {feature.slug} is at stage {stage}",
+            )
+    return replace(status, tweak=Tweak(start, part, ()))
+
+
+def _open_tweak_of(status: Status) -> Tweak:
+    if status.tweak is None:
+        raise StatusError(
+            "no tweak rounds are open", "start them with `bull tweak start`"
+        )
+    return status.tweak
+
+
+def set_rounds(status: Status, rounds: Sequence[TweakRound]) -> Status:
+    """Replace the open tweak's rounds; refused when no tweak is open."""
+    tweak = _open_tweak_of(status)
+    return replace(status, tweak=replace(tweak, rounds=tuple(rounds)))
+
+
+def close_tweak(status: Status) -> Status:
+    """Clear the open tweak; refused when no tweak is open."""
+    _open_tweak_of(status)
+    return replace(status, tweak=None)
 
 
 # --- adoption -----------------------------------------------------------------------------

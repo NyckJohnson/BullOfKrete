@@ -352,7 +352,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T02:14:55.211878Z"
       },
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -362,10 +362,10 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "pending"
+          "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "model.py",
             "store.py",
@@ -373,7 +373,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -384,7 +384,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
