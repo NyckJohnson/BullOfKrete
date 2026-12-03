@@ -491,3 +491,78 @@ def test_place_that_leaves_the_order_unchanged_writes_nothing(
     before = files.texts[LAYOUT.backlog_file]
     backlog.place(slug, after)
     assert files.texts[LAYOUT.backlog_file] == before
+
+
+# --- tweaks (feature tweak-flow) ------------------------------------------------------------
+
+
+def test_add_with_tweak_returns_an_item_marked_as_a_tweak() -> None:
+    backlog, _, _ = _make()
+    item = backlog.add(Idea("Bolder board", "bold"), tweak=True)
+    assert item.tweak is True
+    assert backlog.items()[0].tweak is True
+
+
+def test_add_with_tweak_writes_tweak_true_to_backlog_json() -> None:
+    backlog, files, _ = _make()
+    backlog.add(Idea("Bolder board", "bold"), tweak=True)
+    assert _saved(files)["items"][0]["tweak"] is True
+
+
+def test_add_with_tweak_and_top_queues_first_and_keeps_the_mark() -> None:
+    backlog, _, _ = _make([_raw("a")])
+    backlog.add(Idea("Bolder board", ""), top=True, tweak=True)
+    items = backlog.items()
+    assert [i.slug for i in items] == ["bolder-board", "a"]
+    assert items[0].tweak is True
+    assert items[1].tweak is False
+
+
+def test_ordinary_add_is_not_a_tweak_and_writes_no_tweak_key() -> None:
+    backlog, files, _ = _make()
+    item = backlog.add(Idea("Reset button", "zero"))
+    assert item.tweak is False
+    assert "tweak" not in _saved(files)["items"][0]
+
+
+def test_missing_tweak_reads_as_false() -> None:
+    backlog, _, _ = _make([_raw("a")])
+    assert backlog.items()[0].tweak is False
+
+
+def test_tweak_true_in_the_file_reads_as_a_tweak() -> None:
+    backlog, _, _ = _make([{**_raw("a"), "tweak": True}])
+    assert backlog.items()[0].tweak is True
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None, []])
+def test_non_bool_tweak_raises_file_format_error_naming_the_file(value: object) -> None:
+    backlog, _, _ = _make([{**_raw("a"), "tweak": value}])
+    with pytest.raises(FileFormatError, match="backlog.json"):
+        backlog.items()
+
+
+def test_move_keeps_the_tweak_flag() -> None:
+    backlog, files, _ = _make([_raw("a"), {**_raw("b"), "tweak": True}])
+    backlog.move("b", 1)
+    assert {i.slug: i.tweak for i in backlog.items()} == {"a": False, "b": True}
+    assert "tweak" not in next(i for i in _saved(files)["items"] if i["slug"] == "a")
+
+
+def test_drop_keeps_the_tweak_flag() -> None:
+    backlog, files, _ = _make([{**_raw("a"), "tweak": True}])
+    backlog.drop("a")
+    assert _saved(files)["items"] == [{**_raw("a"), "state": "dropped", "tweak": True}]
+
+
+def test_set_state_keeps_the_tweak_flag() -> None:
+    backlog, files, _ = _make([{**_raw("a"), "tweak": True}])
+    item = backlog.set_state("a", ItemState.ACTIVE)
+    assert item.tweak is True
+    assert _saved(files)["items"][0]["tweak"] is True
+
+
+def test_place_keeps_the_tweak_flag() -> None:
+    backlog, _, _ = _make([{**_raw("a"), "tweak": True}, _raw("b")])
+    backlog.place("a", "b")
+    assert {i.slug: i.tweak for i in backlog.items()} == {"b": False, "a": True}
