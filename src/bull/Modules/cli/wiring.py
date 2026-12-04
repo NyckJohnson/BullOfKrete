@@ -548,6 +548,7 @@ class _LiveWiring:
             LiveLookFiles(self.registry, self.parts, settings),
             self.parts,
             settings,
+            self.ideas,
         )
 
     def _resumer(self) -> FeatureResumer:

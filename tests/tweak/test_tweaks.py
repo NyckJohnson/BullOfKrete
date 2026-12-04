@@ -15,8 +15,13 @@ from typing import Any
 
 import pytest
 
-from bull.Modules.features.Contracts import BacklogItem, Idea
-from bull.Modules.features.mocks import MockBacklog, MockFeatureCycle
+from bull.Modules.features.Contracts import BacklogItem, Idea, ItemState
+from bull.Modules.features.mocks import (
+    MockBacklog,
+    MockFeatureCycle,
+    MockIdeaReader,
+    sample_item,
+)
 from bull.Modules.foundation.Contracts import AppLayout, BullError
 from bull.Modules.foundation.mocks import MockFiles, sample_layout
 from bull.Modules.gitrepo.mocks import MockGit
@@ -41,6 +46,7 @@ from bull.Modules.tweak.Contracts import TweakAccepted, TweakInfo
 from bull.Modules.tweak.mocks import MockLookFiles
 
 HEAD0 = "c0" * 20
+FEATURE_HEAD = "fe" * 20  # the head once FeatureCycle.start has committed on the trunk
 START = sample_tweak().start
 ROUND2_BEFORE = sample_tweak().rounds[1].before
 
@@ -116,6 +122,10 @@ class FakeCycle(MockFeatureCycle):
         branch = f"feature/{slug}/main"
         self.git.branches.add(branch)
         self.git.branch = branch
+        self.git.heads["HEAD"] = (
+            FEATURE_HEAD  # the real start commits (the feature's brief)
+        )
+        self.git.heads[branch] = FEATURE_HEAD
         self.store.start_feature(slug, tweak=tweak)
         return self.item
 
@@ -175,6 +185,7 @@ class Rig:
         self.store = MockStatusStore(status)
         self.refs = MockRefs(prefix=f"feature/{slug}/" if feature else "")
         self.backlog = MockBacklog()
+        self.ideas = MockIdeaReader()
         self.cycle = FakeCycle(self.git, self.store)
         self.look = MockLookFiles()
         self.look.source_dir = SRC
@@ -195,6 +206,7 @@ class Rig:
             self.look,
             self.parts,
             self.settings,
+            self.ideas,
         )
 
     def set_status(self, **changes: Any) -> None:
@@ -214,6 +226,10 @@ class Rig:
     def commits(self) -> list[str]:
         return [str(a[1]) for n, a in self.git.calls if n == "commit_all"]
 
+    def backlog_writes(self) -> list[tuple[str, tuple[object, ...]]]:
+        """Backlog calls except the read-only `items`."""
+        return [c for c in self.backlog.calls if c[0] != "items"]
+
     def store_writes(self) -> list[str]:
         return [n for n, _ in self.store.calls if n in STORE_WRITES]
 
@@ -223,7 +239,7 @@ class Rig:
         assert not [n for n, _ in self.git.calls if n in git_writes]
         assert self.store_writes() == []
         assert not [n for n, _ in self.files.calls if n == "write_atomic"]
-        assert self.backlog.calls == []
+        assert self.backlog_writes() == []
         assert self.cycle.calls == []
 
 
@@ -286,7 +302,7 @@ def _standalone_start_rig(tmp_path: Path) -> Rig:
 def test_standalone_start_adds_a_tweak_item_and_starts_it(tmp_path: Path) -> None:
     rig = _standalone_start_rig(tmp_path)
     rig.tweaks.start("Bolder board")
-    assert rig.backlog.calls == [
+    assert rig.backlog_writes() == [
         ("add", (Idea("Bolder board", "Stand-alone tweak."), False, True))
     ]
     assert rig.cycle.calls == [("start", ("bolder-board", None, True))]
@@ -297,9 +313,131 @@ def test_standalone_start_opens_the_rounds_at_the_head_and_commits(
 ) -> None:
     rig = _standalone_start_rig(tmp_path)
     info = rig.tweaks.start("Bolder board")
-    assert ("open_tweak", (HEAD0, "app")) in rig.store.calls
-    assert rig.commits() == ["chore(bolder-board): tweak rounds open"]
-    assert info == TweakInfo("bolder-board", "app", True, HEAD0, (), ())
+    # the rounds' start is the head when they open: on the feature branch, after the
+    # queue commit and FeatureCycle.start (not the head the trunk had before)
+    assert ("open_tweak", (FEATURE_HEAD, "app")) in rig.store.calls
+    assert ("open_tweak", (HEAD0, "app")) not in rig.store.calls
+    assert rig.commits() == [
+        "docs: queue feature bolder-board",
+        "chore(bolder-board): tweak rounds open",
+    ]
+    assert info == TweakInfo("bolder-board", "app", True, FEATURE_HEAD, (), ())
+
+
+def test_standalone_start_writes_in_order_add_commit_start_then_open(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    order: list[str] = []
+    add, commit, start, open_tweak = (
+        rig.backlog.add,
+        rig.git.commit_all,
+        rig.cycle.start,
+        rig.store.open_tweak,
+    )
+
+    def logged_add(*args: Any, **kwargs: Any) -> Any:
+        order.append("add")
+        return add(*args, **kwargs)
+
+    def logged_commit(root: Path, message: str) -> Any:
+        order.append(f"commit: {message}")
+        return commit(root, message)
+
+    def logged_start(*args: Any, **kwargs: Any) -> Any:
+        order.append("start")
+        return start(*args, **kwargs)
+
+    def logged_open(*args: Any, **kwargs: Any) -> Any:
+        order.append("open_tweak")
+        return open_tweak(*args, **kwargs)
+
+    rig.backlog.add = logged_add  # type: ignore[method-assign]
+    rig.git.commit_all = logged_commit  # type: ignore[method-assign]
+    rig.cycle.start = logged_start  # type: ignore[method-assign]
+    rig.store.open_tweak = logged_open  # type: ignore[method-assign]
+    rig.tweaks.start("Bolder board")
+    assert order == [
+        "add",
+        "commit: docs: queue feature bolder-board",
+        "start",
+        "open_tweak",
+        "commit: chore(bolder-board): tweak rounds open",
+    ]
+
+
+def test_standalone_start_refuses_an_existing_feature_branch_before_any_write(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    rig.git.branches.add("feature/bolder-board/main")
+    rig.ideas.slug = lambda title, taken: "from-the-reader"  # type: ignore[method-assign]
+    rig.git.branches.add("feature/from-the-reader/main")
+    refused(rig, lambda: rig.tweaks.start("Bolder board"))
+
+
+def test_standalone_start_takes_the_slug_from_the_idea_reader(tmp_path: Path) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    rig.ideas.slug = lambda title, taken: "from-the-reader"  # type: ignore[method-assign]
+    info = rig.tweaks.start("Bolder board")
+    assert info.slug == "from-the-reader"
+    assert rig.cycle.calls == [("start", ("from-the-reader", None, True))]
+    assert rig.commits()[0] == "docs: queue feature from-the-reader"
+
+
+def test_standalone_start_computes_the_slug_over_every_backlog_slug(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    states = list(ItemState)
+    rig.backlog.backlog = [
+        replace(sample_item(f"item-{n}", f"Item {n}"), state=state)
+        for n, state in enumerate(states)
+    ]
+    rig.tweaks.start("Bolder board")
+    slug_calls = [a for n, a in rig.ideas.calls if n == "slug"]
+    assert len(slug_calls) >= 1
+    title, taken = slug_calls[0]
+    assert title == "Bolder board"
+    assert sorted(taken) == sorted(f"item-{n}" for n in range(len(states)))
+
+
+def test_standalone_start_gets_a_suffix_when_the_base_slug_is_taken(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    rig.backlog.backlog = [
+        replace(sample_item("bolder-board", "Bolder board"), state=ItemState.DROPPED)
+    ]
+    rig.git.branches.add("feature/bolder-board/main")
+    info = rig.tweaks.start("Bolder board")
+    assert info.slug == "bolder-board-2"
+    assert rig.cycle.calls == [("start", ("bolder-board-2", None, True))]
+    assert rig.commits() == [
+        "docs: queue feature bolder-board-2",
+        "chore(bolder-board-2): tweak rounds open",
+    ]
+    assert rig.git.branch == "feature/bolder-board-2/main"
+
+
+def test_standalone_start_refuses_when_the_suffixed_branch_exists(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    rig.backlog.backlog = [sample_item("bolder-board", "Bolder board")]
+    rig.git.branches.add("feature/bolder-board-2/main")
+    refused(rig, lambda: rig.tweaks.start("Bolder board"))
+
+
+def test_standalone_start_refuses_a_title_without_letters_or_digits(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    refused(
+        rig,
+        lambda: rig.tweaks.start("!!! ???"),
+        "give the tweak a title with letters or digits",
+    )
 
 
 def test_standalone_start_refuses_without_a_title(tmp_path: Path) -> None:
@@ -381,7 +519,7 @@ def test_start_with_a_part_opens_the_rounds_for_that_part(tmp_path: Path) -> Non
     )
     info = rig.tweaks.start("Bolder board", "web")
     assert info.part == "web"
-    assert ("open_tweak", (HEAD0, "web")) in rig.store.calls
+    assert ("open_tweak", (FEATURE_HEAD, "web")) in rig.store.calls
 
 
 def test_start_passes_on_a_refusal_of_the_feature_cycle(tmp_path: Path) -> None:
@@ -390,7 +528,10 @@ def test_start_passes_on_a_refusal_of_the_feature_cycle(tmp_path: Path) -> None:
     with pytest.raises(BullError, match="the branch exists"):
         rig.tweaks.start("Bolder board")
     assert [n for n in rig.store_writes() if n == "open_tweak"] == []
-    assert rig.commits() == []
+    assert "chore(bolder-board): tweak rounds open" not in rig.commits()
+    # the queued item's commit stays on the trunk: the refusal came after it
+    assert rig.commits() == ["docs: queue feature bolder-board"]
+    assert rig.git.branch == "main"
 
 
 # --- start: inside a feature -----------------------------------------------------------
