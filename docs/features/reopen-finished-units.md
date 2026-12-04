@@ -19,4 +19,34 @@ module's unit, fixing it through the normal unit loop, and getting back to verif
 
 ## Discussion notes
 
+- 2026-12-03: today `status.reopen(M, files)` exists but only `bull feature plan` calls it;
+  `status.resume_feature` exists but only `bull queue fix` calls it. Verify step 7 says "rerun its
+  Stage 5 loop for that unit", but a done unit can't go back, the old `module/<M>` branch needs a
+  catch-up merge the merge guard refuses without a full pass on the base, and `done/<M>` is taken.
+- Human chose a fresh fix branch over reusing `module/<M>` (which would weaken the merge guard) or
+  working on the base (which loses the per-fix merge record).
+- Tag name: `done/<M>/fix-<k>` is impossible in git while `done/<M>` exists (a ref can't also be a
+  folder), so the fix tag is `<prefix>fixed/<M>/<k>`.
+
 ## Agreed scope
+
+1. **`bull status reopen <M> <n> "<reason>"`**: unit n of M (must be `done`) → `pending`, attempts
+   reset; module → `in_progress`; a `reopen` event with the reason. Only while a stage is running
+   (first build, adoption, or an active feature); refused on an accepted trunk with no active
+   feature, for an unknown module or unit, for a unit not `done`, or without a reason.
+   `bull status next` names the reopened unit's loop step.
+2. **Fix branch**: `bull status ref fix <M>` gives `<prefix>fix/<M>/<k>` (k = next free number),
+   cut from the current base; it merges back through the usual merge guard. Its tag is
+   `<prefix>fixed/<M>/<k>` (`bull status ref tag fixed/<M>/<k>`); `done/<M>` stays where it is.
+3. **`bull feature resume <slug>`**: for an `abandoned` item whose `feature/<slug>/main` exists;
+   on a clean trunk with no active feature and no adoption. Switches to the branch, merges the
+   trunk in (as `bull queue fix` does), marks the item `active`, and continues at the stage it was
+   set aside. Refused when the branch is missing, the item isn't abandoned, or another feature or
+   an adoption is active.
+4. **Plugin text**: verify step 7, hands-on "fix now", and the feature cycle's verify use reopen and
+   the fix branch; `/bull:feature` documents resume.
+5. **Journeys**: a new journey for a verify fix (reopen → fix branch → unit loop → merge → fixed tag
+   → journeys rerun) and one for resuming a set-aside feature, each with their failure paths.
+
+Out of scope: reopening after acceptance with no active feature (that work is a feature);
+reopening several units in one command.
