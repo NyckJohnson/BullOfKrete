@@ -8,12 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [],
-    "checkpoints": [],
-    "slug": "reopen-finished-units",
-    "stage": 1
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
