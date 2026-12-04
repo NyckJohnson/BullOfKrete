@@ -5,14 +5,14 @@
 ## Contracts/__init__.py
 ```
 @dataclass(frozen=True) class TweakInfo
-TweakInfo.slug: str
+TweakInfo.slug: str | None
 TweakInfo.part: str
 TweakInfo.standalone: bool
 TweakInfo.start: str
 TweakInfo.rounds: tuple[TweakRound, ...]
 TweakInfo.touched: tuple[str, ...]
 @dataclass(frozen=True) class TweakAccepted
-TweakAccepted.slug: str
+TweakAccepted.slug: str | None
 TweakAccepted.touched: tuple[str, ...]
 TweakAccepted.reopened: Mapping[str, tuple[int, ...]]
 TweakAccepted.outside_modules: tuple[str, ...]
@@ -26,6 +26,6 @@ Tweaks.def round(what: str) -> TweakInfo
 Tweaks.def undo() -> TweakInfo
 Tweaks.def restart() -> TweakInfo
 Tweaks.def accept() -> TweakAccepted
-Tweaks.def discard() -> str
+Tweaks.def discard() -> str | None
 Tweaks.def info() -> TweakInfo | None
 ```

@@ -13,7 +13,7 @@ from bull.Modules.status.Contracts import TweakRound
 
 @dataclass(frozen=True)
 class TweakInfo:
-    slug: str
+    slug: str | None  # None: the first build (no feature slug)
     part: str
     standalone: bool
     start: str
@@ -23,7 +23,7 @@ class TweakInfo:
 
 @dataclass(frozen=True)
 class TweakAccepted:
-    slug: str
+    slug: str | None  # None: the first build
     touched: tuple[str, ...]
     reopened: Mapping[str, tuple[int, ...]]  # module -> reopened unit numbers
     outside_modules: tuple[str, ...]  # touched look files in no module folder (no unit)
@@ -41,5 +41,5 @@ class Tweaks(Protocol):
     def undo(self) -> TweakInfo: ...
     def restart(self) -> TweakInfo: ...
     def accept(self) -> TweakAccepted: ...
-    def discard(self) -> str: ...  # the slug
+    def discard(self) -> str | None: ...  # the slug (None in the first build)
     def info(self) -> TweakInfo | None: ...

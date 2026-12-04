@@ -205,7 +205,7 @@ class MockTweaks(Tweaks):
         self.current = None
         return self.accepted
 
-    def discard(self) -> str:
+    def discard(self) -> str | None:
         self.calls.append(("discard", ()))
         self._raise()
         slug = self._open().slug

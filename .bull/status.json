@@ -13,7 +13,8 @@
       "gitrepo",
       "stacks",
       "status",
-      "features"
+      "features",
+      "tweak"
     ],
     "checkpoints": [
       "outline-approved",
@@ -22,7 +23,7 @@
       "ui-approved"
     ],
     "slug": "tweak-flow",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",
