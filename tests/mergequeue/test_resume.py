@@ -378,3 +378,71 @@ def test_a_bookkeeping_merge_error_aborts_the_merge_and_reraises() -> None:
     with pytest.raises(BullError, match="bookkeeping exploded"):
         rig.resume()
     assert rig.calls("abort_merge")
+
+
+# --- damaged branch files ------------------------------------------------------------------
+
+
+def test_refuses_when_the_branch_status_is_invalid_json() -> None:
+    rig = Rig()
+    rig.git.files_at[(BRANCH, STATUS)] = "{not json"
+    with pytest.raises(BullError):
+        rig.resume()
+    assert not rig.wrote_anything()
+
+
+def test_refuses_when_the_branch_backlog_is_invalid_json() -> None:
+    rig = Rig()
+    rig.git.files_at[(BRANCH, BACKLOG)] = "{not json"
+    with pytest.raises(BullError):
+        rig.resume()
+    assert not rig.wrote_anything()
+
+
+def test_refuses_when_the_branch_backlog_items_is_not_a_list() -> None:
+    rig = Rig()
+    rig.git.files_at[(BRANCH, BACKLOG)] = json.dumps({"format": 1, "items": {}})
+    with pytest.raises(BullError):
+        rig.resume()
+    assert not rig.wrote_anything()
+
+
+def test_refuses_when_a_branch_backlog_item_state_is_not_a_string() -> None:
+    rig = Rig()
+    item = {"slug": SLUG, "state": 5, "title": SLUG}
+    rig.git.files_at[(BRANCH, BACKLOG)] = json.dumps({"format": 1, "items": [item]})
+    with pytest.raises(BullError):
+        rig.resume()
+    assert not rig.wrote_anything()
+
+
+@pytest.mark.parametrize(
+    "track",
+    [
+        {"stage": "6", "checkpoints": []},
+        {"stage": True, "checkpoints": []},
+        {"stage": 6, "checkpoints": "setup"},
+        {"stage": 6, "checkpoints": ["setup", 3]},
+    ],
+)
+def test_refuses_a_malformed_feature_track_on_the_branch(
+    track: dict[str, object],
+) -> None:
+    rig = Rig()
+    feature = {"slug": SLUG, "applied_contracts": [], **track}
+    rig.git.files_at[(BRANCH, STATUS)] = json.dumps(
+        {"format": 1, "kind": "app", "feature": feature}
+    )
+    with pytest.raises(BullError) as e:
+        rig.resume()
+    assert "unreadable feature track" in refusal(e)
+    assert not rig.wrote_anything()
+
+
+def test_refuses_when_the_branch_backlog_has_no_item_for_the_slug() -> None:
+    rig = Rig()
+    item = {"slug": "other", "state": "active", "title": "other"}
+    rig.git.files_at[(BRANCH, BACKLOG)] = json.dumps({"format": 1, "items": [item]})
+    with pytest.raises(BullError):
+        rig.resume()
+    assert not rig.wrote_anything()
