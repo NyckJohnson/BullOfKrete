@@ -310,7 +310,8 @@ def test_merges_the_bookkeeping_files_with_the_branch_as_ours_and_the_trunk_as_t
     rig.git.base_sha = "b" * 40
     for path in (STATUS, BACKLOG, MEMO):
         rig.git.files_at[("b" * 40, path)] = f"BASE {path}"
-        rig.git.files_at[(BRANCH, path)] = f"OURS {path}"
+        if path == MEMO:
+            rig.git.files_at[(BRANCH, path)] = f"OURS {path}"
         rig.git.files_at[("main", path)] = f"THEIRS {path}"
     rig.resume()
     merges = {args[0]: args for name, args in rig.book.calls if name == "merge"}
@@ -318,7 +319,7 @@ def test_merges_the_bookkeeping_files_with_the_branch_as_ours_and_the_trunk_as_t
     for path, (_p, base, ours, theirs, _memo) in merges.items():
         assert (base, ours, theirs) == (
             f"BASE {path}",
-            f"OURS {path}",
+            rig.git.files_at[(BRANCH, path)],
             f"THEIRS {path}",
         )
 
