@@ -1430,15 +1430,15 @@
   "plan": {
     "items": [
       {
-        "done": false,
+        "done": true,
         "name": "mocks-check"
       },
       {
-        "done": false,
+        "done": true,
         "name": "journey-16"
       },
       {
-        "done": false,
+        "done": true,
         "name": "journey-17"
       },
       {
