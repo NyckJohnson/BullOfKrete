@@ -319,3 +319,70 @@ def test_status_json_rounds_keep_their_order() -> None:
         "status", "--json"
     )
     assert [r["what"] for r in json.loads(text)["rounds"]] == ["one", "two"]
+
+
+# --- the first build (slug None) ---------------------------------------------------------
+
+
+class FirstBuildTweaks(MockTweaks):
+    """A mock whose rounds belong to the first build: no slug, not stand-alone."""
+
+    def start(self, title: str | None = None, part: str | None = None) -> Any:
+        super().start(title, part)
+        self.current = replace(
+            self.current,
+            slug=None,
+            standalone=False,  # type: ignore[type-var]
+        )
+        return self.current
+
+    def discard(self) -> str | None:
+        super().discard()
+        return None
+
+
+def test_start_in_the_first_build_prints_the_first_build_and_the_trunk() -> None:
+    first = Rig(FirstBuildTweaks(open=False))
+    code, text = first.run("start")
+    assert code == 0
+    assert "the first build" in text
+    assert "bolder-board" not in text
+    assert "feature/" not in text
+    assert "app" in text
+    assert "main" in text or "trunk" in text.lower()
+
+
+def test_status_json_in_the_first_build_has_a_null_slug() -> None:
+    info = replace(sample_info(), slug=None, standalone=False)
+    code, text = Rig(MockTweaks(info)).run("status", "--json")
+    assert code == 0
+    data = json.loads(text)
+    assert data["open"] is True
+    assert data["slug"] is None
+    assert data["standalone"] is False
+    assert data["part"] == info.part
+
+
+def test_status_text_in_the_first_build_prints_the_rounds() -> None:
+    info = replace(sample_info(), slug=None, standalone=False)
+    code, text = Rig(MockTweaks(info)).run("status")
+    assert code == 0
+    assert "1. bold title" in text
+    assert SAMPLE_START[:7] in text
+
+
+def test_discard_in_the_first_build_succeeds_without_a_slug() -> None:
+    info = replace(sample_info(), slug=None, standalone=False)
+    first = Rig(FirstBuildTweaks(info))
+    code, _ = first.run("discard")
+    assert code == 0
+    assert names(first.tweaks) == ["discard"]
+
+
+def test_accept_in_the_first_build_prints_the_touched_files() -> None:
+    tweaks = MockTweaks(replace(sample_info(), slug=None, standalone=False))
+    tweaks.accepted = replace(sample_accepted(), slug=None)
+    code, text = Rig(tweaks).run("accept")
+    assert code == 0
+    for path in sample_accepted().touched:
+        assert path in text
