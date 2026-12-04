@@ -1077,3 +1077,13 @@ def test_first_build_discard_reverts_and_returns_none(tmp_path: Path) -> None:
     assert rig.commits() == ["tweak: discard"]
     assert [n for n, _ in rig.git.calls if n == "switch"] == []
     assert rig.cycle.calls == []
+
+
+def test_info_is_none_with_open_rounds_after_acceptance_and_no_feature(
+    tmp_path: Path,
+) -> None:
+    rig = Rig(tmp_path, feature=False, accepted=True, tweak_open=True)
+    rig.git.branch = "main"
+    assert rig.store.status.tweak is not None
+    assert rig.tweaks.info() is None
+    rig.assert_untouched()
