@@ -294,6 +294,14 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       app"); `bull tweak start` (no title) opens rounds on `main`; a round commits `tweak: <what>`;
       accept writes no `Changes` line, leaves the stage at 4 and the units pending. Moved to stage 5,
       `bull tweak start` is refused ("tweaks run at the prototype stage (4) or verify (6)").
+    - Variant at verify (verify review 2026-12-04): a fixture app at stage 6 of its first build,
+      `display` done and tagged `done/display`. `bull tweak start`, one round on `board.fx`, `bull
+      tweak accept`: the stage stays 6, `display` is `in_progress` with the unit holding `board.fx`
+      pending, and `bull status next` names `create fix/display/1 from main, then` its test-writer
+      step. The test plays the fix (unit loop, `bull gates display`, merge, `bull status module
+      display done`, tag `fixed/display/1`); `next` then names `/bull:verify` again.
+    - Failure path: while a module is `in_progress` (a reopened unit), `bull tweak start` is
+      refused ("finish <M> first") and nothing is written.
 
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
@@ -1347,7 +1355,7 @@ the `python_service` stack.)
   reason)`; `StatusStore.resume_feature` gains a last parameter `track: Track | None = None`;
   `Refs` gains `fix_branch(module)` and `work_branch(module)`. `mocks` follows. Existing
   declarations otherwise unchanged.
-- Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, model.py, store.py, transitions.py, next_step.py
+- Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, model.py, store.py, transitions.py, next_step.py, modules.py
 - Contract changes (tweak-flow): new `TweakRound` and `Tweak` dataclasses; `Status` gains a last
   field `tweak: Tweak | None = None`; `ActiveFeature` gains a last field `standalone_tweak: bool =
   False`; `StatusStore.start_feature` gains a last parameter `tweak: bool = False`; `StatusStore`
@@ -1539,7 +1547,11 @@ the `python_service` stack.)
     the same refusals as start_feature; the feature track starts at stage 6 with checkpoints
     `outline-approved`, `setup`, `skeleton`, `ui-approved` (not `accepted`) and no applied
     contracts, so a queued feature can be fixed as a verify fix (`bull queue fix`). reopen(M, files): units holding those files → pending,
-    attempts 1; module → pending. add_modules: appends new modules from memo entries.
+    attempts 1; module → pending, except at stage 6 (the current track's stage), where it is
+    rebuilt the way a reopened finished unit is (feature tweak-flow, verify review 2026-12-04):
+    module → `in_progress` (its scan record kept), the stage unchanged, so `next` names its work
+    branch (a fix branch once `<prefix>done/<M>` exists) and the fixed tag; several modules
+    reopened this way are worked one after another, in build order. add_modules: appends new modules from memo entries.
   - Reopen a finished unit (feature reopen-finished-units). It is the same backward step a failed
     attempt takes inside a unit, taken from `done`; the stage never moves.
     - reopen_unit(M, n, reason): `reason` trimmed. Refused (nothing written) when: `reason` is
@@ -1579,8 +1591,9 @@ the `python_service` stack.)
   - Tweaks (feature tweak-flow):
     - start_feature(slug, tweak=True): the same refusals; the feature track starts at stage 4 with
       checkpoints `outline-approved`, `setup` and `skeleton`, and `standalone_tweak` true.
-    - open_tweak(start, part): refused during an adoption and while a tweak is open ("tweak rounds
-      are already open"); a feature, when active, must be at stage 4, or at stage 6 without
+    - open_tweak(start, part): refused during an adoption, while a tweak is open ("tweak rounds
+      are already open"), and while a module is `in_progress` ("finish <M> first"; verify review
+      2026-12-04); a feature, when active, must be at stage 4, or at stage 6 without
       `accepted` ("tweaks run at a feature's prototype stage (4) or verify (6)"). With no feature
       active: before `app-accepted` (the first build; widened 2026-12-03) the app track must be at
       stage 4 or 6 ("tweaks run at the prototype stage (4) or verify (6)", naming the stage); after
@@ -2702,8 +2715,10 @@ the `python_service` stack.)
     `- Changes (` line, else after `- Files:`; an existing line for `<slug>` gains the new files,
     sorted, without duplicates); in the first build the memo is not changed (no slug; the commit
     and the status record it). `status.close_tweak()`. Stage: stand-alone → checkpoint
-    `ui-approved`, stage 5; at stage 6 (inside a feature, or the first build's verify) → stage 5
-    (the reopened units go through the loop before verify continues); at stage 4 → unchanged.
+    `ui-approved`, stage 5; at stage 6 (inside a feature, or the first build's verify) the stage
+    stays 6: the reopened modules are `in_progress` and each is rebuilt as **Fixing a finished
+    module** says (fix branch, the unit loop, merge, `fixed/<M>/<k>` tag), then verify continues
+    (verify review 2026-12-04; was "→ stage 5"); at stage 4 → unchanged.
     Commit `docs(<slug>): tweak accepted` (first build: `chore: tweak accepted`). The cli prints the touched files, the reopened units (`<M>: unit <n>, …`) and the
     files outside modules (`/bull:tweak` says what comes next).
   - discard: tree not clean → refused (as undo). Puts every look file back as it was at `start` (as
@@ -3113,10 +3128,11 @@ the `python_service` stack.)
       and offer to queue them as a feature (`bull feature add`). When the human accepts the look:
       `bull tweak accept`. A refusal naming a new file → add it to the memo in a new unit of its
       module (`| <file>`), run `bull feature plan`, then accept again. After accept, inside a
-      feature: continue `/bull:feature` at its stage (at verify, the reopened units go through the
-      Stage 5 loop, then verify continues). In the first build: at the prototype stage continue
-      `/bull:prototype` (nothing is built yet); at verify run the Stage 5 loop for the reopened
-      units (no `CHANGE:` line; the rounds' list as the agreed scope), `bull gates --all`, then
+      feature: continue `/bull:feature` at its stage (at verify, the stage stays 6 and each
+      reopened module is rebuilt as the orchestrator's **Fixing a finished module** says, one after
+      another, then verify continues; verify review 2026-12-04). In the first build: at the prototype stage continue
+      `/bull:prototype` (nothing is built yet); at verify rebuild each reopened module as **Fixing a
+      finished module** says (no `CHANGE:` line; the rounds' list as the agreed scope), then
       continue `/bull:verify`; a new file goes in a new unit, then `bull status init-modules
       --replace`. Stand-alone: the Stage 5 loop for the reopened units
       (briefs add `CHANGE: <slug>` and the rounds' list as the agreed scope), then a short verify:
@@ -3137,7 +3153,8 @@ the `python_service` stack.)
     - orchestrator.md: the stages table gains `/bull:tweak`; the Feature cycle section a short
       Tweaks paragraph (what a round is, the three ways to start (inside a feature, stand-alone, the
       first build's stages 4 and 6), that accept reopens the touched
-      files' units, the Never rule below); Safeguards adds the look-file hook ("while tweak rounds
+      files' units, and that at verify each reopened module is rebuilt as **Fixing a finished
+      module** says, the Never rule below); Safeguards adds the look-file hook ("while tweak rounds
       are open, edits outside the stack's look files are blocked, except the memo and the feature
       briefs"); Never adds: never run a gate between tweak rounds, and never tweak logic.
     - Text-rule tests: `tweak` is a top-level command, with subcommands `start`, `round`, `undo`,
@@ -3973,3 +3990,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-04: feature reopen-finished-units hands-on — human decided: fix now (2) mergequeue: `bull feature resume` off the trunk names resume, not the merge queue, in its refusal; (3) status: reopen refused while another module is in progress hints "reopen it once <other> is done" (was "reopen this unit once it is done"). Dropped: (1) "did you mean" for typos (the spec gives it for a case-only difference; journey 16's wording is loose); (4) `bull feature list` column alignment. Both journeys otherwise passed by hand. Auto-approved (defensive) cases kept. No contract change — approved by Nicholas Johnson
 - 2026-12-04: feature tweak-flow resumed (`bull feature resume`, human) after reopen-finished-units merged. Merging `main` in: both features had added a journey 16; reopen-finished-units keeps 16 and 17, and the tweak journey becomes journey 18 (tests/journey/test_j18_tweak.py; earlier log entries saying "journey 16" for tweak-flow mean this one). The memo's status and plugin_text sections keep both features' text. The code and test conflicts go through their owning modules. No contract change.
 - 2026-12-04: feature tweak-flow verify fix (tweak unit 3) — review found the stand-alone start's early branch check guessed the slug with a private copy of the slug rule, missing the `-2` suffix for a taken name (a re-started title after a discard was wrongly refused; a real clash wrote the queue commit before refusing). Human chose (1): `LiveTweaks` gains a last parameter `ideas: IdeaReader` (features contract) and computes the slug with `IdeaReader.slug(title, taken)` over every backlog item; the private copy goes; an empty slug is refused before any write; the rounds' start is the head when they open, on the feature branch. cli `wiring.py` passes its `IdeaReader` in the same fix (orchestrator: the build gate type-checks the whole app, so tweak can't pass with the old wiring, and a second module can't be reopened while tweak is in progress). Rejected: dropping the early branch check (went back on the 2026-12-03 decision). No contract change — approved by Nicholas Johnson
+- 2026-12-04: feature tweak-flow verify review — human decided (recommended options): (1) a tweak accepted at stage 6 (a feature's verify or the first build's) no longer moves the stage back to 5 and no longer sets done modules to pending: `StatusStore.reopen` at stage 6 sets the module `in_progress` (units holding the files → pending, attempts 1), and each module is rebuilt like a reopened finished unit (`refs.work_branch`: a fix branch once `<prefix>done/<M>` exists, `fixed/<M>/<k>` tag), several modules one after another in build order; a tweak accepted at stage 4 and the stand-alone flow are unchanged. Rejected: keeping "stage back to 5" with a special case in `next` (two ways to reopen a finished module); tweaks at stage 4 only (undoes the 2026-12-03 widening). (2) `open_tweak` is refused while any module is `in_progress` ("finish <M> first"), so tweak accept can't reset a module mid-fix. Also: tweak start uses the slug `Backlog.add` returns (review minor); `/bull:tweak` and the orchestrator's Tweaks paragraph point to **Fixing a finished module** for the rebuild at verify; journey 18 gains a stage-6 accept variant. No contract change (signatures unchanged). status, tweak, plugin_text, journeys — approved by Nicholas Johnson
