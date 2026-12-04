@@ -917,3 +917,126 @@ def test_pause_with_a_naive_clock_time_is_saved_as_utc_with_z() -> None:
     assert loaded is not None
     assert loaded.since == datetime(2026, 11, 7, 12, 0, 0, tzinfo=UTC)
     assert loaded.since.utcoffset() == UTC.utcoffset(None)
+
+
+# --- reopen_unit and resume_feature(track) (feature reopen-finished-units) ----------------
+# The transitions are replaced here: their rules are tested with transitions.py.
+
+
+def reopened_status() -> Status:
+    base = sample_status()
+    store = replace(base.modules[0], state=ModuleState.IN_PROGRESS)
+    return replace(base, modules=(store, base.modules[1]))
+
+
+def test_reopen_unit_delegates_writes_the_result_and_returns_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(sample_status())
+    seen: list[tuple[Any, ...]] = []
+    new = reopened_status()
+
+    def fake(status: Status, *a: Any, **k: Any) -> Status:
+        seen.append((status, a, tuple(sorted(k.items()))))
+        return new
+
+    patch(monkeypatch, "reopen_unit", fake)
+    result = env.store.reopen_unit("Store", 1, "found a bug")
+    assert result == new
+    assert model.status_from_json(env.on_disk()) == new
+    assert len(seen) == 1
+    assert seen[0][0] == sample_status()
+    passed = list(seen[0][1]) + [v for _, v in seen[0][2]]
+    assert "Store" in passed and 1 in passed and "found a bug" in passed
+    assert len(env.status_writes()) == 1
+
+
+def test_reopen_unit_logs_a_status_event_and_a_decision_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(sample_status())
+    patch(monkeypatch, "reopen_unit", lambda status, *a, **k: reopened_status())
+    env.store.reopen_unit("Store", 1, "found a bug")
+    kinds = [e.kind for e in env.events.events]
+    assert sorted(k.value for k in kinds) == sorted(
+        [EventKind.STATUS.value, EventKind.DECISION.value]
+    )
+    status_event = next(e for e in env.events.events if e.kind == EventKind.STATUS)
+    assert status_event.data["what"] == "reopen_unit"
+    decision = next(e for e in env.events.events if e.kind == EventKind.DECISION)
+    assert decision.data["module"] == "Store"
+    assert decision.data["unit"] == 1
+    assert decision.data["note"] == "found a bug"
+
+
+def test_a_refused_reopen_unit_raises_and_writes_and_logs_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(sample_status())
+    before = env.files.texts[LAYOUT.status_file]
+
+    def refuse(status: Status, *a: Any, **k: Any) -> Status:
+        raise StatusError("say why the unit is reopened")
+
+    patch(monkeypatch, "reopen_unit", refuse)
+    with pytest.raises(StatusError, match="say why"):
+        env.store.reopen_unit("Store", 1, "")
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_reopen_unit_on_a_missing_file_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    patch(monkeypatch, "reopen_unit", lambda status, *a, **k: status)
+    with pytest.raises(StatusError) as caught:
+        env.store.reopen_unit("Store", 1, "why")
+    assert "not a bull app" in caught.value.message
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_resume_feature_with_a_track_passes_it_to_the_transition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(accepted())
+    track = Track(3, ("outline-approved", "setup"))
+    seen: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def fake(status: Status, *a: Any, **k: Any) -> Status:
+        seen.append((a, k))
+        return replace(status, feature=ActiveFeature("dark-mode", track, ()))
+
+    patch(monkeypatch, "resume_feature", fake)
+    result = env.store.resume_feature("dark-mode", track)
+    assert result.feature == ActiveFeature("dark-mode", track, ())
+    assert model.status_from_json(env.on_disk()).feature == result.feature
+    assert whats(env) == ["resume_feature"]
+    args, kwargs = seen[0]
+    passed = list(args) + list(kwargs.values())
+    assert "dark-mode" in passed and track in passed
+    assert len(env.status_writes()) == 1
+
+
+def test_a_refused_resume_feature_with_a_track_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(accepted())
+    before = env.files.texts[LAYOUT.status_file]
+
+    def refuse(status: Status, *a: Any, **k: Any) -> Status:
+        raise StatusError("a feature track cannot hold accepted")
+
+    patch(monkeypatch, "resume_feature", refuse)
+    with pytest.raises(StatusError, match="accepted"):
+        env.store.resume_feature("dark-mode", Track(6, ("accepted",)))
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
