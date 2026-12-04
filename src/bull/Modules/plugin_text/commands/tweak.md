@@ -1,6 +1,6 @@
 ---
 description: "Tweak the look in quick rounds — views and styles only, no gates between rounds, then the tested loop"
-argument-hint: "[title of a stand-alone tweak | nothing to tweak inside the active feature]"
+argument-hint: "[title of a stand-alone tweak | nothing to tweak inside the active feature or the first build]"
 ---
 
 # Tweaks
@@ -20,9 +20,13 @@ If tweak rounds are already open (`bull tweak status` shows them), go to step 2.
 
 - **Inside a feature.** A feature is active, at stage 4 (prototype) or stage 6 (verify, before
   acceptance). Switch to `feature/<slug>/main` and run `bull tweak start`, with no title.
-- **Stand-alone.** No feature is active. Run `bull tweak start "<Title>"` on a clean trunk, with a
-  short title for the change. It queues a tweak item, starts it as a short feature with no discuss,
-  outline or skeleton (it begins at stage 4), and switches to `feature/<slug>/main`.
+- **In the first build.** The app is not accepted yet and is at the prototype stage (stage 4) or
+  at verify (stage 6, before `app-accepted`). Run `bull tweak start` on a clean trunk, with no
+  title.
+- **Stand-alone.** No feature is active and the app is accepted (`app-accepted`). Run
+  `bull tweak start "<Title>"` on a clean trunk, with a short title for the change. It queues a
+  tweak item, starts it as a short feature with no discuss, outline or skeleton (it begins at
+  stage 4), and switches to `feature/<slug>/main`.
 - **An app with parts.** Add `--part <name>` to name the part whose look changes.
 
 `bull tweak start` commits by itself. It refuses when:
@@ -32,7 +36,11 @@ If tweak rounds are already open (`bull tweak status` shows them), go to step 2.
 - a feature is active and you gave a title: run it again with no title, inside that feature.
 - the active feature is at another stage: tweaks run only at stage 4, or stage 6 before
   acceptance. Tell the human and continue the feature with `/bull:feature`.
-- no feature is active and you gave no title: ask the human for one.
+- no feature is active after `app-accepted` and you gave no title: ask the human for one.
+- the first build and you gave a title (a stand-alone tweak needs an accepted app): run it again
+  with no title.
+- the first build is at another stage: tweaks run only at the prototype stage or at verify. Tell
+  the human and continue with `bull status next`.
 - the tree is not clean: commit first.
 - the app has parts and you named none: add `--part <name>`.
 
@@ -76,11 +84,13 @@ When the human accepts the look:
 
 1. Run `bull status usage-check`.
 2. Run `bull tweak accept`. It reopens the units that hold the touched files, adds the
-   `- Changes (<slug>)` lines to the memo, closes the rounds and commits. It prints the touched
-   files, the reopened units and any touched files outside every module.
+   `- Changes (<slug>)` lines to the memo (not in the first build, which has no feature slug),
+   closes the rounds and commits. It prints the touched files, the reopened units and any touched
+   files outside every module.
 3. If it refuses with a new file (a look file that no unit holds), add the file to the memo in a
    new unit of its module: append `| <file>` to the module's `Files:` line. Run
-   `bull feature plan`, commit, then accept again.
+   `bull feature plan` (in the first build, `bull status init-modules --replace` instead), commit,
+   then accept again.
 4. Other refusals and their fix:
    - "nothing changed since the tweak started": there is nothing to accept. Run `bull tweak discard`.
    - a touched file in a folder that is not a module: handle it like a new file. Tell the human,
@@ -91,6 +101,13 @@ Then:
 - **Inside a feature**: continue `/bull:feature` at the feature's stage. At stage 4, the prototype
   goes on. At verify, accept moves the feature back to stage 5: the reopened units go through the
   Stage 5 loop first, then verify continues.
+- **In the first build**: at the prototype stage, continue `/bull:prototype`: nothing is built
+  yet, so the reopened units simply wait for stage 5. At verify, accept moves the app back to
+  stage 5:
+  1. Run the Stage 5 loop for the reopened units, as `/bull:build` does. Briefs have no `CHANGE:`
+     line; give the rounds' list (from the `tweak: …` commits) as the agreed scope.
+  2. Run `bull gates --all` on the trunk.
+  3. Continue `/bull:verify`.
 - **Stand-alone**: accept records `ui-approved` and moves the feature to stage 5.
   1. If accept reopened no unit (only files outside the modules), skip the Stage 5 loop and go on
      to the short verify. Otherwise run the Stage 5 loop for the reopened units, as `/bull:build` does. Briefs add

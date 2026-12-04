@@ -39,7 +39,7 @@ run the gates, and walk the human through the result.
      change, the reason for it and the affected modules, following **Asking the human**. Apply it
      only after approval, memo first: update the memo, then the contract, then the screens.
 
-   During a feature (the app is already accepted), when the feedback is only about the look,
+   When the feedback is only about the look, in the first build and inside a feature alike,
    recommend `/bull:tweak` instead: quicker rounds with no gates between them, and the tested loop
    after the human accepts the look.
 7. Repeat step 6 until the human approves the flow. Then:
