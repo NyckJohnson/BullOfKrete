@@ -460,3 +460,20 @@ def test_relative_non_look_path_is_blocked_with_its_app_relative_path(
         f"a tweak edits only view and style files: {_NOT_LOOK.as_posix()}"
         in decision.message
     )
+
+
+def test_open_tweak_applies_in_the_first_build_with_no_feature(tmp_path: Path) -> None:
+    store = _open_tweak()
+    assert store.status.feature is None
+    assert "app-accepted" not in store.status.app.checkpoints
+
+    blocked = _check(
+        tmp_path, HookKind.BEFORE_EDIT, None, tmp_path / _NOT_LOOK, store=store
+    )
+    assert not blocked.allow
+    assert _FIX in blocked.message
+
+    allowed = _check(
+        tmp_path, HookKind.BEFORE_EDIT, None, tmp_path / _LOOK, store=store
+    )
+    assert allowed.allow
