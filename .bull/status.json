@@ -1446,7 +1446,7 @@
         "name": "app-review"
       },
       {
-        "done": false,
+        "done": true,
         "name": "fixes"
       },
       {
