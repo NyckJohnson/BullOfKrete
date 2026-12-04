@@ -1501,7 +1501,91 @@
     }
   ],
   "pause": null,
-  "plan": null,
+  "plan": {
+    "items": [
+      {
+        "done": true,
+        "name": "mocks-check"
+      },
+      {
+        "done": true,
+        "name": "j01"
+      },
+      {
+        "done": true,
+        "name": "j02"
+      },
+      {
+        "done": true,
+        "name": "j03"
+      },
+      {
+        "done": true,
+        "name": "j04"
+      },
+      {
+        "done": true,
+        "name": "j05"
+      },
+      {
+        "done": true,
+        "name": "j06"
+      },
+      {
+        "done": true,
+        "name": "j07"
+      },
+      {
+        "done": true,
+        "name": "j08"
+      },
+      {
+        "done": true,
+        "name": "j09"
+      },
+      {
+        "done": true,
+        "name": "j10"
+      },
+      {
+        "done": true,
+        "name": "j11"
+      },
+      {
+        "done": true,
+        "name": "j12"
+      },
+      {
+        "done": true,
+        "name": "j13"
+      },
+      {
+        "done": true,
+        "name": "j14"
+      },
+      {
+        "done": true,
+        "name": "j15"
+      },
+      {
+        "done": false,
+        "name": "j16"
+      },
+      {
+        "done": false,
+        "name": "app-review"
+      },
+      {
+        "done": false,
+        "name": "fixes"
+      },
+      {
+        "done": false,
+        "name": "hands-on"
+      }
+    ],
+    "label": "verify"
+  },
   "stage": 6,
   "waiting": null
 }
