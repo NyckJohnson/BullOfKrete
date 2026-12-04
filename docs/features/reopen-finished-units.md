@@ -31,7 +31,9 @@ module's unit, fixing it through the normal unit loop, and getting back to verif
 ## Agreed scope
 
 1. **`bull status reopen <M> <n> "<reason>"`**: unit n of M (must be `done`) → `pending`, attempts
-   reset; module → `in_progress`; a `reopen` event with the reason. Only while a stage is running
+   reset to 1 (bull's first attempt, as init and feature plan set it); module → `in_progress`; the
+   reason logged as a `decision` event (no new event kind). Refused while another module is in
+   progress. Only while a stage is running
    (first build, adoption, or an active feature); refused on an accepted trunk with no active
    feature, for an unknown module or unit, for a unit not `done`, or without a reason.
    `bull status next` names the reopened unit's loop step.
@@ -39,7 +41,7 @@ module's unit, fixing it through the normal unit loop, and getting back to verif
    - **The stage never moves.** A reopen during verify keeps stage 6 and its checkpoints; only the
      unit and its module step back. `next` names the unit's loop step, and once the fix is merged
      and tagged it names verify again.
-   - **The unit goes to `pending`, attempts 0**: test-writer adds or updates the test the problem
+   - **The unit goes to `pending`, attempts 1**: test-writer adds or updates the test the problem
      showed was missing, then code-writer, gates and reviewer as usual.
    - **A spec change comes first**: the human decides, the memo and decisions log are updated, then
      the unit is reopened. A code-only fix needs no memo change.
