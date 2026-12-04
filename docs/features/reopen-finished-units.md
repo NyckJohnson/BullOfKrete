@@ -12,6 +12,11 @@ tweak-flow, abandoned at verify on 2026-12-03 with its branch kept; it needs to 
 fix whose journey test fails on the feature branch, so that branch has no full gate pass and the
 merge guard refuses to catch the old module branch up (see docs/features/tweak-flow.md, "Set aside").
 
+Widened again by the human (2026-12-03): "problems found in the verify stage need to be able to
+reopen and fix them". Verify (first build or a feature's) must have a supported path from a
+problem found there (journey failure, review finding, hands-on fix) to reopening the owning
+module's unit, fixing it through the normal unit loop, and getting back to verify.
+
 ## Discussion notes
 
 ## Agreed scope
