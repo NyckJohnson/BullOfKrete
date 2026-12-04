@@ -295,6 +295,34 @@ def test_refs_module_for_branch_inverts_module_branch() -> None:
     assert refs.module_for_branch("main") is None
 
 
+def test_refs_module_for_branch_parses_a_fix_branch() -> None:
+    refs = MockRefs()
+    assert refs.module_for_branch(refs.fix_branch("Store")) == "Store"
+    assert refs.module_for_branch("fix/Store/1") == "Store"
+
+
+def test_refs_module_for_branch_parses_a_multi_digit_fix_number() -> None:
+    assert MockRefs().module_for_branch("fix/Store/12") == "Store"
+
+
+@pytest.mark.parametrize("branch", ["fix/Store/0", "fix/Store/x", "fix//1"])
+def test_refs_module_for_branch_rejects_malformed_fix_branches(branch: str) -> None:
+    assert MockRefs().module_for_branch(branch) is None
+    assert MockRefs("feature/x/").module_for_branch("feature/x/" + branch) is None
+
+
+def test_refs_module_for_branch_parses_a_prefixed_fix_branch() -> None:
+    refs = MockRefs("feature/x/")
+    assert refs.module_for_branch(refs.fix_branch("Store")) == "Store"
+    assert refs.module_for_branch("feature/x/fix/Store/12") == "Store"
+
+
+def test_refs_module_for_branch_rejects_an_unprefixed_fix_branch_under_a_prefix() -> (
+    None
+):
+    assert MockRefs("feature/x/").module_for_branch("fix/Store/1") is None
+
+
 def test_refs_record_calls() -> None:
     refs = MockRefs()
     refs.tag("setup")
