@@ -35,13 +35,23 @@ module's unit, fixing it through the normal unit loop, and getting back to verif
    (first build, adoption, or an active feature); refused on an accepted trunk with no active
    feature, for an unknown module or unit, for a unit not `done`, or without a reason.
    `bull status next` names the reopened unit's loop step.
+   Reopen mirrors the in-stage failure loop:
+   - **The stage never moves.** A reopen during verify keeps stage 6 and its checkpoints; only the
+     unit and its module step back. `next` names the unit's loop step, and once the fix is merged
+     and tagged it names verify again.
+   - **The unit goes to `pending`, attempts 0**: test-writer adds or updates the test the problem
+     showed was missing, then code-writer, gates and reviewer as usual.
+   - **A spec change comes first**: the human decides, the memo and decisions log are updated, then
+     the unit is reopened. A code-only fix needs no memo change.
+   - **During the fix everything is as usual**: attempts count to the cap, `blocked`/`unblock`,
+     and contract changes stop for approval (golden rule 5).
 2. **Fix branch**: `bull status ref fix <M>` gives `<prefix>fix/<M>/<k>` (k = next free number),
    cut from the current base; it merges back through the usual merge guard. Its tag is
    `<prefix>fixed/<M>/<k>` (`bull status ref tag fixed/<M>/<k>`); `done/<M>` stays where it is.
 3. **`bull feature resume <slug>`**: for an `abandoned` item whose `feature/<slug>/main` exists;
    on a clean trunk with no active feature and no adoption. Switches to the branch, merges the
    trunk in (as `bull queue fix` does), marks the item `active`, and continues at the stage it was
-   set aside. Refused when the branch is missing, the item isn't abandoned, or another feature or
+   set aside, read (with its checkpoints) from the branch's own `.bull/status.json`. Refused when the branch is missing, the item isn't abandoned, or another feature or
    an adoption is active.
 4. **Plugin text**: verify step 7, hands-on "fix now", and the feature cycle's verify use reopen and
    the fix branch; `/bull:feature` documents resume.
