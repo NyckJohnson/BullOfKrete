@@ -2662,11 +2662,14 @@ the `python_service` stack.)
       stage refusal applies) and commit `chore: tweak rounds open`.
     - No feature active, after `app-accepted`: no `title` → refused ("give a title for a stand-alone
       tweak"). Else on the trunk, all refusals checked before any write (a clean trunk, no branch
-      `feature/<slug>/main` for the slug the title will get): `Backlog.add(Idea(title, "Stand-alone
+      `feature/<slug>/main` for the slug the title will get, which is `IdeaReader.slug(title,
+      <every backlog item's slug>)`, the same rule `Backlog.add` uses, `-2` suffix included; a
+      title giving an empty slug → refused, "give the tweak a title with letters or digits"):
+      `Backlog.add(Idea(title, "Stand-alone
       tweak."), tweak=True)`, commit `docs: queue feature <slug>` (the item and its brief, so the
       tree is clean again; verify fix 2026-12-03), then `FeatureCycle.start(slug, tweak=True)` (it
       commits on the trunk and switches to `feature/<slug>/main`); then `status.open_tweak(head,
-      part)` and commit `chore(<slug>): tweak rounds open`.
+      part)` (head read then, on the feature branch) and commit `chore(<slug>): tweak rounds open`.
     - Rounds already open → refused ("tweak rounds are already open: accept or discard them
       first").
   - round(what): `what` trimmed, empty → refused ("say what the round changed"). The changed
@@ -2723,7 +2726,8 @@ the `python_service` stack.)
   block with neither a `- Files:` nor a `- Changes (` line → `BullError` naming the module, fix:
   add a `- Files:` line (auto-approved, defensive)); tweaks.py `LiveTweaks(app: AppLayout, git: Git, files: Files, store:
   StatusStore, refs: Refs, backlog: Backlog, cycle: FeatureCycle, look: LookFiles, parts: Parts,
-  settings: Settings)`; cli.py `register(commands, tweaks: Callable[[], Tweaks])`.
+  settings: Settings, ideas: IdeaReader)` (`ideas` added by the 2026-12-04 verify fix; the cli
+  wiring passes its `IdeaReader`); cli.py `register(commands, tweaks: Callable[[], Tweaks])`.
 - Reference tests: none.
 - Contract: see `docs/api/tweak.md` (generated; do not edit by hand)
 
@@ -3968,3 +3972,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-04: feature reopen-finished-units verify — journey 13's throwaway python service broke on today's `opentelemetry-api` 1.46.0 release (FastAPI 0.165.1's telemetry calls `get_logger` with arguments 1.46.0 no longer takes). Human decided: pin `opentelemetry-api<1.46` in journey 13's generated service dependencies only; queued unpin-opentelemetry to remove the pin once upstream is fixed — approved by Nicholas Johnson
 - 2026-12-04: feature reopen-finished-units hands-on — human decided: fix now (2) mergequeue: `bull feature resume` off the trunk names resume, not the merge queue, in its refusal; (3) status: reopen refused while another module is in progress hints "reopen it once <other> is done" (was "reopen this unit once it is done"). Dropped: (1) "did you mean" for typos (the spec gives it for a case-only difference; journey 16's wording is loose); (4) `bull feature list` column alignment. Both journeys otherwise passed by hand. Auto-approved (defensive) cases kept. No contract change — approved by Nicholas Johnson
 - 2026-12-04: feature tweak-flow resumed (`bull feature resume`, human) after reopen-finished-units merged. Merging `main` in: both features had added a journey 16; reopen-finished-units keeps 16 and 17, and the tweak journey becomes journey 18 (tests/journey/test_j18_tweak.py; earlier log entries saying "journey 16" for tweak-flow mean this one). The memo's status and plugin_text sections keep both features' text. The code and test conflicts go through their owning modules. No contract change.
+- 2026-12-04: feature tweak-flow verify fix (tweak unit 3) — review found the stand-alone start's early branch check guessed the slug with a private copy of the slug rule, missing the `-2` suffix for a taken name (a re-started title after a discard was wrongly refused; a real clash wrote the queue commit before refusing). Human chose (1): `LiveTweaks` gains a last parameter `ideas: IdeaReader` (features contract) and computes the slug with `IdeaReader.slug(title, taken)` over every backlog item; the private copy goes; an empty slug is refused before any write; the rounds' start is the head when they open, on the feature branch. cli `wiring.py` passes its `IdeaReader` (cli unit 2 reopened after tweak). Rejected: dropping the early branch check (went back on the 2026-12-03 decision). No contract change — approved by Nicholas Johnson
