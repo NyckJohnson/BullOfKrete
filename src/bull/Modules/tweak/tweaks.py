@@ -162,10 +162,12 @@ class LiveTweaks(Tweaks):
             self._require_no_feature_branch(new_slug)
             # Every refusal is checked; now write. The queued item (backlog and brief)
             # is committed first so that `FeatureCycle.start` finds a clean tree.
-            self.backlog.add(Idea(title, "Stand-alone tweak."), False, True)
-            slug, standalone = new_slug, True
-            self.git.commit_all(root, f"docs: queue feature {new_slug}")
-            self.cycle.start(new_slug, None, True)
+            # The backlog's own slug wins: the queued item, the feature and the
+            # commits all name what `Backlog.add` recorded.
+            item = self.backlog.add(Idea(title, "Stand-alone tweak."), False, True)
+            slug, standalone = item.slug, True
+            self.git.commit_all(root, f"docs: queue feature {item.slug}")
+            self.cycle.start(item.slug, None, True)
             # The rounds start at the head on the feature branch, after the start.
             head = self._head()
             self.store.open_tweak(head, chosen.name)
@@ -261,9 +263,8 @@ class LiveTweaks(Tweaks):
             self.store.checkpoint("ui-approved")
             self.store.set_stage(5)
             stage = 5
-        elif stage == 6:
-            self.store.set_stage(5)
-            stage = 5
+        # At stage 6 the stage stays: the reopened modules are rebuilt as fixes and
+        # verify continues. At stage 4 it is unchanged too.
         message = (
             f"docs({opened.slug}): tweak accepted"
             if opened.slug is not None
