@@ -94,3 +94,28 @@ def test_look_files_annotations_use_the_contract_types() -> None:
     hints = inspect.signature(LookFiles.is_look_file).parameters
     assert hints["app"].annotation in (AppLayout, "AppLayout")
     assert hints["path"].annotation in (Path, "Path")
+
+
+def test_tweak_info_can_be_built_without_a_slug() -> None:
+    info = TweakInfo(None, "app", True, "abc", (), ())
+    assert info.slug is None
+
+
+def test_tweak_accepted_can_be_built_without_a_slug() -> None:
+    done = TweakAccepted(None, (), {}, (), 5)
+    assert done.slug is None
+
+
+def _ann(obj: Any) -> str:
+    return str(obj).replace("typing.Optional[str]", "str | None")
+
+
+def test_slug_fields_are_optional_strings() -> None:
+    for cls in (TweakInfo, TweakAccepted):
+        slug = next(f for f in dataclasses.fields(cls) if f.name == "slug")
+        assert _ann(slug.type).replace(" ", "") == "str|None"
+
+
+def test_discard_returns_an_optional_slug() -> None:
+    ret = inspect.signature(Tweaks.discard).return_annotation
+    assert _ann(ret).replace(" ", "") == "str|None"
