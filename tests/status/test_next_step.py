@@ -656,6 +656,32 @@ def test_a_module_in_progress_is_named_before_the_stage_text(
     assert text == f"Store unit 1: {agent}"
 
 
+def test_two_modules_reopened_at_stage_6_name_the_first_in_build_order() -> None:
+    mods = (
+        module("Store", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+        module("Other", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+    )
+    text = step(app(6, mods), "fix/Store/1").text
+    assert text == "Store unit 1: test-writer"
+
+
+def test_second_reopened_module_is_named_once_the_first_is_done() -> None:
+    mods = (
+        module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+        module("Other", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+    )
+    refs = MockRefs()
+    refs.done_modules.add("Other")
+    text = next_step_module.next_step(
+        app(6, mods),
+        Mode.APP,
+        refs,
+        "main",
+        work_branch_exists=False,
+    ).text
+    assert text == "create fix/Other/1 from main, then Other unit 1: test-writer"
+
+
 def test_stage_6_with_a_reopened_module_does_not_say_verify() -> None:
     assert "/bull:verify" not in step(reopened()).text
 

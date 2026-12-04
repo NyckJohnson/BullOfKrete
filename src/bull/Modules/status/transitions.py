@@ -544,8 +544,8 @@ def open_tweak(status: Status, start: str, part: str) -> Status:
     Refused, in this order: during an adoption; while rounds are already open; with a
     feature active at a stage other than 4 (or 6 without `accepted`); with no feature
     active, before `app-accepted` (the first build), at an app stage other than 4 or 6;
-    and with no feature active after `app-accepted`, where a tweak needs a feature (a
-    stand-alone tweak starts one first).
+    with no feature active after `app-accepted`, where a tweak needs a feature (a
+    stand-alone tweak starts one first); and while any module is `in_progress`.
     """
     if status.adoption is not None:
         raise StatusError(
@@ -577,6 +577,12 @@ def open_tweak(status: Status, start: str, part: str) -> Status:
             "tweaks after app-accepted need a feature",
             'start a stand-alone tweak with `bull tweak start "<Title>"`',
         )
+    for module in status.modules:
+        if module.state == ModuleState.IN_PROGRESS:
+            raise StatusError(
+                f"{module.name} is in progress: finish {module.name} first",
+                "tweak once every module is pending or done",
+            )
     return replace(status, tweak=Tweak(start, part, ()))
 
 

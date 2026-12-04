@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 
@@ -10,8 +11,10 @@ from bull.Modules.memo.Contracts import BuildEntry, Memo, MemoProblem, ModuleEnt
 from bull.Modules.memo.mocks import sample_memo
 from bull.Modules.status import modules
 from bull.Modules.status.Contracts import (
+    ActiveFeature,
     ModuleState,
     ModuleStatus,
+    ScanRecord,
     Status,
     StatusError,
     Track,
@@ -555,6 +558,54 @@ def test_reopen_resets_units_holding_the_files_to_pending_with_one_attempt() -> 
 def test_reopen_puts_the_module_back_to_pending() -> None:
     new = modules.reopen(done_store(), "Store", ["cli.py"])
     assert by_name(new, "Store").state == ModuleState.PENDING
+
+
+def test_reopen_at_stage_4_puts_the_module_back_to_pending() -> None:
+    base = replace(done_store(), app=Track(4, ("outline-approved",)))
+    new = modules.reopen(base, "Store", ["cli.py"])
+    assert by_name(new, "Store").state == ModuleState.PENDING
+
+
+def at_stage_6(status: Status, feature: bool = False) -> Status:
+    if feature:
+        return replace(
+            status,
+            app=Track(6, ("app-accepted",)),
+            feature=ActiveFeature("one", Track(6, ("outline-approved",)), ()),
+        )
+    return replace(status, app=Track(6, ("outline-approved", "ui-approved")))
+
+
+@pytest.mark.parametrize("feature", [False, True])
+def test_reopen_at_stage_6_puts_the_module_in_progress(feature: bool) -> None:
+    base = at_stage_6(done_store(), feature)
+    new = modules.reopen(base, "Store", ["cli.py"])
+    assert by_name(new, "Store").state == ModuleState.IN_PROGRESS
+
+
+@pytest.mark.parametrize("feature", [False, True])
+def test_reopen_at_stage_6_resets_only_the_units_holding_the_files(
+    feature: bool,
+) -> None:
+    base = at_stage_6(done_store(), feature)
+    new = modules.reopen(base, "Store", ["cli.py"])
+    first, second = by_name(new, "Store").units
+    assert first == base.modules[0].units[0]
+    assert second.state == UnitState.PENDING
+    assert second.attempts == 1
+
+
+@pytest.mark.parametrize("feature", [False, True])
+def test_reopen_at_stage_6_keeps_stage_checkpoints_and_scan_record(
+    feature: bool,
+) -> None:
+    scan = ScanRecord(datetime(2026, 1, 1, tzinfo=UTC), 4, 3, 2, 1)
+    store = replace(done_store().modules[0], scan=scan)
+    base = at_stage_6(replace(done_store(), modules=(store,)), feature)
+    new = modules.reopen(base, "Store", ["store.py"])
+    assert by_name(new, "Store").scan == scan
+    assert new.app == base.app
+    assert new.feature == base.feature
 
 
 def test_reopen_with_files_in_two_units_resets_both() -> None:

@@ -801,6 +801,28 @@ def test_reopen_resets_the_units_holding_the_files_and_logs() -> None:
     assert whats(env) == ["reopen"]
 
 
+def test_reopen_at_stage_6_persists_the_module_in_progress_and_the_stage() -> None:
+    env = Env()
+    env.seed(replace(sample_status(), app=Track(6, APP_CPS_BEFORE_ACCEPT)))
+    env.store.reopen("Store", ["store.fx"])
+    new = model.status_from_json(env.on_disk())
+    assert new.modules[0].state == ModuleState.IN_PROGRESS
+    assert new.modules[0].units[0].state == UnitState.PENDING
+    assert new.modules[0].units[0].attempts == 1
+    assert new.app == Track(6, APP_CPS_BEFORE_ACCEPT)
+
+
+def test_reopen_at_a_feature_stage_6_persists_the_module_in_progress() -> None:
+    env = Env()
+    env.seed(
+        replace(with_feature(6, ("outline-approved",)), modules=sample_status().modules)
+    )
+    env.store.reopen("Store", ["store.fx"])
+    new = model.status_from_json(env.on_disk())
+    assert new.modules[0].state == ModuleState.IN_PROGRESS
+    assert new.feature == ActiveFeature("one", Track(6, ("outline-approved",)), ())
+
+
 def test_reopen_with_unknown_files_is_refused_and_writes_nothing() -> None:
     env = Env()
     env.seed(sample_status())
@@ -927,8 +949,16 @@ TWEAK_CPS = ("outline-approved", "setup", "skeleton")
 APP_CPS_BEFORE_ACCEPT = ("outline-approved", "setup", "skeleton")
 
 
+def all_done(status: Status) -> Status:
+    """`status` with no module in progress (open_tweak refuses one that is)."""
+    mods = tuple(replace(m, state=ModuleState.DONE) for m in status.modules)
+    return replace(status, modules=mods)
+
+
 def with_feature(stage: int, cps: tuple[str, ...] = ()) -> Status:
-    return replace(accepted(), feature=ActiveFeature("one", Track(stage, cps), ()))
+    return replace(
+        all_done(accepted()), feature=ActiveFeature("one", Track(stage, cps), ())
+    )
 
 
 def open_env(status: Status | None = None) -> Env:
@@ -983,7 +1013,7 @@ def test_start_feature_tweak_refused_with_a_feature_active() -> None:
 
 def test_open_tweak_in_the_first_build_sets_an_empty_tweak_and_persists() -> None:
     env = Env()
-    env.seed(replace(accepted(), app=Track(4, APP_CPS_BEFORE_ACCEPT)))
+    env.seed(replace(all_done(accepted()), app=Track(4, APP_CPS_BEFORE_ACCEPT)))
     result = env.store.open_tweak("abc", "app")
     assert result.tweak == Tweak("abc", "app", ())
     assert model.status_from_json(env.on_disk()).tweak == Tweak("abc", "app", ())
@@ -1041,6 +1071,19 @@ def test_open_tweak_is_refused_during_an_adoption() -> None:
     with pytest.raises(StatusError):
         env.store.open_tweak("abc", "app")
     assert env.status_writes() == []
+
+
+def test_open_tweak_is_refused_while_a_module_is_in_progress() -> None:
+    env = Env()
+    base = sample_status()
+    mods = (replace(base.modules[0], state=ModuleState.IN_PROGRESS), *base.modules[1:])
+    env.seed(replace(base, app=Track(6, APP_CPS_BEFORE_ACCEPT), modules=mods))
+    before = env.files.texts[LAYOUT.status_file]
+    with pytest.raises(StatusError) as caught:
+        env.store.open_tweak("abc", "app")
+    assert f"finish {mods[0].name} first" in str(caught.value.message)
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.events.events == []
 
 
 def test_open_tweak_is_refused_while_rounds_are_open() -> None:

@@ -832,6 +832,34 @@ def test_open_tweak_refused_during_an_adoption() -> None:
         )
 
 
+@pytest.mark.parametrize("stage", [4, 6])
+def test_open_tweak_refused_while_a_module_is_in_progress(stage: int) -> None:
+    mods = (
+        module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+        module("Counter", ModuleState.IN_PROGRESS, (unit(1),)),
+    )
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(at(stage, APP_CPS, mods), "abc123", "app")
+    assert "finish Counter first" in reason(error)
+
+
+def test_open_tweak_refused_in_a_feature_while_a_module_is_in_progress() -> None:
+    mods = (module("Store", ModuleState.IN_PROGRESS, (unit(1),)),)
+    status = replace(with_feature(6, ("outline-approved",)), modules=mods)
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(status, "abc123", "app")
+    assert "finish Store first" in reason(error)
+
+
+def test_open_tweak_allowed_when_modules_are_pending_or_done() -> None:
+    mods = (
+        module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+        module("Counter", ModuleState.PENDING, (unit(1),)),
+    )
+    new = transitions.open_tweak(at(6, APP_CPS, mods), "abc123", "app")
+    assert new.tweak == Tweak("abc123", "app", ())
+
+
 def test_open_tweak_refused_while_a_tweak_is_open() -> None:
     with pytest.raises(StatusError) as error:
         transitions.open_tweak(replace(ACCEPTED, tweak=OPEN_TWEAK), "def456", "app")
