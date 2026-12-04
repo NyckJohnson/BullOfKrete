@@ -728,7 +728,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -751,14 +751,14 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "tweaks.py",
             "cli.py"
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
