@@ -382,3 +382,29 @@ def test_module_for_branch_in_feature_mode_ignores_other_fix_branches(
 def test_module_for_branch_in_adopt_mode_ignores_unprefixed_fix_branches() -> None:
     refs, _ = make_with_git("adopt")
     assert refs.module_for_branch("fix/Counter/1") is None
+
+
+class PatternIgnoringGit(MockGit):
+    """A Git whose `tags()` returns every tag, whatever pattern is asked."""
+
+    def tags(self, root: Path, pattern: str = "*") -> list[str]:
+        return sorted(self.tag_names)
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_fix_and_work_branch_ignore_stray_tags_the_pattern_did_not_filter(
+    mode: str,
+) -> None:
+    p = PREFIXES[mode]
+    git = PatternIgnoringGit()
+    git.tag_names.extend([f"{p}fixed/status/2", "done/status", f"{p}done/status"])
+    if p:
+        git.tag_names.append("fixed/status/7")
+    store = MockStatusStore(sample_status())
+    if mode == "feature":
+        store.start_feature("dark-mode")
+    elif mode == "adopt":
+        store.start_adoption()
+    refs = LiveRefs(MockSettings(), store, git, Path("/apps/tally"))
+    assert refs.fix_branch("status") == f"{p}fix/status/3"
+    assert refs.work_branch("status") == f"{p}fix/status/3"
