@@ -3,8 +3,14 @@
 Priority: paused, then waiting for a contract approval, then a blocked unit, then the
 step for the current track's stage. FEATURE and ADOPT texts start "feature <slug>:" /
 "adoption:" and use `/bull:feature` / `/bull:adopt` for every stage command. When the
-current git branch is known and is neither the base nor the branch of the module in
-progress, the text starts "switch to <branch>, then".
+current git branch is known and is neither the base nor the work branch of the module in
+progress, the text starts "switch to <branch>, then"; on the base, while that work branch
+does not exist yet, it starts "create <branch> from <base>, then".
+
+(Feature reopen-finished-units) At stages 5 and 6 a module in progress is named before the
+stage's own text. Its work branch is `refs.work_branch`: the fix branch once the module
+was tagged done, else its module branch. A fix branch's merge text also names marking the
+module done and its `fixed/<M>/<k>` tag.
 """
 
 from __future__ import annotations
@@ -100,8 +106,8 @@ def _stage_command(track: Track, mode: Mode) -> str:
     return f"run {_APP_STAGE_COMMANDS.get(track.stage, '/bull:discuss')}"
 
 
-def _module_step(module: ModuleStatus, refs: Refs) -> str:
-    """The step for the module in progress."""
+def _module_step(module: ModuleStatus, refs: Refs, work: str) -> str:
+    """The step for the module in progress, whose work branch is `work`."""
     unit = first_unfinished(module)
     if unit is not None:
         steps = (
@@ -112,10 +118,15 @@ def _module_step(module: ModuleStatus, refs: Refs) -> str:
         return f"{module.name} unit {unit.number}: {steps[unit.state]}"
     if module.reference_tests and module.scan is None:
         return f"reference-test scan for {module.name}"
-    return (
-        f"{module.name}: coverage triage, full gates, "
-        f"merge {refs.module_branch(module.name)} into {refs.base()}"
+    text = (
+        f"{module.name}: coverage triage, full gates, merge {work} into {refs.base()}"
     )
+    if work != refs.module_branch(module.name):
+        # A fix branch `<prefix>fix/<M>/<k>` is tagged `<prefix>fixed/<M>/<k>`.
+        number = work.rsplit("/", 1)[-1]
+        fixed = refs.tag(f"fixed/{module.name}/{number}")
+        text += f", `bull status module {module.name} done`, tag {fixed}"
+    return text
 
 
 def _start_step(status: Status, mode: Mode, refs: Refs) -> str:
@@ -137,9 +148,17 @@ def _start_step(status: Status, mode: Mode, refs: Refs) -> str:
     return f"no module can start (not done: {stuck}): ask the human"
 
 
-def next_step(status: Status, mode: Mode, refs: Refs, branch: str | None) -> NextStep:
+def next_step(
+    status: Status,
+    mode: Mode,
+    refs: Refs,
+    branch: str | None,
+    *,
+    work_branch_exists: bool = True,
+) -> NextStep:
     """The next step for `status` in `mode`; `branch` is the current git branch, None
-    when unknown."""
+    when unknown; `work_branch_exists` tells whether the work branch of the module in
+    progress exists yet (False → on the base, the text says to create it)."""
     label = _label(status, mode)
     if status.pause is not None:
         return NextStep(
@@ -159,18 +178,23 @@ def next_step(status: Status, mode: Mode, refs: Refs, branch: str | None) -> Nex
         )
 
     track = _track(status, mode)
-    target = refs.base()
-    if track.stage == 5:
-        module = _in_progress(status)
-        if module is not None:
-            target = refs.module_branch(module.name)
-            text = _module_step(module, refs)
-        else:
-            text = _start_step(status, mode, refs)
+    base = refs.base()
+    target = base
+    module = _in_progress(status) if track.stage in (5, 6) else None
+    if module is not None:
+        target = refs.work_branch(module.name)
+        text = _module_step(module, refs, target)
+    elif track.stage == 5:
+        text = _start_step(status, mode, refs)
     else:
         text = _stage_command(track, mode)
 
-    switch = ""
-    if branch is not None and branch not in (refs.base(), target):
-        switch = f"switch to {target}, then "
-    return NextStep(f"{switch}{label}{text}", mode)
+    lead = ""
+    if branch is None or branch == target:
+        lead = ""
+    elif branch == base:
+        if module is not None and not work_branch_exists:
+            lead = f"create {target} from {base}, then "
+    else:
+        lead = f"switch to {target}, then "
+    return NextStep(f"{lead}{label}{text}", mode)

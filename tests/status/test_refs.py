@@ -213,3 +213,198 @@ def test_refs_follow_the_loaded_status_when_mode_disagrees() -> None:
     assert refs.module_branch("Counter") == "module/Counter"
     assert refs.tag("skeleton") == "skeleton"
     assert refs.module_for_branch("module/Counter") == "Counter"
+
+
+# --- fix branches (feature reopen-finished-units) ------------------------------------------
+
+PREFIXES = {"app": "", "feature": "feature/dark-mode/", "adopt": "adopt/"}
+
+
+def make_with_git(
+    mode: str = "app", tags: list[str] | None = None
+) -> tuple[LiveRefs, MockGit]:
+    git = MockGit()
+    for name in tags or []:
+        git.tag_names.append(name)
+    store = MockStatusStore(sample_status())
+    if mode == "feature":
+        store.start_feature("dark-mode")
+    elif mode == "adopt":
+        store.start_adoption()
+    return LiveRefs(MockSettings(), store, git, Path("/apps/tally")), git
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_fix_branch_is_number_one_when_no_fixed_tag_exists(mode: str) -> None:
+    refs, _ = make_with_git(mode)
+    assert refs.fix_branch("Counter") == f"{PREFIXES[mode]}fix/Counter/1"
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_fix_branch_is_one_more_than_the_highest_fixed_tag(mode: str) -> None:
+    p = PREFIXES[mode]
+    refs, _ = make_with_git(
+        mode, [f"{p}fixed/Counter/1", f"{p}fixed/Counter/3", f"{p}fixed/Counter/2"]
+    )
+    assert refs.fix_branch("Counter") == f"{p}fix/Counter/4"
+
+
+def test_fix_branch_numbers_past_ten_numerically() -> None:
+    refs, _ = make_with_git("app", ["fixed/Counter/9", "fixed/Counter/10"])
+    assert refs.fix_branch("Counter") == "fix/Counter/11"
+
+
+def test_fix_branch_ignores_other_modules_tags() -> None:
+    refs, _ = make_with_git("app", ["fixed/Store/5", "fixed/Counter/2"])
+    assert refs.fix_branch("Counter") == "fix/Counter/3"
+    assert refs.fix_branch("Store") == "fix/Store/6"
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "fixed/Counter/0",
+        "fixed/Counter/x",
+        "fixed/Counter/-2",
+        "fixed/Counter/",
+        "fixed/Counter/1/extra",
+        "fixed/Counter/1.5",
+        "done/Counter",
+        "module/Counter",
+        "fix/Counter/7",
+        "feature/dark-mode/fixed/Counter/9",
+        "adopt/fixed/Counter/9",
+    ],
+)
+def test_fix_branch_ignores_other_and_malformed_tags(tag: str) -> None:
+    refs, _ = make_with_git("app", [tag])
+    assert refs.fix_branch("Counter") == "fix/Counter/1"
+
+
+def test_fix_branch_in_feature_mode_ignores_unprefixed_fixed_tags() -> None:
+    refs, _ = make_with_git("feature", ["fixed/Counter/4"])
+    assert refs.fix_branch("Counter") == "feature/dark-mode/fix/Counter/1"
+
+
+def test_fix_branch_stays_the_same_until_the_fix_is_tagged() -> None:
+    refs, git = make_with_git("app", ["fixed/Counter/1"])
+    assert refs.fix_branch("Counter") == "fix/Counter/2"
+    assert refs.fix_branch("Counter") == "fix/Counter/2"
+    git.tag_names.append("fixed/Counter/2")
+    assert refs.fix_branch("Counter") == "fix/Counter/3"
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_the_fixed_tag_is_the_prefixed_fixed_label(mode: str) -> None:
+    refs, _ = make_with_git(mode)
+    assert refs.tag("fixed/Counter/2") == f"{PREFIXES[mode]}fixed/Counter/2"
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_work_branch_is_the_module_branch_without_a_done_tag(mode: str) -> None:
+    refs, _ = make_with_git(mode)
+    assert refs.work_branch("Counter") == f"{PREFIXES[mode]}module/Counter"
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_work_branch_is_the_fix_branch_when_the_done_tag_exists(mode: str) -> None:
+    p = PREFIXES[mode]
+    refs, _ = make_with_git(mode, [f"{p}done/Counter", f"{p}fixed/Counter/1"])
+    assert refs.work_branch("Counter") == f"{p}fix/Counter/2"
+
+
+def test_work_branch_with_a_done_tag_and_no_fixed_tag_is_fix_number_one() -> None:
+    refs, _ = make_with_git("app", ["done/Counter"])
+    assert refs.work_branch("Counter") == "fix/Counter/1"
+
+
+def test_work_branch_ignores_another_modules_done_tag() -> None:
+    refs, _ = make_with_git("app", ["done/Store"])
+    assert refs.work_branch("Counter") == "module/Counter"
+
+
+def test_work_branch_in_feature_mode_ignores_an_unprefixed_done_tag() -> None:
+    refs, _ = make_with_git("feature", ["done/Counter"])
+    assert refs.work_branch("Counter") == "feature/dark-mode/module/Counter"
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_module_for_branch_parses_a_fix_branch(mode: str) -> None:
+    refs, _ = make_with_git(mode)
+    assert refs.module_for_branch(f"{PREFIXES[mode]}fix/Counter/12") == "Counter"
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_module_for_branch_still_parses_a_module_branch(mode: str) -> None:
+    refs, _ = make_with_git(mode)
+    assert refs.module_for_branch(f"{PREFIXES[mode]}module/Counter") == "Counter"
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "fix/Counter/0",
+        "fix/Counter/00",
+        "fix/Counter/x",
+        "fix/Counter/",
+        "fix/Counter",
+        "fix//1",
+        "fix/Counter/1/extra",
+        "fix/Counter/1a",
+        "fix/Counter/-1",
+        "feature/dark-mode/fix/Counter/1",
+        "adopt/fix/Counter/1",
+    ],
+)
+def test_module_for_branch_in_app_mode_ignores_bad_or_foreign_fix_branches(
+    branch: str,
+) -> None:
+    refs, _ = make_with_git("app")
+    assert refs.module_for_branch(branch) is None
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "fix/Counter/1",
+        "feature/other/fix/Counter/1",
+        "adopt/fix/Counter/1",
+        "feature/dark-mode/fix/Counter/0",
+    ],
+)
+def test_module_for_branch_in_feature_mode_ignores_other_fix_branches(
+    branch: str,
+) -> None:
+    refs, _ = make_with_git("feature")
+    assert refs.module_for_branch(branch) is None
+
+
+def test_module_for_branch_in_adopt_mode_ignores_unprefixed_fix_branches() -> None:
+    refs, _ = make_with_git("adopt")
+    assert refs.module_for_branch("fix/Counter/1") is None
+
+
+class PatternIgnoringGit(MockGit):
+    """A Git whose `tags()` returns every tag, whatever pattern is asked."""
+
+    def tags(self, root: Path, pattern: str = "*") -> list[str]:
+        return sorted(self.tag_names)
+
+
+@pytest.mark.parametrize("mode", ["app", "feature", "adopt"])
+def test_fix_and_work_branch_ignore_stray_tags_the_pattern_did_not_filter(
+    mode: str,
+) -> None:
+    p = PREFIXES[mode]
+    git = PatternIgnoringGit()
+    git.tag_names.extend([f"{p}fixed/status/2", "done/status", f"{p}done/status"])
+    if p:
+        git.tag_names.append("fixed/status/7")
+    store = MockStatusStore(sample_status())
+    if mode == "feature":
+        store.start_feature("dark-mode")
+    elif mode == "adopt":
+        store.start_adoption()
+    refs = LiveRefs(MockSettings(), store, git, Path("/apps/tally"))
+    assert refs.fix_branch("status") == f"{p}fix/status/3"
+    assert refs.work_branch("status") == f"{p}fix/status/3"

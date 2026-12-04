@@ -352,7 +352,15 @@ class MockRefs(Refs):
     def module_for_branch(self, branch: str) -> str | None:
         self.calls.append(("module_for_branch", (branch,)))
         start = f"{self.prefix}module/"
-        return branch[len(start) :] if branch.startswith(start) else None
+        if branch.startswith(start):
+            return branch[len(start) :]
+        fix_start = f"{self.prefix}fix/"
+        if not branch.startswith(fix_start):
+            return None
+        module, _, number = branch[len(fix_start) :].rpartition("/")
+        if not module or not number.isascii() or not number.isdigit():
+            return None
+        return module if int(number) > 0 else None
 
     def fix_branch(self, module: str) -> str:
         self.calls.append(("fix_branch", (module,)))
