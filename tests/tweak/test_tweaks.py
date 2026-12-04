@@ -298,8 +298,61 @@ def test_standalone_start_opens_the_rounds_at_the_head_and_commits(
     rig = _standalone_start_rig(tmp_path)
     info = rig.tweaks.start("Bolder board")
     assert ("open_tweak", (HEAD0, "app")) in rig.store.calls
-    assert rig.commits() == ["chore(bolder-board): tweak rounds open"]
+    assert rig.commits() == [
+        "docs: queue feature bolder-board",
+        "chore(bolder-board): tweak rounds open",
+    ]
     assert info == TweakInfo("bolder-board", "app", True, HEAD0, (), ())
+
+
+def test_standalone_start_writes_in_order_add_commit_start_then_open(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    order: list[str] = []
+    add, commit, start, open_tweak = (
+        rig.backlog.add,
+        rig.git.commit_all,
+        rig.cycle.start,
+        rig.store.open_tweak,
+    )
+
+    def logged_add(*args: Any, **kwargs: Any) -> Any:
+        order.append("add")
+        return add(*args, **kwargs)
+
+    def logged_commit(root: Path, message: str) -> Any:
+        order.append(f"commit: {message}")
+        return commit(root, message)
+
+    def logged_start(*args: Any, **kwargs: Any) -> Any:
+        order.append("start")
+        return start(*args, **kwargs)
+
+    def logged_open(*args: Any, **kwargs: Any) -> Any:
+        order.append("open_tweak")
+        return open_tweak(*args, **kwargs)
+
+    rig.backlog.add = logged_add  # type: ignore[method-assign]
+    rig.git.commit_all = logged_commit  # type: ignore[method-assign]
+    rig.cycle.start = logged_start  # type: ignore[method-assign]
+    rig.store.open_tweak = logged_open  # type: ignore[method-assign]
+    rig.tweaks.start("Bolder board")
+    assert order == [
+        "add",
+        "commit: docs: queue feature bolder-board",
+        "start",
+        "open_tweak",
+        "commit: chore(bolder-board): tweak rounds open",
+    ]
+
+
+def test_standalone_start_refuses_an_existing_feature_branch_before_any_write(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    rig.git.branches.add("feature/bolder-board/main")
+    refused(rig, lambda: rig.tweaks.start("Bolder board"))
 
 
 def test_standalone_start_refuses_without_a_title(tmp_path: Path) -> None:
@@ -390,7 +443,7 @@ def test_start_passes_on_a_refusal_of_the_feature_cycle(tmp_path: Path) -> None:
     with pytest.raises(BullError, match="the branch exists"):
         rig.tweaks.start("Bolder board")
     assert [n for n in rig.store_writes() if n == "open_tweak"] == []
-    assert rig.commits() == []
+    assert "chore(bolder-board): tweak rounds open" not in rig.commits()
 
 
 # --- start: inside a feature -----------------------------------------------------------
