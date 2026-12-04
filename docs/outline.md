@@ -2523,8 +2523,10 @@ the `python_service` stack.)
       prototype stage (4) or verify (6)"); else on the trunk, `status.open_tweak(head, part)` (its
       stage refusal applies) and commit `chore: tweak rounds open`.
     - No feature active, after `app-accepted`: no `title` → refused ("give a title for a stand-alone
-      tweak"). Else on the trunk: `Backlog.add(Idea(title, "Stand-alone tweak."), tweak=True)` and `FeatureCycle.start(
-      slug, tweak=True)` (its refusals, checked first: a clean trunk, no branch of that name; it
+      tweak"). Else on the trunk, all refusals checked before any write (a clean trunk, no branch
+      `feature/<slug>/main` for the slug the title will get): `Backlog.add(Idea(title, "Stand-alone
+      tweak."), tweak=True)`, commit `docs: queue feature <slug>` (the item and its brief, so the
+      tree is clean again; verify fix 2026-12-03), then `FeatureCycle.start(slug, tweak=True)` (it
       commits on the trunk and switches to `feature/<slug>/main`); then `status.open_tweak(head,
       part)` and commit `chore(<slug>): tweak rounds open`.
     - Rounds already open → refused ("tweak rounds are already open: accept or discard them
@@ -3785,3 +3787,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `accept` refuses when the memo file can't be read; tweak commands refuse in a repository with no commit. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
 - 2026-12-02: feature tweak-flow, hooks unit 2 — the tweak edit block appends no `hook_block` event, like the other protection blocks (`Protection` has no event log; only the merge guard logs blocks); the memo line that said otherwise was an outline slip, corrected by the orchestrator. Wiring passes `Protection` the status store and `LiveLookFiles` (minimal composition-root edit in cli wiring.py). hooks (protection.py), cli (wiring.py); no contract change.
 - 2026-12-03: feature tweak-flow widened by the human after stage 5: tweaks also run in the first build, at the prototype stage (4) and at verify (6) before `app-accepted`, with no title, on the trunk (status open_tweak; tweak start/accept/discard and cli; plugin_text tweak, prototype, verify, orchestrator; journey 16 variant). Accept there reopens the touched units without `Changes` lines; at verify the stage goes back to 5. The `/bull:tweak` recommendation in prototype and verify, limited to features during plugin_text unit 4 (a first build couldn't tweak), now applies to both. Contract change (tweak): the slug fields and `discard`'s return become `str | None`. Approved by Nicholas Johnson (the contract change and the re-plan reopening every tweak-flow unit included).
+- 2026-12-03: feature tweak-flow verify — journey 16 found that a stand-alone `bull tweak start "<Title>"` always failed: the memo had `Backlog.add` (which writes backlog.json and the brief) before `FeatureCycle.start`, whose clean-tree check then refused. Decided: check every refusal (clean trunk, no `feature/<slug>/main` branch) before any write, then add the item, commit it as `docs: queue feature <slug>`, then start the feature. tweak (tweaks.py, unit 3) only; no contract change. Approved by Nicholas Johnson.
