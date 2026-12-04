@@ -8,7 +8,17 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": null,
+  "feature": {
+    "applied_contracts": [],
+    "checkpoints": [
+      "outline-approved",
+      "setup",
+      "skeleton",
+      "ui-approved"
+    ],
+    "slug": "tweak-flow",
+    "stage": 6
+  },
   "format": 1,
   "kind": "app",
   "modules": [
