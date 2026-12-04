@@ -16,10 +16,11 @@
     "checkpoints": [
       "outline-approved",
       "setup",
-      "skeleton"
+      "skeleton",
+      "ui-approved"
     ],
     "slug": "reopen-finished-units",
-    "stage": 3
+    "stage": 4
   },
   "format": 1,
   "kind": "app",
