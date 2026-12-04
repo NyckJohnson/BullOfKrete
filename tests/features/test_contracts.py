@@ -13,8 +13,10 @@ from bull.Modules.features.Contracts import (
     BacklogItem,
     FeatureCycle,
     FeaturePlan,
+    FeatureResumer,
     Idea,
     ItemState,
+    ResumeResult,
 )
 
 NOW = datetime(2026, 11, 7, tzinfo=UTC)
@@ -124,3 +126,24 @@ def test_cycle_start_takes_slug_then_optional_base() -> None:
 
 def test_cycle_declares_merge_queue() -> None:
     assert list(inspect.signature(FeatureCycle.merge_queue).parameters) == ["self"]
+
+
+def test_resume_result_holds_fields() -> None:
+    r = ResumeResult(slug="a", branch="feature/a/main", stage=6, conflicts=("x.md",))
+    assert (r.slug, r.branch, r.stage, r.conflicts) == (
+        "a",
+        "feature/a/main",
+        6,
+        ("x.md",),
+    )
+
+
+def test_resume_result_is_frozen() -> None:
+    r = ResumeResult("a", "b", 6, ())
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        r.stage = 5  # type: ignore[misc]
+
+
+def test_feature_resumer_declares_resume_of_slug() -> None:
+    params = list(inspect.signature(FeatureResumer.resume).parameters)
+    assert params == ["self", "slug"]

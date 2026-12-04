@@ -37,7 +37,12 @@ from bull.Modules.events.Contracts import EventLog
 from bull.Modules.events.event_log import LiveEventLog
 from bull.Modules.features import cli as features_cli
 from bull.Modules.features.backlog import LiveBacklog
-from bull.Modules.features.Contracts import Backlog, FeatureCycle, IdeaReader
+from bull.Modules.features.Contracts import (
+    Backlog,
+    FeatureCycle,
+    FeatureResumer,
+    IdeaReader,
+)
 from bull.Modules.features.cycle import LiveFeatureCycle
 from bull.Modules.features.ideas import LiveIdeaReader
 from bull.Modules.formats import cli as formats_cli
@@ -77,6 +82,7 @@ from bull.Modules.memo.templates import LiveTemplates
 from bull.Modules.mergequeue import cli as mergequeue_cli
 from bull.Modules.mergequeue.bookkeeping import LiveBookkeeping
 from bull.Modules.mergequeue.Contracts import MergeQueue
+from bull.Modules.mergequeue.fix import LiveFeatureResumer
 from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
@@ -280,6 +286,7 @@ class _LiveWiring:
             backlog=self._backlog,
             ideas=lambda: self.ideas,
             cycle=self._cycle,
+            resumer=self._resumer,
         )
         mergequeue_cli.register(commands, queue=self._queue)
         adoption_cli.register(commands, self._adoption, self.layouts)
@@ -519,6 +526,18 @@ class _LiveWiring:
             self._backlog(),
             self._cycle(),
             self._gates(),
+            LiveBookkeeping(self.git, app.root, self.memo_reader),
+        )
+
+    def _resumer(self) -> FeatureResumer:
+        app = self._app()
+        return LiveFeatureResumer(
+            app,
+            self.git,
+            self.files,
+            self._refs(app),
+            self._store(app),
+            self._backlog(),
             LiveBookkeeping(self.git, app.root, self.memo_reader),
         )
 
