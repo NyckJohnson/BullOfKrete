@@ -289,7 +289,9 @@ never moves.
    `bull gates --after-merge <fix branch>`. If the fix changed a contract, run
    `bull api <M> --write` and update the module's `Contract:` line, as in Stage 5 step 8.
 6. Run `bull status module <M> done` and commit it. Then tag the commit with the tag from
-   `bull status ref tag fixed/<M>/<k>`, where `k` comes from the fix branch's name.
+   `bull status ref tag fixed/<M>/<k>`, where `k` comes from the fix branch's name. The fixed tag
+   must exist before that module is reopened again (the next fix number comes from the
+   `fixed/<M>/<k>` tags).
 
 The `done/<M>` tag stays where it was. `bull status next` names each step. Reopen only while a stage
 runs: after acceptance, a change is a feature.
