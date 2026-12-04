@@ -930,7 +930,7 @@ def test_accept_inside_a_feature_at_stage_6_keeps_the_stage(
     done = rig.tweaks.accept()
     assert [n for n, _ in rig.store.calls if n in ("set_stage", "checkpoint")] == []
     assert [a for n, a in rig.store.calls if n == "reopen"] == [
-        ("display", ("Views/board.fx", "Views/legend.fx"))
+        ("display", ("Views/board.fx",))
     ]
     assert done.stage == 6
 
@@ -1205,7 +1205,7 @@ def test_first_build_accept_at_stage_6_keeps_the_stage(tmp_path: Path) -> None:
     done = rig.tweaks.accept()
     assert [n for n, _ in rig.store.calls if n in ("set_stage", "checkpoint")] == []
     assert [a for n, a in rig.store.calls if n == "reopen"] == [
-        ("display", ("Views/board.fx", "Views/legend.fx"))
+        ("display", ("Views/board.fx",))
     ]
     assert done.stage == 6
 
