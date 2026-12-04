@@ -420,16 +420,25 @@ _RESUMED_FEATURE_CHECKPOINTS = ("outline-approved", "setup", "skeleton", "ui-app
 """Checkpoints a resumed feature already holds: everything before acceptance."""
 
 
-def resume_feature(status: Status, slug: str) -> Status:
+def resume_feature(status: Status, slug: str, track: Track | None = None) -> Status:
     """Reopen queued feature `slug` as the active feature at stage 6, for a verify fix.
 
     Refused exactly as `start_feature` is. The track carries every checkpoint before
     acceptance (`outline-approved`, `setup`, `skeleton`, `ui-approved`) and no applied
-    contracts.
+    contracts. A given `track` (feature resume) is implemented by status unit 3.
     """
+    if track is not None:
+        raise NotImplementedError(
+            "transitions.resume_feature with a track (feature reopen-finished-units)"
+        )
     _check_feature_can_start(status)
     track = Track(MAX_STAGE, _RESUMED_FEATURE_CHECKPOINTS)
     return replace(status, feature=ActiveFeature(slug, track, ()))
+
+
+def reopen_unit(status: Status, module: str, number: int, reason: str) -> Status:
+    """Reopen done unit `number` of `module` with `reason` (implemented by status unit 3)."""
+    raise NotImplementedError("transitions.reopen_unit (feature reopen-finished-units)")
 
 
 def mark_contract_applied(status: Status, module: str) -> Status:
