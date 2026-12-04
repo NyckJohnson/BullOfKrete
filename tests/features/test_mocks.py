@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from bull.Modules.features.Contracts import FeaturePlan, Idea, ItemState
+from bull.Modules.features.Contracts import (
+    FeaturePlan,
+    Idea,
+    ItemState,
+    ResumeResult,
+)
 from bull.Modules.features.mocks import (
     MockBacklog,
     MockFeatureCycle,
+    MockFeatureResumer,
     MockIdeaReader,
     sample_item,
 )
@@ -196,3 +202,29 @@ def test_cycle_merge_queue_returns_a_copy() -> None:
     c = MockFeatureCycle()
     c.merge_queue().clear()
     assert len(c.merge_queue()) == 2
+
+
+def test_resumer_defaults_to_stage_6_on_feature_branch() -> None:
+    r = MockFeatureResumer().resume("my-feat")
+    assert r == ResumeResult("my-feat", "feature/my-feat/main", 6, ())
+
+
+def test_resumer_records_calls() -> None:
+    m = MockFeatureResumer()
+    m.resume("a")
+    m.resume("b")
+    assert m.calls == [("resume", ("a",)), ("resume", ("b",))]
+
+
+def test_resumer_returns_configured_result() -> None:
+    m = MockFeatureResumer()
+    m.result = ResumeResult("a", "br", 3, ("f",))
+    assert m.resume("zzz") is m.result
+
+
+def test_resumer_raises_configured_error_and_records_call() -> None:
+    m = MockFeatureResumer()
+    m.error = RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"):
+        m.resume("a")
+    assert m.calls == [("resume", ("a",))]
