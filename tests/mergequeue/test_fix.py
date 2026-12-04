@@ -120,6 +120,15 @@ def test_refuses_off_the_trunk() -> None:
     assert not rig.wrote_anything()
 
 
+def test_off_the_trunk_refusal_still_names_the_merge_queue() -> None:
+    rig = Rig()
+    rig.git.branch = "feature/x/main"
+    with pytest.raises(BullError) as e:
+        rig.fix()
+    assert "merge queue" in refusal(e)
+    assert not rig.wrote_anything()
+
+
 def test_refuses_a_dirty_tree() -> None:
     rig = Rig()
     rig.git.clean = False
