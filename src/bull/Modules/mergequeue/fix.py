@@ -129,17 +129,26 @@ def _removed_but_accepted(
     )
 
 
-def _check_trunk_ready(app: AppLayout, git: Git, refs: Refs, store: StatusStore) -> str:
+def _check_trunk_ready(
+    app: AppLayout,
+    git: Git,
+    refs: Refs,
+    store: StatusStore,
+    *,
+    runs_on: str = "the merge queue works on",
+) -> str:
     """Refuse unless on a clean, accepted trunk with no adoption and no active feature.
 
-    Returns the trunk's name. Raises `BullError` otherwise; nothing is written.
+    `runs_on` is the phrase naming the command in the off-the-trunk refusal
+    ("You are on <branch>; <runs_on> <trunk>."). Returns the trunk's name.
+    Raises `BullError` otherwise; nothing is written.
     """
     root = app.root
     trunk = refs.trunk()
     current = git.current_branch(root)
     if current != trunk:
         raise BullError(
-            f"You are on {current or 'a detached HEAD'}; the merge queue works on {trunk}.",
+            f"You are on {current or 'a detached HEAD'}; {runs_on} {trunk}.",
             f"switch to {trunk} first (`git switch {trunk}`)",
         )
     if not git.is_clean(root):
@@ -288,7 +297,9 @@ class LiveFeatureResumer(FeatureResumer):
         """
         app, git = self._app, self._git
         root = app.root
-        trunk = _check_trunk_ready(app, git, self._refs, self._store)
+        trunk = _check_trunk_ready(
+            app, git, self._refs, self._store, runs_on="`bull feature resume` runs on"
+        )
         item = next((i for i in self._backlog.items() if i.slug == slug), None)
         if item is None:
             raise BullError(f"There is no feature {slug}.", "see `bull feature list`")
