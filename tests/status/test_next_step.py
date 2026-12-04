@@ -645,3 +645,84 @@ def test_feature_stage_6_names_a_reopened_unit_before_the_feature_command() -> N
         "switch to feature/dark-mode/fix/Store/1, then "
         "feature dark-mode: Store unit 1: test-writer"
     )
+
+
+# --- creating the work branch on the base (feature reopen-finished-units) ----------------
+
+
+def step_missing_branch(status: Status, branch: str | None, prefix: str = "") -> str:
+    mode = Mode.FEATURE if prefix else Mode.APP
+    return next_step_module.next_step(
+        status, mode, MockRefs(prefix), branch, work_branch_exists=False
+    ).text
+
+
+def step_existing_branch(status: Status, branch: str | None) -> str:
+    return next_step_module.next_step(
+        status, Mode.APP, MockRefs(), branch, work_branch_exists=True
+    ).text
+
+
+def test_on_the_base_with_a_fresh_fix_branch_says_create_it_from_the_base() -> None:
+    text = step_missing_branch(reopened(UnitState.PENDING), "main")
+    assert text == "create fix/Store/1 from main, then Store unit 1: test-writer"
+
+
+def test_create_prefix_names_the_fix_branch_and_the_next_unit_step() -> None:
+    text = step_missing_branch(reopened(UnitState.TESTS, stage=5), "main")
+    assert text == (
+        "create fix/Store/1 from main, then Store unit 1: code-writer, then gates --fast"
+    )
+
+
+def test_feature_create_prefix_names_the_prefixed_branches() -> None:
+    mods = (
+        module("Store", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+    )
+    text = step_missing_branch(
+        feature_status(6, mods, APP_CPS), "feature/dark-mode/main", "feature/dark-mode/"
+    )
+    assert text == (
+        "create feature/dark-mode/fix/Store/1 from feature/dark-mode/main, then "
+        "feature dark-mode: Store unit 1: test-writer"
+    )
+
+
+def test_create_prefix_applies_to_a_plain_module_branch() -> None:
+    text = step_missing_branch(counter_at(UnitState.TESTS), "main")
+    assert text == (
+        "create module/Counter from main, then Counter unit 1: code-writer, "
+        "then gates --fast"
+    )
+
+
+def test_no_create_prefix_when_the_work_branch_exists() -> None:
+    text = step_existing_branch(counter_at(UnitState.TESTS), "main")
+    assert text == "Counter unit 1: code-writer, then gates --fast"
+
+
+def test_no_create_prefix_by_default_on_the_base() -> None:
+    assert step(counter_at(UnitState.TESTS), "main").text == (
+        "Counter unit 1: code-writer, then gates --fast"
+    )
+    assert step(reopened(UnitState.PENDING), "main").text == "Store unit 1: test-writer"
+
+
+def test_existing_fix_branch_on_the_base_gets_no_prefix() -> None:
+    text = step_existing_branch(reopened(UnitState.CODE), "main")
+    assert text == "Store unit 1: reviewer"
+
+
+def test_another_branch_still_says_switch_to_when_the_work_branch_is_missing() -> None:
+    text = step_missing_branch(reopened(UnitState.PENDING), "module/Other")
+    assert text == "switch to fix/Store/1, then Store unit 1: test-writer"
+
+
+def test_another_branch_says_switch_to_when_the_work_branch_exists() -> None:
+    text = step_existing_branch(reopened(UnitState.PENDING), "module/Other")
+    assert text == "switch to fix/Store/1, then Store unit 1: test-writer"
+
+
+def test_no_create_prefix_on_the_work_branch_itself() -> None:
+    text = step_missing_branch(reopened(UnitState.PENDING), "fix/Store/1")
+    assert text == "Store unit 1: test-writer"
