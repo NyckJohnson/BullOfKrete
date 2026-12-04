@@ -10,12 +10,12 @@
       "title": "Tweak flow"
     },
     {
-      "added": "2026-11-28T22:50:57Z",
-      "brief": "docs/features/push-after-merge.md",
-      "description": "push the trunk and new tags to the remote after merges, with version bumping and README updates; details to discuss",
-      "slug": "push-after-merge",
+      "added": "2026-12-01T02:47:14Z",
+      "brief": "docs/features/reopen-finished-units.md",
+      "description": "a bull status reopen <M> <n> command (with a reason, logged) that sends one finished unit back to pending, attempts reset, module back to in progress, for verify fixes, hands-on fixes and review minors after a module is done. Today the only reopen is bull feature plan, which reopens every unit in the feature's Changes lines (unchanged ones then need a light check), and unit states only move forward (transitions.py). Came from SecureVault verify fixes 2026-11-30; the old ios-pipeline allowed it. Also: a fix branch for a done module (merging the base into the old module branch is refused) and a second done tag (done/<M> already exists)",
+      "slug": "reopen-finished-units",
       "state": "queued",
-      "title": "Push after merge"
+      "title": "Reopen finished units"
     },
     {
       "added": "2026-11-24T00:13:48Z",
@@ -80,6 +80,14 @@
       "slug": "merge-queue-and-night-run",
       "state": "merged",
       "title": "Merge queue and night run"
+    },
+    {
+      "added": "2026-11-28T22:50:57Z",
+      "brief": "docs/features/push-after-merge.md",
+      "description": "push the trunk and new tags to the remote after merges, with version bumping and README updates; details to discuss",
+      "slug": "push-after-merge",
+      "state": "queued",
+      "title": "Push after merge"
     },
     {
       "added": "2026-11-28T22:00:05Z",
@@ -226,20 +234,20 @@
       "title": "python_cli adoption support"
     },
     {
-      "added": "2026-11-20T05:17:17Z",
-      "brief": "docs/features/bash-shell-stack.md",
-      "description": "Rebuild the bash_shell stack through the stack workflow.",
-      "slug": "bash-shell-stack",
-      "state": "queued",
-      "title": "bash_shell stack"
-    },
-    {
       "added": "2026-11-27T05:06:27Z",
       "brief": "docs/features/example-apps.md",
       "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
       "slug": "example-apps",
       "state": "dropped",
       "title": "Example apps"
+    },
+    {
+      "added": "2026-11-20T05:17:17Z",
+      "brief": "docs/features/bash-shell-stack.md",
+      "description": "Rebuild the bash_shell stack through the stack workflow.",
+      "slug": "bash-shell-stack",
+      "state": "queued",
+      "title": "bash_shell stack"
     },
     {
       "added": "2026-11-20T05:17:17Z",
@@ -274,20 +282,20 @@
       "title": "Orchestrator does setup"
     },
     {
-      "added": "2026-11-27T11:12:26Z",
-      "brief": "docs/features/pending-edits-queue.md",
-      "description": "change sets for app docs, queued outside the tree and applied by the orchestrator at step boundaries (bull edits list|check|done|reject; auto-apply vs raise rules from docs/gui.md)",
-      "slug": "pending-edits-queue",
-      "state": "queued",
-      "title": "Pending edits queue"
-    },
-    {
       "added": "2026-11-28T18:06:36Z",
       "brief": "docs/features/windows-support-2.md",
       "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
       "slug": "windows-support-2",
       "state": "dropped",
       "title": "Windows support"
+    },
+    {
+      "added": "2026-11-27T11:12:26Z",
+      "brief": "docs/features/pending-edits-queue.md",
+      "description": "change sets for app docs, queued outside the tree and applied by the orchestrator at step boundaries (bull edits list|check|done|reject; auto-apply vs raise rules from docs/gui.md)",
+      "slug": "pending-edits-queue",
+      "state": "queued",
+      "title": "Pending edits queue"
     },
     {
       "added": "2026-11-27T11:12:26Z",
@@ -312,14 +320,6 @@
       "slug": "night-run",
       "state": "queued",
       "title": "Night run"
-    },
-    {
-      "added": "2026-12-01T02:47:14Z",
-      "brief": "docs/features/reopen-finished-units.md",
-      "description": "a bull status reopen <M> <n> command (with a reason, logged) that sends one finished unit back to pending, attempts reset, module back to in progress, for verify fixes, hands-on fixes and review minors after a module is done. Today the only reopen is bull feature plan, which reopens every unit in the feature's Changes lines (unchanged ones then need a light check), and unit states only move forward (transitions.py). Came from SecureVault verify fixes 2026-11-30; the old ios-pipeline allowed it. Also: a fix branch for a done module (merging the base into the old module branch is refused) and a second done tag (done/<M> already exists)",
-      "slug": "reopen-finished-units",
-      "state": "queued",
-      "title": "Reopen finished units"
     },
     {
       "added": "2026-12-01T04:00:05Z",
