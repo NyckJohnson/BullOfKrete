@@ -702,7 +702,7 @@
           "state": "done"
         },
         {
-          "attempts": 3,
+          "attempts": 2,
           "files": [
             "queue.py",
             "fix.py",
@@ -949,7 +949,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "commands/discuss.md",
             "commands/outline.md",

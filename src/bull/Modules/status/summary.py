@@ -9,6 +9,7 @@ from bull.Modules.foundation.Contracts import AppLayout
 from bull.Modules.gitrepo.Contracts import Git
 from bull.Modules.status.Contracts import (
     Mode,
+    ModuleState,
     NextStep,
     Progress,
     Refs,
@@ -39,7 +40,9 @@ _CHECKPOINTS = frozenset(
         "adopted",
     }
 )
-_TAG_PATTERNS = ("done/*", "module/*", "feature/*", "adopt/*")
+# `fixed/*` covers verify fixes (feature reopen-finished-units); its prefixed forms
+# already match `feature/*` and `adopt/*`.
+_TAG_PATTERNS = ("done/*", "module/*", "fixed/*", "feature/*", "adopt/*")
 
 
 def _is_pipeline_tag(name: str) -> bool:
@@ -117,7 +120,29 @@ class LiveProgress(Progress):
         status = self._store.load()
         mode = mode_of(status)
         branch = self._git.current_branch(self._app.root)
-        return status, mode, next_step(status, mode, self._refs, branch)
+        return (
+            status,
+            mode,
+            next_step(
+                status,
+                mode,
+                self._refs,
+                branch,
+                work_branch_exists=self._work_branch_exists(status),
+            ),
+        )
+
+    def _work_branch_exists(self, status: Status) -> bool:
+        """Whether the work branch of the module in progress exists; True (nothing to
+        create) when no module is in progress, so git is asked only when it matters."""
+        module = next(
+            (m for m in status.modules if m.state == ModuleState.IN_PROGRESS), None
+        )
+        if module is None:
+            return True
+        return self._git.branch_exists(
+            self._app.root, self._refs.work_branch(module.name)
+        )
 
     def next_step(self) -> NextStep:
         return self._current()[2]

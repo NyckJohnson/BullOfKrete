@@ -221,7 +221,48 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       queue remove reset-button`, `undo` is held because its base left the queue.
     - Failure path: `bull queue fix` while a feature is active is refused; so is `bull feature start
       --from` a feature that isn't in the merge queue.
-16. **A tweak** (feature tweak-flow) — after `app-accepted` on a fixture app whose `display` module
+16. **A verify fix reopens a finished unit** (feature reopen-finished-units) — Dana's `tally`
+    (fixture stack) is at stage 6 of its first build: every module done and tagged `done/<M>`.
+    A journey shows a `Counter` bug. She runs `bull status reopen Counter 1 "reset leaves the
+    count"`: unit 1 is `pending` with attempts 1, `Counter` is `in_progress`, the stage stays 6
+    with its checkpoints, and the reason is logged as a `decision` event. `bull status ref fix
+    Counter` prints `fix/Counter/1`; on `main`, `bull status next` says "create fix/Counter/1
+    from main, then" the unit's test-writer step. She runs `git switch -c fix/Counter/1 main`; the unit runs
+    the loop (`bull status unit Counter 1 tests|code|done`, `bull gates Counter --fast`); `next`
+    then names coverage triage, full gates, the merge of `fix/Counter/1` into `main` and the tag
+    `fixed/Counter/1`. `git merge --no-ff fix/Counter/1` on `main` is refused until `bull gates
+    Counter` records a full pass on the fix branch, then allowed; `bull gates --after-merge
+    fix/Counter/1`; `bull status module Counter done`; `git tag $(bull status ref tag
+    fixed/Counter/1)`. Ends when `next` names `/bull:verify` again, `bull status tags` lists both
+    `done/Counter` (where it was) and `fixed/Counter/1`, `bull status ref fix Counter` prints
+    `fix/Counter/2`, and `bull gates --journeys` passes.
+    - Failure path: reopening a unit that isn't `done`, an unknown unit, or an unknown module
+      (with "did you mean") is refused; so is a reopen with an empty reason, and one while another
+      module is in progress. `bull status checkpoint app-accepted` while `Counter` is in progress
+      is refused, naming it.
+    - Failure path: after `app-accepted`, with no feature active, `bull status reopen` is refused
+      and points to `/bull:feature`.
+    - Variant (a feature): on `feature/reset-button/main` at stage 6, a reopen of a module the
+      feature finished uses `feature/reset-button/fix/Counter/1`; its module pass is enough for the
+      merge into `feature/reset-button/main`; the tag is `feature/reset-button/fixed/Counter/1`.
+17. **Resume a set-aside feature** (feature reopen-finished-units) — Dana set `dark-mode` aside at
+    stage 6 (`bull feature abandon` on `main`; its branch kept) to fix something else, and `main`
+    has moved on since. On a clean `main`, `bull feature resume dark-mode`: the trunk's item is
+    `active` again and its status has `dark-mode` at the stage and checkpoints of the branch's own
+    `.bull/status.json` (stage 6, `outline-approved` … `ui-approved`), committed `chore: resume
+    feature dark-mode`; bull switches to `feature/dark-mode/main` and merges `main` into it,
+    merging the bookkeeping files itself as `bull queue fix` does. It prints the branch and the
+    stage. Ends when `bull status next` names `/bull:feature` at stage 6 on that branch, the branch
+    holds `main`'s new commit and `bull feature list` shows `dark-mode` active.
+    - Variant: a feature set aside at stage 2 resumes at stage 2 with no checkpoints.
+    - Failure path: resuming when `feature/<slug>/main` is missing, when the item is not
+      `abandoned` (queued → "start it with `bull feature start`"), when the branch's own backlog
+      has it `accepted` ("use `bull queue fix`"), while another feature or an adoption is active,
+      or on a dirty tree or another branch is refused before any change.
+    - Failure path: a code file changed on both `main` and the branch → the merge is left in
+      progress, the conflicting paths are listed with "resolve these through their modules, then
+      commit the merge", exit 1.
+18. **A tweak** (feature tweak-flow) — after `app-accepted` on a fixture app whose `display` module
     has the view `Views/board.fx` (its own unit in the app's memo), Dana runs `bull tweak start
     "Bolder board"`: a backlog item marked as a tweak becomes the active feature at stage 4 on
     `feature/bolder-board/main`, with `outline-approved`, `setup` and `skeleton` recorded, and `bull
@@ -273,9 +314,9 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull open [path] [--tmux] [--print-command] [-- <claude args>]` | Render the plugin, launch Claude Code (in a tmux session with `--tmux`); records the app in the registry | appinit |
 | `bull apps` *json*, `apps forget <path>` | The registry of apps on this machine | appinit |
 | `bull doctor` *json* | Check install and toolchains | appinit |
-| `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|tag <label>`, `status tags` *json*, `status asking "<what>" / --clear` | Pipeline state; `status asking` sets the session's open question | status |
+| `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|fix <M>|tag <label>`, `status reopen <M> <n> "<reason>"`, `status tags` *json*, `status asking "<what>" / --clear` | Pipeline state; `status asking` sets the session's open question | status |
 | `bull status usage-check` *json* | OK / PAUSE / UNKNOWN | status (uses `usage`) |
-| `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon` | Backlog and feature cycle | features |
+| `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features) | features |
 | `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>]` *json*, `queue fix <slug>` | The merge queue: accepted features waiting to merge | mergequeue |
 | `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
@@ -406,6 +447,14 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
 - help-lists-tmux (accepted 2026-12-02): `bull help`'s `open` line lists `--tmux`
   (`bull open [path] [--tmux] [--print-command] [-- <provider args>]`), matching `bull open --help` and
   the Commands table. cli help.py only; no contract change.
+- reopen-finished-units (accepted 2026-12-04): `bull status reopen <M> <n> "<reason>"` sends one
+  done unit back to `pending` (attempts 1, module `in_progress`, reason logged as a decision; the
+  stage never moves) while a stage runs; the fix runs on `bull status ref fix <M>`
+  (`<prefix>fix/<M>/<k>`) and is tagged `<prefix>fixed/<M>/<k>`, `done/<M>` kept.
+  `bull feature resume <slug>` resumes an abandoned feature from its branch at its own stage, with
+  the trunk merged in. Plugin text (orchestrator, build, verify, feature) uses both. Contract
+  changes in status (`reopen_unit`, fix refs) and features (`FeatureResumer`, `ResumeResult`).
+  Journeys 16 and 17 (new); journey 13 pins `opentelemetry-api<1.46` until unpin-opentelemetry.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
@@ -1293,6 +1342,11 @@ the `python_service` stack.)
 - Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, store.py, transitions.py
 - Contract changes (merge-queue-and-night-run): `StatusStore` gains `resume_feature(slug)`; `mocks`
   follows. Existing declarations unchanged.
+- Changes (reopen-finished-units): Contracts/__init__.py, mocks/__init__.py, store.py, refs.py, transitions.py, modules.py, next_step.py, summary.py, cli.py
+- Contract changes (reopen-finished-units): `StatusStore` gains `reopen_unit(module, number,
+  reason)`; `StatusStore.resume_feature` gains a last parameter `track: Track | None = None`;
+  `Refs` gains `fix_branch(module)` and `work_branch(module)`. `mocks` follows. Existing
+  declarations otherwise unchanged.
 - Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, model.py, store.py, transitions.py, next_step.py
 - Contract changes (tweak-flow): new `TweakRound` and `Tweak` dataclasses; `Status` gains a last
   field `tweak: Tweak | None = None`; `ActiveFeature` gains a last field `standalone_tweak: bool =
@@ -1394,7 +1448,8 @@ the `python_service` stack.)
       # used by features and adoption:
       def start_feature(self, slug: str, tweak: bool = False) -> Status: ...
       def end_feature(self) -> Status: ...
-      def resume_feature(self, slug: str) -> Status: ...   # feature merge-queue-and-night-run
+      def resume_feature(self, slug: str, track: Track | None = None) -> Status: ...   # merge-queue-and-night-run; track: reopen-finished-units
+      def reopen_unit(self, module: str, number: int, reason: str) -> Status: ...   # feature reopen-finished-units
       def mark_contract_applied(self, module: str) -> Status: ...
       def reopen(self, module: str, files: Sequence[str]) -> Status: ...
       def add_modules(self, entries: Sequence[ModuleEntry]) -> Status: ...
@@ -1412,6 +1467,8 @@ the `python_service` stack.)
       def module_branch(self, module: str) -> str: ...
       def tag(self, label: str) -> str: ...
       def module_for_branch(self, branch: str) -> str | None: ...
+      def fix_branch(self, module: str) -> str: ...    # feature reopen-finished-units
+      def work_branch(self, module: str) -> str: ...   # feature reopen-finished-units
 
   class Progress(Protocol):
       def next_step(self) -> NextStep: ...
@@ -1483,6 +1540,42 @@ the `python_service` stack.)
     `outline-approved`, `setup`, `skeleton`, `ui-approved` (not `accepted`) and no applied
     contracts, so a queued feature can be fixed as a verify fix (`bull queue fix`). reopen(M, files): units holding those files → pending,
     attempts 1; module → pending. add_modules: appends new modules from memo entries.
+  - Reopen a finished unit (feature reopen-finished-units). It is the same backward step a failed
+    attempt takes inside a unit, taken from `done`; the stage never moves.
+    - reopen_unit(M, n, reason): `reason` trimmed. Refused (nothing written) when: `reason` is
+      empty ("say why the unit is reopened"); mode APP with `app-accepted` recorded ("the app is
+      accepted: a change now is a feature", fix "`/bull:feature`"); the module is unknown (as
+      set_module: "did you mean" or the list); unit n is unknown; unit n is not `done` ("<M> unit n
+      is <state>; only a done unit can be reopened"); another module is `in_progress` ("finish <other>
+      first"). Otherwise unit n → `pending` with attempts 1 (other units unchanged), the module →
+      `in_progress` (its scan record kept); the stage and checkpoints are unchanged. Events: the
+      `status` event (`what` reopen_unit, module, unit) and a `decision` event (module, unit,
+      `note` = reason). Reopening a second unit of the module while it is `in_progress` is allowed
+      (the other conditions still apply).
+    - checkpoint: `app-accepted`, `accepted` and `adopted` are refused while a module is not `done`
+      ("<M> is <state>: finish it first").
+    - resume_feature(slug, track): without `track`, as before (stage 6 with the four checkpoints).
+      With `track` (feature resume): the feature track is that track, after the same refusals as
+      start_feature; a track holding `accepted`, a stage outside 1–6, or a checkpoint not in the
+      feature list → refused. No applied contracts.
+    - Refs.fix_branch(M) = `<prefix>fix/<M>/<k>`, where k = 1 + the highest k among the git tags
+      `<prefix>fixed/<M>/<k>` (k a positive integer; other tags ignored, including any tag
+      `git.tags` returns that doesn't start with `<prefix>fixed/`), so the name stays the same
+      until the fix is tagged. Its tag is `tag("fixed/<M>/<k>")`. work_branch(M) = fix_branch(M)
+      when the tag `<prefix>done/<M>` exists, else module_branch(M). module_for_branch also parses
+      `<prefix>fix/<M>/<k>` (k digits, not 0) to `M`, so the merge guard and gates treat a fix
+      branch as that module's branch.
+    - next_step: at stage 5 and at stage 6, a module `in_progress` is named before the stage's own
+      text, as at stage 5 today, with work_branch(M) where the module branch was named. When its
+      branch is a fix branch, the all-units-done text is "coverage triage, full gates, merge <fix
+      branch> into <base>, `bull status module <M> done`, tag <fixed tag>"; with no module in
+      progress, stage 6 gives `/bull:verify` (or its mode's command) as before. On the base, while
+      the work branch of the module in progress does not exist yet (a fresh reopen), the text
+      starts "create <work branch> from <base>, then"; once it exists, the base gets no prefix (the
+      post-merge steps run there), as today.
+    - tags also lists `fixed/*` (with the mode prefix).
+    - cli: `bull status reopen <M> <n> "<reason>"` prints "reopened <M> unit <n>: run `bull status
+      next`"; `bull status ref fix <M>` prints fix_branch(M).
   - Tweaks (feature tweak-flow):
     - start_feature(slug, tweak=True): the same refusals; the feature track starts at stage 4 with
       checkpoints `outline-approved`, `setup` and `skeleton`, and `standalone_tweak` true.
@@ -1574,7 +1667,9 @@ the `python_service` stack.)
     add_modules pass `known_parts` and `problems` through; `status_from_json` refuses stage
     outside 0–6, attempts or unit number < 1 and negative scan counts, naming the field.
   - next_step.py: pure `next_step(status: Status, mode: Mode, refs: Refs, branch: str | None) ->
-    NextStep` (`branch` = current git branch, None when unknown). summary.py (unit 4) holds
+    NextStep` (`branch` = current git branch, None when unknown). (Feature reopen-finished-units)
+    a last keyword argument `work_branch_exists: bool = True`; summary.py passes
+    `git.branch_exists(app.root, refs.work_branch(M))` for the module in progress. summary.py (unit 4) holds
     `LiveProgress(store: StatusStore, refs: Refs, git: Git)`, which calls it.
   - summary.py: `LiveProgress(app: AppLayout, store: StatusStore, refs: Refs, git: Git, usage:
     Usage, session: SessionStore)` (feature gui adds the last two); each call loads the status once
@@ -1590,6 +1685,10 @@ the `python_service` stack.)
     refused through `store.load()`.
   - refs.py: `LiveRefs(settings: Settings, store: StatusStore)`; mode and feature slug come from
     one `store.load()` (mode derived from that status, as `mode` does), the trunk from `settings.get("base_branch", None)`.
+    (Feature reopen-finished-units) `LiveRefs(settings, store, git: Git, root: Path)`: fix_branch
+    and work_branch read tags with `git.tags(root, …)`; the cli module's wiring updates its call
+    sites. In next_step.py, `refs.work_branch` replaces `refs.module_branch` for the module in
+    progress.
   - Guards (coverage triage, approved 2026-11-08): a naive time (e.g. from the clock) is treated as UTC, so the change saves; a module with
     no part when the app has no parts → refused ("add a part with `bull part add`"); reopen with no
     unit holding any of the files → refused (files no unit holds are otherwise ignored);
@@ -1609,6 +1708,10 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, memo, status
 - Files: Contracts/__init__.py, mocks/__init__.py | backlog.py, ideas.py, briefs.py | cycle.py, cli.py
 - Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, backlog.py, cycle.py, cli.py
+- Changes (reopen-finished-units): Contracts/__init__.py, mocks/__init__.py, cli.py
+- Contract changes (reopen-finished-units): new `ResumeResult` dataclass and `FeatureResumer`
+  protocol (resume a set-aside feature; implemented by mergequeue, which can merge the trunk's
+  bookkeeping files); `mocks` gains `MockFeatureResumer`. Existing declarations unchanged.
 - Contract changes (merge-queue-and-night-run): `ItemState` gains `MERGED = "merged"`;
   `BacklogItem` gains a last field `base: str | None = None` (JSON `from`); `Backlog` gains
   `set_state` and `place`; `FeatureCycle.start` gains a last parameter `base: str | None = None`;
@@ -1658,6 +1761,14 @@ the `python_service` stack.)
       def accept(self) -> BacklogItem: ...
       def abandon(self) -> BacklogItem: ...
       def merge_queue(self) -> list[BacklogItem]: ...   # feature merge-queue-and-night-run
+
+  # feature reopen-finished-units
+  @dataclass(frozen=True)
+  class ResumeResult:
+      slug: str; branch: str; stage: int; conflicts: tuple[str, ...]
+
+  class FeatureResumer(Protocol):
+      def resume(self, slug: str) -> ResumeResult: ...
   ```
 - Behavior spec:
   - IdeaReader.read: a file with `## <Title>` sections → one idea per section (body, trimmed, is the
@@ -1732,6 +1843,12 @@ the `python_service` stack.)
       objects add `tweak` (bool).
   - abandon: run on the trunk; item abandoned, `status.end_feature`; items present in the feature
     branch's `backlog.json` (read with `git show`) but missing on the trunk are added (queued).
+    The feature branch keeps its own files, so it can be resumed (`bull feature resume`).
+  - Resume (feature reopen-finished-units): cli `bull feature resume <slug>` calls
+    `FeatureResumer.resume(slug)` (mergequeue implements it) and prints "resumed <slug> at stage
+    <n> on <branch>"; with conflicts, it prints them with "resolve these through their modules,
+    then commit the merge" and exits 1. `cli.register` gains a keyword argument `resumer:
+    Callable[[], FeatureResumer]`, called only when `resume` runs.
   - cli: `bull feature …` per **Commands**; `list` shows position, slug, state, title in file
     order; position is the 1-based queued position (the number `move` takes), `-` for items not
     queued; `list --json` objects carry `position` (null when not queued), `slug`, `state`, `title`.
@@ -2305,6 +2422,7 @@ the `python_service` stack.)
   `bull queue fix` reopens one that failed. Plain bull: no agents, no usage checks.
 - Depends on: foundation, gitrepo, memo, status, features, gates
 - Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py
+- Changes (reopen-finished-units): fix.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Outcome(Enum):
@@ -2444,12 +2562,32 @@ the `python_service` stack.)
     before a base still in the queue: "<slug> still runs after its base <base>" (from `entries()`;
     `move` itself is unchanged). After `queue remove`, it also prints "bring it back with `bull
     queue fix <slug>`".
+  - Resume a set-aside feature (feature reopen-finished-units): fix.py's `LiveFeatureResumer`
+    implements features' `FeatureResumer`. resume(slug): refused before any change unless on the
+    trunk with a clean tree, the app accepted, no adoption, no active feature ("finish or accept
+    <active> first"), the trunk's item `abandoned` (unknown → "no feature <slug>"; `queued` → "start
+    it with `bull feature start <slug>`"; any other state → "<slug> is <state>, not set aside"),
+    `feature/<slug>/main` existing ("branch … is missing"), the branch's own backlog item `active`
+    (`accepted` → "<slug> was accepted: use `bull queue fix <slug>`") and the branch's own
+    `.bull/status.json` (read with `git show`) holding active feature `<slug>` (its track is the
+    one resumed). A damaged branch file is refused the same way, before any change: invalid JSON in
+    the branch's `.bull/status.json` or `.bull/backlog.json`, a backlog `items` that is not a list
+    or an item `state` that is not a string (read as "not `active`"), or a malformed feature track
+    (stage not an integer, checkpoints not a list of strings) → "… has an unreadable feature
+    track". On the trunk: the item becomes `active`, `status.resume_feature(slug, track)`,
+    commit `chore: resume feature <slug>`. Switches to `feature/<slug>/main` (its own files already
+    say active; nothing to commit there) and merges the trunk into it exactly as fix does
+    (bookkeeping paths, staging, clean → commit `Merge <trunk> into feature/<slug>/main`, other
+    conflicts left in progress and listed). Returns `ResumeResult(slug, branch, track.stage,
+    conflicts)`. `LiveMergeQueue.fix` and the resumer share the trunk-merge code in fix.py.
 - Construction (internal; not contracts): queue.py `LiveMergeQueue(app: AppLayout, git: Git,
   files: Files, clock: Clock, refs: Refs, store: StatusStore, backlog: Backlog, cycle:
   FeatureCycle, gates: Gates, bookkeeping: Bookkeeping)` holds entries, move, remove, run and
   render; fix.py holds `fix` as a function `fix_queued(...)` that `LiveMergeQueue.fix` calls with
   its collaborators; bookkeeping.py `LiveBookkeeping(git: Git, root: Path, memo_reader:
   MemoReader)`. cli.py `register(commands, queue: Callable[[], MergeQueue])`.
+  (Feature reopen-finished-units) fix.py `LiveFeatureResumer(app: AppLayout, git: Git, files:
+  Files, refs: Refs, store: StatusStore, backlog: Backlog, bookkeeping: Bookkeeping)`.
 - Reference tests: none.
 - Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
 
@@ -2822,6 +2960,7 @@ the `python_service` stack.)
 - Changes (gui): orchestrator.md
 - Changes (faster-gates-for-low-risk-changes): orchestrator.md, commands/build.md, commands/feature.md
 - Changes (merge-queue-and-night-run): orchestrator.md, commands/feature.md, commands/status.md
+- Changes (reopen-finished-units): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -2928,6 +3067,34 @@ the `python_service` stack.)
     - commands/status.md: also shows the merge queue (`bull queue`).
     - Text-rule tests: `queue` is a top-level command, with subcommands `move`, `remove`, `run`,
       `fix`.
+  - Reopen and resume (feature reopen-finished-units):
+    - orchestrator.md: a section **Fixing a finished module** says a problem found after a module
+      is done (a verify journey failure, a review finding, a hands-on fix, a review minor) goes
+      back through the owning unit the way a failed attempt does: the stage never moves; if the
+      spec changes, the human decides first and the memo and decisions log are updated, then
+      `bull status reopen <M> <n> "<reason>"`, committed on the base with any memo edit; the fix
+      runs on `bull status ref fix <M>`, cut from the base (`git switch -c <fix branch> <base>`),
+      never on the old module branch; it runs the Stage 5 loop's units step for the unit from
+      test-writer (attempts, blocking and contract approvals as usual; no new module branch, no
+      reference-test scan), then coverage triage, `bull gates <M>`, the merge into the base, `bull
+      gates --after-merge`, `bull api <M> --write` when the fix changed a contract, `bull status
+      module <M> done` and its commit, then the tag `bull status ref tag fixed/<M>/<k>` (k from the
+      fix branch's name); `done/<M>` stays. The fixed tag must exist before that module is reopened
+      again (the next fix number comes from the `fixed/<M>/<k>` tags). `bull status next` names
+      each step. Reopen only while a stage runs; after acceptance a change is a feature. The Files
+      / tags text and Stage 5 step 9 mention the fix tag.
+    - commands/verify.md: the step that sends a failure or finding to its owning module, and
+      hands-on "fix now", use that section (reopen, fix branch, unit loop, merge, fixed tag), then
+      rerun `bull gates --journeys` before going on.
+    - commands/build.md: a review minor or problem found after a module is merged in stage 5 uses
+      the same section.
+    - commands/feature.md: verify fixes use the same section; a new step **Resume a set-aside
+      feature**: when the human wants to pause a feature (for example to build a fix to bull or the
+      app first), abandon it (its branch stays); later, on a clean trunk with no feature active,
+      `bull feature resume <slug>` makes it active again at the stage it stopped, with the trunk
+      merged in (conflicts go to the owning modules, then commit the merge); continue at that
+      stage. Step 2 (decide) mentions resume for an `abandoned` item whose branch exists.
+    - Text-rule tests: `status reopen` and `feature resume` are known subcommands.
   - Tweaks (feature tweak-flow):
     - commands/tweak.md (new, `/bull:tweak`): quick rounds of look-only changes (views and
       styles, the files the stack's `tweak_glob` names) with no gates between them. Start: inside
@@ -3221,6 +3388,7 @@ the `python_service` stack.)
 - Changes (gui): wiring.py, main.py, help.py
 - Changes (merge-queue-and-night-run): wiring.py, help.py
 - Changes (help-lists-tmux): help.py
+- Changes (reopen-finished-units): wiring.py, help.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: no module depends on cli.
@@ -3247,6 +3415,10 @@ the `python_service` stack.)
     help` lists `tweak` after `queue`.
   - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
     `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
+  - Feature reopen-finished-units: wiring builds `LiveRefs` with the git and the app root (every
+    call site) and a `LiveFeatureResumer` for the app found, passed to the features cli as
+    `resumer`. `bull help` lists `status reopen <M> <n> "<reason>"`, `ref … fix <M>` and `feature
+    … resume <slug>`.
   - statusline (the `bull statusline` command): reads stdin through `Provider.parse_statusline`; in
     the app found from its `cwd` (`Layouts.find`; none outside an app) records the sample with
     `Usage.record` when there is one, and prints one line: `bull · stage N[ · feature <slug>] ·
@@ -3310,8 +3482,8 @@ the `python_service` stack.)
   - (Feature tweak-flow) `fixture` declares `tweak_glob = ["Modules/*/Views/*.fx"]` and lists
     `screen-builder` in `agents`; its rules.md gains a `## screen-builder` section (views are
     `Modules/<module>/Views/<screen>.fx`; in `MODE: tweak` change only those). `fixture_service`
-    declares no `tweak_glob` (journey 16's refusal). The self-test's fixture app is unchanged:
-    journey 16 builds its own view.
+    declares no `tweak_glob` (journey 18's refusal). The self-test's fixture app is unchanged:
+    journey 18 builds its own view.
 - Reference tests: none.
 - Contract: see `docs/api/stack_fixture.md` (generated; do not edit by hand)
 
@@ -3788,3 +3960,11 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-02: feature tweak-flow, hooks unit 2 — the tweak edit block appends no `hook_block` event, like the other protection blocks (`Protection` has no event log; only the merge guard logs blocks); the memo line that said otherwise was an outline slip, corrected by the orchestrator. Wiring passes `Protection` the status store and `LiveLookFiles` (minimal composition-root edit in cli wiring.py). hooks (protection.py), cli (wiring.py); no contract change.
 - 2026-12-03: feature tweak-flow widened by the human after stage 5: tweaks also run in the first build, at the prototype stage (4) and at verify (6) before `app-accepted`, with no title, on the trunk (status open_tweak; tweak start/accept/discard and cli; plugin_text tweak, prototype, verify, orchestrator; journey 16 variant). Accept there reopens the touched units without `Changes` lines; at verify the stage goes back to 5. The `/bull:tweak` recommendation in prototype and verify, limited to features during plugin_text unit 4 (a first build couldn't tweak), now applies to both. Contract change (tweak): the slug fields and `discard`'s return become `str | None`. Approved by Nicholas Johnson (the contract change and the re-plan reopening every tweak-flow unit included).
 - 2026-12-03: feature tweak-flow verify — journey 16 found that a stand-alone `bull tweak start "<Title>"` always failed: the memo had `Backlog.add` (which writes backlog.json and the brief) before `FeatureCycle.start`, whose clean-tree check then refused. Decided: check every refusal (clean trunk, no `feature/<slug>/main` branch) before any write, then add the item, commit it as `docs: queue feature <slug>`, then start the feature. tweak (tweaks.py, unit 3) only; no contract change. Approved by Nicholas Johnson.
+- 2026-12-03: feature reopen-finished-units — problems found after a module is done (verify journeys, review findings, hands-on fixes, review minors) get a supported path back through the owning unit, the same way a failed attempt goes back inside a unit: `bull status reopen <M> <n> "<reason>"` (done unit → pending, attempts 1; module → in progress; stage and checkpoints never move; a spec change is decided and logged before the reopen); the fix runs on a fresh branch `<prefix>fix/<M>/<k>` from the base (`bull status ref fix <M>`), merges through the usual guard, and is tagged `<prefix>fixed/<M>/<k>` (`done/<M>` can't also be a tag folder, so `done/<M>/fix-k` is impossible); acceptance waits while a module is not done. A set-aside feature resumes with `bull feature resume <slug>` at the stage and checkpoints of its branch's own status, with the trunk merged in (implemented in mergequeue, which merges bookkeeping, behind a features `FeatureResumer` protocol). Human chose a fresh fix branch over reusing `module/<M>` (would weaken the merge guard) or working on the base (loses the per-fix merge record). The reason is a `decision` event, so events gets no new kind. Out of scope: reopening after acceptance with no feature, several units in one command. Contract changes: status (`reopen_unit`, `resume_feature(track=)`, `Refs.fix_branch`/`work_branch`), features (`ResumeResult`, `FeatureResumer`). Journeys 16 and 17 new. status, features, mergequeue, cli, plugin_text
+- 2026-12-03: feature reopen-finished-units, status unit 3 — journey 16 said `next` on `main` after a reopen says "switch to fix/Counter/1", but the next_step rule exempts the base (the post-merge steps run there). Human chose: on the base, while the work branch does not exist yet, `next` starts "create <work branch> from <base>, then"; once it exists, no prefix. `next_step` gains `work_branch_exists: bool = True` (internal; summary.py passes `Git.branch_exists`). No contract change.
+- 2026-12-03: feature reopen-finished-units, status coverage — auto-approved (defensive): `Refs.fix_branch`/`work_branch` skip a tag from `git.tags(root, "<prefix>fixed/*")` that doesn't start with `<prefix>fixed/` (refs.py `_highest_fix`).
+- 2026-12-03: feature reopen-finished-units, mergequeue coverage — auto-approved (defensive): `bull feature resume` refuses, before any change, a branch whose `.bull/status.json` or `.bull/backlog.json` is invalid JSON, whose backlog `items` is not a list or item `state` not a string, or whose feature track is malformed (fix.py `_load_json_at`, `_branch_item_state`, `_branch_track`).
+- 2026-12-04: feature reopen-finished-units verify review findings — human decided: fix now (1) mergequeue unit 3: `bull feature resume` validates the branch's track (stage 1–6, feature checkpoints, not `accepted`) before any write, so a rejected track leaves the trunk untouched, as "refused before any change" says; (2) plugin_text: orchestrator.md's **Fixing a finished module** says the fixed tag must exist before that module is reopened again (k comes from the `fixed/<M>/<k>` tags). The installed pipeline has no `bull status reopen`, so both fixes run on the feature's existing module branches, as for earlier verify fixes; no contract change — approved by Nicholas Johnson
+- 2026-12-04: feature reopen-finished-units verify — journey 13's throwaway python service broke on today's `opentelemetry-api` 1.46.0 release (FastAPI 0.165.1's telemetry calls `get_logger` with arguments 1.46.0 no longer takes). Human decided: pin `opentelemetry-api<1.46` in journey 13's generated service dependencies only; queued unpin-opentelemetry to remove the pin once upstream is fixed — approved by Nicholas Johnson
+- 2026-12-04: feature reopen-finished-units hands-on — human decided: fix now (2) mergequeue: `bull feature resume` off the trunk names resume, not the merge queue, in its refusal; (3) status: reopen refused while another module is in progress hints "reopen it once <other> is done" (was "reopen this unit once it is done"). Dropped: (1) "did you mean" for typos (the spec gives it for a case-only difference; journey 16's wording is loose); (4) `bull feature list` column alignment. Both journeys otherwise passed by hand. Auto-approved (defensive) cases kept. No contract change — approved by Nicholas Johnson
+- 2026-12-04: feature tweak-flow resumed (`bull feature resume`, human) after reopen-finished-units merged. Merging `main` in: both features had added a journey 16; reopen-finished-units keeps 16 and 17, and the tweak journey becomes journey 18 (tests/journey/test_j18_tweak.py; earlier log entries saying "journey 16" for tweak-flow mean this one). The memo's status and plugin_text sections keep both features' text. The code and test conflicts go through their owning modules. No contract change.

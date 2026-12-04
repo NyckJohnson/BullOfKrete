@@ -113,3 +113,21 @@ def test_help_lists_tweak_right_after_queue() -> None:
 
     last_queue = len(tokens) - 1 - tokens[::-1].index("queue")
     assert last_queue < tokens.index("tweak") < tokens.index("adopt")
+
+
+def test_help_lists_status_reopen() -> None:
+    assert 'bull status reopen <M> <n> "<reason>"' in render_help()
+
+
+def test_help_lists_status_ref_fix() -> None:
+    ref_lines = [line for line in render_help().splitlines() if "status ref" in line]
+
+    assert any("fix <M>" in line for line in ref_lines)
+
+
+def test_help_lists_feature_resume() -> None:
+    feature_lines = [
+        line for line in render_help().splitlines() if "bull feature" in line
+    ]
+
+    assert any("resume <slug>" in line for line in feature_lines)

@@ -18,6 +18,7 @@ from bull.Modules.status.Contracts import (
     Activity,
     Asking,
     Mode,
+    ModuleState,
     Plan,
     PlanItem,
     SessionState,
@@ -427,3 +428,85 @@ def test_progress_follows_the_loaded_status_when_mode_disagrees() -> None:
     assert actual.summary() == expected.summary()
     assert actual.next_step() == expected.next_step()
     assert actual.as_json() == expected.as_json()
+
+
+# --- feature reopen-finished-units ---------------------------------------------------------
+
+
+def test_tags_lists_fixed_tags_with_and_without_a_mode_prefix(rig: Rig) -> None:
+    rig.git.tag_names = [
+        "fixed/Counter/1",
+        "feature/dark-mode/fixed/Store/2",
+        "adopt/fixed/Parser/1",
+        "done/Store",
+        "v1.0",
+        "fixed",
+        "fixedly/Store",
+    ]
+    assert rig.progress.tags() == sorted(
+        [
+            "adopt/fixed/Parser/1",
+            "done/Store",
+            "feature/dark-mode/fixed/Store/2",
+            "fixed/Counter/1",
+        ]
+    )
+
+
+def test_tags_keeps_the_others_and_stays_sorted_with_fixed_tags(rig: Rig) -> None:
+    rig.git.tag_names = ["fixed/Store/1", "setup", "done/Counter", "fixed/Counter/1"]
+    result = rig.progress.tags()
+    assert result == sorted(
+        ["fixed/Store/1", "setup", "done/Counter", "fixed/Counter/1"]
+    )
+
+
+def test_next_step_on_the_base_with_the_work_branch_missing_says_to_create_it(
+    rig: Rig,
+) -> None:
+    rig.git.branch = "main"
+    rig.git.branches = {"main"}
+    text = rig.progress.next_step().text
+    assert text.startswith("create module/Counter from main, then ")
+    assert ("branch_exists", (APP.root, "module/Counter")) in rig.git.calls
+
+
+def test_next_step_on_the_base_with_the_work_branch_present_has_no_prefix(
+    rig: Rig,
+) -> None:
+    rig.git.branch = "main"
+    rig.git.branches = {"main", "module/Counter"}
+    text = rig.progress.next_step().text
+    assert not text.startswith("create")
+    assert "Counter" in text
+
+
+def test_next_step_checks_the_fix_branch_when_the_work_branch_is_a_fix_branch(
+    rig: Rig,
+) -> None:
+    rig.refs.done_modules = {"Store", "Counter"}
+    rig.git.branch = "main"
+    rig.git.branches = {"main"}
+    text = rig.progress.next_step().text
+    assert text.startswith("create fix/Counter/1 from main, then ")
+    assert ("branch_exists", (APP.root, "fix/Counter/1")) in rig.git.calls
+    rig.git.branches.add("fix/Counter/1")
+    assert not rig.progress.next_step().text.startswith("create")
+
+
+def test_next_step_with_no_module_in_progress_never_asks_for_a_branch(
+    rig: Rig,
+) -> None:
+    rig.store.status = replace(
+        rig.store.status,
+        modules=tuple(
+            replace(m, state=ModuleState.DONE) for m in rig.store.status.modules
+        ),
+        app=Track(6, ("outline-approved", "setup", "skeleton", "ui-approved")),
+    )
+    rig.git.branch = "main"
+    rig.git.branches = {"main"}
+    text = rig.progress.next_step().text
+    assert not text.startswith("create")
+    assert "/bull:verify" in text
+    assert not any(name == "branch_exists" for name, _ in rig.git.calls)

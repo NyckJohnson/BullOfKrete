@@ -519,3 +519,62 @@ def test_plan_without_items_and_without_clear_is_refused(rig: Rig) -> None:
     with pytest.raises(StatusError):
         rig.run("plan", "verify")
     assert called(rig) == []
+
+
+# --- reopen and ref fix (feature reopen-finished-units) ----------------------------------
+
+
+def test_reopen_calls_the_store_and_prints_the_next_command(rig: Rig) -> None:
+    code, text = rig.run("reopen", "Store", "1", "reset leaves the count")
+    assert code == 0
+    assert called(rig) == [("reopen_unit", ("Store", 1, "reset leaves the count"))]
+    assert text.strip() == "reopened Store unit 1: run `bull status next`"
+
+
+def test_reopen_refusal_is_raised_with_the_reason(rig: Rig) -> None:
+    class Refusing(MockStatusStore):
+        def reopen_unit(self, module: str, number: int, reason: str) -> Any:
+            raise StatusError(
+                "Store unit 1 is pending; only a done unit can be reopened"
+            )
+
+    rig.store = Refusing()
+    with pytest.raises(StatusError, match="only a done unit can be reopened"):
+        rig.run("reopen", "Store", "1", "why")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["reopen"],
+        ["reopen", "Store"],
+        ["reopen", "Store", "1"],
+        ["reopen", "Store", "one", "why"],
+    ],
+)
+def test_reopen_with_missing_or_bad_arguments_is_a_usage_error(
+    rig: Rig, argv: list[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        rig.parser.parse_args(["status", *argv])
+    assert called(rig) == []
+
+
+def test_ref_fix_prints_the_fix_branch(rig: Rig) -> None:
+    code, text = rig.run("ref", "fix", "Counter")
+    assert code == 0
+    assert text.strip() == "fix/Counter/1"
+    assert rig.refs.calls == [("fix_branch", ("Counter",))]
+
+
+def test_ref_fix_follows_the_mode_prefix(rig: Rig) -> None:
+    rig.refs = MockRefs(prefix="feature/dark/")
+    rig.refs.fix_number = 2
+    _, text = rig.run("ref", "fix", "Counter")
+    assert text.strip() == "feature/dark/fix/Counter/2"
+
+
+def test_ref_fix_needs_a_module() -> None:
+    rig = Rig()
+    with pytest.raises(SystemExit):
+        rig.parser.parse_args(["status", "ref", "fix"])

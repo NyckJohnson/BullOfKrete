@@ -181,6 +181,18 @@ def register(
 
     leaf("tick", "Mark a plan item done", run_tick).add_argument("item")
 
+    def run_reopen(args: argparse.Namespace, out: TextIO) -> int:
+        store().reopen_unit(args.module, args.number, args.reason)
+        out.write(
+            f"reopened {args.module} unit {args.number}: run `bull status next`\n"
+        )
+        return 0
+
+    reopen = leaf("reopen", "Reopen a done unit for a fix", run_reopen)
+    reopen.add_argument("module")
+    reopen.add_argument("number", type=int)
+    reopen.add_argument("reason")
+
     _register_ref(leaves, refs)
     _register_asking(leaves, session)
 
@@ -221,7 +233,7 @@ def _register_ref(
     leaves: argparse._SubParsersAction[argparse.ArgumentParser],
     refs: Callable[[], Refs],
 ) -> None:
-    """`status ref trunk|base|module <M>|tag <label>`."""
+    """`status ref trunk|base|module <M>|fix <M>|tag <label>`."""
     ref = leaves.add_parser("ref", help="Print a branch or tag name")
     kinds = ref.add_subparsers(dest="ref_kind", required=True)
 
@@ -246,6 +258,14 @@ def _register_ref(
     module = kinds.add_parser("module", help="A module's branch")
     module.add_argument("module")
     module.set_defaults(run=run_module)
+
+    def run_fix(args: argparse.Namespace, out: TextIO) -> int:
+        out.write(f"{refs().fix_branch(args.module)}\n")
+        return 0
+
+    fix = kinds.add_parser("fix", help="A module's next fix branch")
+    fix.add_argument("module")
+    fix.set_defaults(run=run_fix)
 
     def run_tag(args: argparse.Namespace, out: TextIO) -> int:
         out.write(f"{refs().tag(args.label)}\n")
