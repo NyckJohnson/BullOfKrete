@@ -9,13 +9,17 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "status",
+      "features"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "reopen-finished-units",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",

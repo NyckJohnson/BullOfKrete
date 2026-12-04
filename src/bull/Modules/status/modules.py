@@ -195,6 +195,11 @@ def reopen(status: Status, module: str, files: Sequence[str]) -> Status:
     return put_module(status, replace(found, state=ModuleState.PENDING, units=units))
 
 
+def reopen_unit(status: Status, module: str, number: int, reason: str) -> Status:
+    """Reopen done unit `number` of `module` (feature reopen-finished-units)."""
+    raise NotImplementedError("reopen_unit (feature reopen-finished-units)")
+
+
 def add_modules(
     status: Status, entries: Sequence[ModuleEntry], *, known_parts: Sequence[str]
 ) -> Status:

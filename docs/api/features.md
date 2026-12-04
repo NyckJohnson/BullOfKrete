@@ -44,4 +44,11 @@ FeatureCycle.def plan() -> FeaturePlan
 FeatureCycle.def accept() -> BacklogItem
 FeatureCycle.def abandon() -> BacklogItem
 FeatureCycle.def merge_queue() -> list[BacklogItem]
+@dataclass(frozen=True) class ResumeResult
+ResumeResult.slug: str
+ResumeResult.branch: str
+ResumeResult.stage: int
+ResumeResult.conflicts: tuple[str, ...]
+class FeatureResumer(Protocol)
+FeatureResumer.def resume(slug: str) -> ResumeResult
 ```

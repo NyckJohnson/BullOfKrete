@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+from bull.Modules.gitrepo.mocks import MockGit
 from bull.Modules.settings.mocks import MockSettings
 from bull.Modules.status.Contracts import Mode, StatusError
 from bull.Modules.status.mocks import MockStatusStore, sample_status
@@ -23,7 +25,8 @@ def make(
         store.start_feature("dark-mode")
     elif mode == "adopt":
         store.start_adoption()
-    return LiveRefs(settings, store), store, settings
+    # signature updated (feature reopen-finished-units)
+    return LiveRefs(settings, store, MockGit(), Path("/apps/tally")), store, settings
 
 
 def test_trunk_is_the_base_branch_setting() -> None:
@@ -199,7 +202,13 @@ class DisagreeingStore(MockStatusStore):
 
 
 def test_refs_follow_the_loaded_status_when_mode_disagrees() -> None:
-    refs = LiveRefs(MockSettings(), DisagreeingStore(sample_status()))
+    # signature updated (feature reopen-finished-units)
+    refs = LiveRefs(
+        MockSettings(),
+        DisagreeingStore(sample_status()),
+        MockGit(),
+        Path("/apps/tally"),
+    )
     assert refs.base() == "main"
     assert refs.module_branch("Counter") == "module/Counter"
     assert refs.tag("skeleton") == "skeleton"

@@ -299,7 +299,11 @@ class LiveStatusStore(StatusStore):
     def end_feature(self) -> Status:
         return self._change("end_feature", transitions.end_feature)
 
-    def resume_feature(self, slug: str) -> Status:
+    def resume_feature(self, slug: str, track: Track | None = None) -> Status:
+        if track is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__}.resume_feature (feature reopen-finished-units)"
+            )
         return self._change(
             "resume_feature", lambda s: transitions.resume_feature(s, slug), slug=slug
         )
@@ -309,6 +313,11 @@ class LiveStatusStore(StatusStore):
             "mark_contract_applied",
             lambda s: transitions.mark_contract_applied(s, module),
             module=module,
+        )
+
+    def reopen_unit(self, module: str, number: int, reason: str) -> Status:
+        raise NotImplementedError(
+            f"{type(self).__name__}.reopen_unit (feature reopen-finished-units)"
         )
 
     def reopen(self, module: str, files: Sequence[str]) -> Status:

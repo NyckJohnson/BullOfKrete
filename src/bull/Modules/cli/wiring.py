@@ -412,14 +412,14 @@ class _LiveWiring:
         )
 
     def _refs(self, app: AppLayout) -> Refs:
-        return LiveRefs(self._settings(app), self._store(app))
+        return LiveRefs(self._settings(app), self._store(app), self.git, app.root)
 
     def _progress(self, app: AppLayout) -> Progress:
         store = self._store(app)
         return LiveProgress(
             app,
             store,
-            LiveRefs(self._settings(app), store),
+            LiveRefs(self._settings(app), store, self.git, app.root),
             self.git,
             self._usage(app),
             LiveSessionStore(app, self.files, self.clock),
@@ -582,7 +582,7 @@ class _LiveWiring:
             self.parts,
             self.memo_reader,
         )
-        refs = LiveRefs(settings, store)
+        refs = LiveRefs(settings, store, self.git, app.root)
         usage = LiveUsage(app, self.files, settings, self.clock)
         sessions = LiveSessionStore(app, self.files, self.clock)
         progress = LiveProgress(app, store, refs, self.git, usage, sessions)

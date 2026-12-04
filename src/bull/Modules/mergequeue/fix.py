@@ -9,7 +9,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from bull.Modules.features.Contracts import Backlog, FeatureCycle, ItemState
+from bull.Modules.features.Contracts import (
+    Backlog,
+    FeatureCycle,
+    FeatureResumer,
+    ItemState,
+    ResumeResult,
+)
 from bull.Modules.foundation.Contracts import AppLayout, BullError, Files
 from bull.Modules.gitrepo.Contracts import Git
 from bull.Modules.mergequeue.Contracts import Bookkeeping, FixResult, MergedFile
@@ -192,3 +198,30 @@ def fix_queued(
         if resolved:
             git.stage(root, resolved)
     return FixResult(slug, branch, conflicts)
+
+
+class LiveFeatureResumer(FeatureResumer):
+    """Resumes a set-aside feature (feature reopen-finished-units)."""
+
+    def __init__(
+        self,
+        app: AppLayout,
+        git: Git,
+        files: Files,
+        refs: Refs,
+        store: StatusStore,
+        backlog: Backlog,
+        bookkeeping: Bookkeeping,
+    ) -> None:
+        self._app = app
+        self._git = git
+        self._files = files
+        self._refs = refs
+        self._store = store
+        self._backlog = backlog
+        self._bookkeeping = bookkeeping
+
+    def resume(self, slug: str) -> ResumeResult:
+        raise NotImplementedError(
+            f"{type(self).__name__}.resume (feature reopen-finished-units)"
+        )

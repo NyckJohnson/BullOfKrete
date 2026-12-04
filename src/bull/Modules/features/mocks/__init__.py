@@ -11,9 +11,11 @@ from bull.Modules.features.Contracts import (
     BacklogItem,
     FeatureCycle,
     FeaturePlan,
+    FeatureResumer,
     Idea,
     IdeaReader,
     ItemState,
+    ResumeResult,
 )
 
 SAMPLE_TIME = datetime(2026, 11, 7, 12, 0, 0, tzinfo=UTC)
@@ -172,3 +174,22 @@ class MockFeatureCycle(FeatureCycle):
     def merge_queue(self) -> list[BacklogItem]:
         self.calls.append(("merge_queue", ()))
         return list(self.queue)
+
+
+class MockFeatureResumer(FeatureResumer):
+    """Resumes any slug at stage 6 on its feature branch; set `result` or `error`."""
+
+    def __init__(self) -> None:
+        self.result: ResumeResult | None = None
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def resume(self, slug: str) -> ResumeResult:
+        self.calls.append(("resume", (slug,)))
+        if self.error is not None:
+            raise self.error
+        if self.result is not None:
+            return self.result
+        return ResumeResult(
+            slug=slug, branch=f"feature/{slug}/main", stage=6, conflicts=()
+        )
