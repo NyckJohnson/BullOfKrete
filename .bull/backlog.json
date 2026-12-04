@@ -352,6 +352,14 @@
       "slug": "merge-queue-polish",
       "state": "queued",
       "title": "Merge queue polish"
+    },
+    {
+      "added": "2026-12-04T18:54:56Z",
+      "brief": "docs/features/unpin-opentelemetry.md",
+      "description": "remove journey 13's opentelemetry-api<1.46 pin once FastAPI or OpenTelemetry fixes the get_logger TypeError (FastAPI 0.165.1 + opentelemetry-api 1.46.0)",
+      "slug": "unpin-opentelemetry",
+      "state": "queued",
+      "title": "Unpin opentelemetry"
     }
   ]
 }
