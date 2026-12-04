@@ -494,7 +494,7 @@ def reopen_unit(status: Status, module: str, number: int, reason: str) -> Status
         if other.name != found.name and other.state == ModuleState.IN_PROGRESS:
             raise StatusError(
                 f"{other.name} is in progress: finish {other.name} first",
-                "reopen this unit once it is done",
+                f"reopen it once {other.name} is done",
             )
     reopened = replace(unit, state=UnitState.PENDING, attempts=1)
     units = tuple(reopened if u.number == number else u for u in found.units)
