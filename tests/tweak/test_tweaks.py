@@ -226,6 +226,10 @@ class Rig:
     def commits(self) -> list[str]:
         return [str(a[1]) for n, a in self.git.calls if n == "commit_all"]
 
+    def backlog_writes(self) -> list[tuple[str, tuple[object, ...]]]:
+        """Backlog calls except the read-only `items`."""
+        return [c for c in self.backlog.calls if c[0] != "items"]
+
     def store_writes(self) -> list[str]:
         return [n for n, _ in self.store.calls if n in STORE_WRITES]
 
@@ -235,7 +239,7 @@ class Rig:
         assert not [n for n, _ in self.git.calls if n in git_writes]
         assert self.store_writes() == []
         assert not [n for n, _ in self.files.calls if n == "write_atomic"]
-        assert self.backlog.calls == []
+        assert self.backlog_writes() == []
         assert self.cycle.calls == []
 
 
@@ -298,7 +302,7 @@ def _standalone_start_rig(tmp_path: Path) -> Rig:
 def test_standalone_start_adds_a_tweak_item_and_starts_it(tmp_path: Path) -> None:
     rig = _standalone_start_rig(tmp_path)
     rig.tweaks.start("Bolder board")
-    assert rig.backlog.calls == [
+    assert rig.backlog_writes() == [
         ("add", (Idea("Bolder board", "Stand-alone tweak."), False, True))
     ]
     assert rig.cycle.calls == [("start", ("bolder-board", None, True))]
