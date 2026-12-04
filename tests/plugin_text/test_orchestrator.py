@@ -1216,3 +1216,14 @@ def test_stage_5_step_9_mentions_the_fixed_tag() -> None:
 
 def test_files_and_tags_text_mentions_the_fix_tag() -> None:
     assert "fixed/<m>/<k>" in _norm(_raw().split("## Stage 5 loop")[0])
+
+
+def test_fixing_says_the_fixed_tag_must_exist_before_the_module_is_reopened_again() -> (
+    None
+):
+    text = section(r"fixing a finished module")
+    has_all(
+        text,
+        "fixed tag must exist before that module is reopened again",
+        "next fix number comes from the fixed/<m>/<k> tags",
+    )
