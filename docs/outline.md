@@ -2807,7 +2807,8 @@ the `python_service` stack.)
       reference-test scan), then coverage triage, `bull gates <M>`, the merge into the base, `bull
       gates --after-merge`, `bull api <M> --write` when the fix changed a contract, `bull status
       module <M> done` and its commit, then the tag `bull status ref tag fixed/<M>/<k>` (k from the
-      fix branch's name); `done/<M>` stays. `bull status next` names
+      fix branch's name); `done/<M>` stays. The fixed tag must exist before that module is reopened
+      again (the next fix number comes from the `fixed/<M>/<k>` tags). `bull status next` names
       each step. Reopen only while a stage runs; after acceptance a change is a feature. The Files
       / tags text and Stage 5 step 9 mention the fix tag.
     - commands/verify.md: the step that sends a failure or finding to its owning module, and
@@ -3623,3 +3624,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-03: feature reopen-finished-units, status unit 3 — journey 16 said `next` on `main` after a reopen says "switch to fix/Counter/1", but the next_step rule exempts the base (the post-merge steps run there). Human chose: on the base, while the work branch does not exist yet, `next` starts "create <work branch> from <base>, then"; once it exists, no prefix. `next_step` gains `work_branch_exists: bool = True` (internal; summary.py passes `Git.branch_exists`). No contract change.
 - 2026-12-03: feature reopen-finished-units, status coverage — auto-approved (defensive): `Refs.fix_branch`/`work_branch` skip a tag from `git.tags(root, "<prefix>fixed/*")` that doesn't start with `<prefix>fixed/` (refs.py `_highest_fix`).
 - 2026-12-03: feature reopen-finished-units, mergequeue coverage — auto-approved (defensive): `bull feature resume` refuses, before any change, a branch whose `.bull/status.json` or `.bull/backlog.json` is invalid JSON, whose backlog `items` is not a list or item `state` not a string, or whose feature track is malformed (fix.py `_load_json_at`, `_branch_item_state`, `_branch_track`).
+- 2026-12-04: feature reopen-finished-units verify review findings — human decided: fix now (1) mergequeue unit 3: `bull feature resume` validates the branch's track (stage 1–6, feature checkpoints, not `accepted`) before any write, so a rejected track leaves the trunk untouched, as "refused before any change" says; (2) plugin_text: orchestrator.md's **Fixing a finished module** says the fixed tag must exist before that module is reopened again (k comes from the `fixed/<M>/<k>` tags). The installed pipeline has no `bull status reopen`, so both fixes run on the feature's existing module branches, as for earlier verify fixes; no contract change — approved by Nicholas Johnson
