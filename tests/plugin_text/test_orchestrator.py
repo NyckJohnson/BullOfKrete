@@ -994,6 +994,14 @@ def test_feature_cycle_tweak_accept_reopens_the_touched_files_units() -> None:
     )
 
 
+def test_tweaks_paragraph_names_the_first_build_as_a_way_to_start() -> None:
+    text = section(r"feature cycle")
+    i = text.lower().find("**tweaks.**")
+    assert i >= 0, "no Tweaks paragraph"
+    para = text[i : i + 1500]
+    has_all(para, "first build", "stage 4", "stage 6", "bull tweak start")
+
+
 def test_safeguards_name_the_look_file_hook() -> None:
     has_all(
         section(r"safeguards"),

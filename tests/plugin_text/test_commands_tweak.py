@@ -71,6 +71,38 @@ def test_starts_inside_active_feature_at_stage_4_or_6_without_a_title() -> None:
     has_all("bull tweak start", "stage 4", "6", "no title")
 
 
+def test_first_build_start_is_at_prototype_or_verify_with_no_title_on_the_trunk() -> (
+    None
+):
+    has_all("first build", "prototype", "verify", "no title", "trunk")
+
+
+def test_first_build_start_is_not_limited_to_an_active_feature() -> None:
+    norm = _norm(_body())
+    start = norm.find("first build")
+    assert start >= 0
+    assert "bull tweak start" in norm[max(0, start - 400) : start + 400]
+
+
+def test_first_build_prototype_accept_continues_prototype() -> None:
+    in_order("first build", "prototype", "/bull:prototype")
+
+
+def test_first_build_verify_accept_runs_stage_5_then_gates_all_then_verify() -> None:
+    in_order(
+        "first build",
+        "verify",
+        "stage 5 loop",
+        "bull gates --all",
+        "/bull:verify",
+    )
+
+
+def test_first_build_new_file_goes_in_a_new_unit_then_init_modules_replace() -> None:
+    has_all("bull status init-modules --replace")
+    in_order("first build", "new unit", "bull status init-modules --replace")
+
+
 def test_standalone_start_takes_a_title_when_no_feature_is_active() -> None:
     has_all('bull tweak start "<Title>"', "no feature")
 

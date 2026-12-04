@@ -962,11 +962,18 @@ def _recommends_tweak(section: str) -> None:
 
 
 def _recommends_tweak_with_condition(section: str) -> None:
+    """The recommendation names the look and is not limited to a feature."""
     assert "/bull:tweak" in section, "section does not name /bull:tweak"
     assert re.search(r"\blook\b", section), "section never says the look"
     holding = [x for x in re.split(r"(?<=[.!?])\s+", section) if "/bull:tweak" in x]
-    assert any("feature" in x or "accepted" in x for x in holding), (
-        "the /bull:tweak sentence does not state when tweaks are available"
+    assert not any(x.startswith("during a feature") for x in holding), (
+        "the /bull:tweak recommendation is still limited to 'During a feature'"
+    )
+    assert not any("already accepted" in x for x in holding), (
+        "the /bull:tweak recommendation still requires an accepted app"
+    )
+    assert "first build" in section or not any("feature" in x for x in holding), (
+        "the /bull:tweak recommendation limits itself to a feature without the first build"
     )
 
 
