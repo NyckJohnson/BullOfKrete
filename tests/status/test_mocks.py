@@ -420,3 +420,80 @@ def test_session_ask_rejects_an_empty_question_and_keeps_state(what: str) -> Non
     with pytest.raises(StatusError, match="say what you are asking"):
         store.ask(what)
     assert store.state == before
+
+
+def test_resume_feature_with_a_track_opens_the_feature_on_that_track() -> None:
+    store = MockStatusStore()
+    track = Track(4, ("outline-approved", "setup"))
+    feature = store.resume_feature("dark", track).feature
+    assert feature is not None and feature.slug == "dark"
+    assert feature.track == track
+    assert feature.applied_contracts == ()
+    assert ("resume_feature", ("dark", track)) in store.calls
+
+
+def test_reopen_unit_sets_the_unit_pending_with_one_attempt() -> None:
+    store = MockStatusStore()
+    status = store.reopen_unit("Store", 1, "bug found")
+    store_module = next(m for m in status.modules if m.name == "Store")
+    assert store_module.units[0].state is UnitState.PENDING
+    assert store_module.units[0].attempts == 1
+    assert ("reopen_unit", ("Store", 1, "bug found")) in store.calls
+
+
+def test_reopen_unit_puts_the_module_in_progress_and_keeps_the_stage() -> None:
+    store = MockStatusStore()
+    before = store.status
+    status = store.reopen_unit("Store", 1, "bug found")
+    store_module = next(m for m in status.modules if m.name == "Store")
+    assert store_module.state is ModuleState.IN_PROGRESS
+    assert status.app == before.app
+
+
+def test_reopen_unit_leaves_the_other_units_alone() -> None:
+    store = MockStatusStore()
+    status = store.reopen_unit("Store", 1, "bug found")
+    counter = next(m for m in status.modules if m.name == "Counter")
+    assert counter.units[0].state is UnitState.TESTS
+    assert counter.units[1].state is UnitState.PENDING
+
+
+def test_reopen_unit_resets_attempts_of_a_unit_with_several() -> None:
+    store = MockStatusStore()
+    store.set_unit("Store", 1, UnitState.DONE)
+    store.attempt("Store", 1)
+    store.set_unit("Store", 1, UnitState.DONE)
+    status = store.reopen_unit("Store", 1, "again")
+    store_module = next(m for m in status.modules if m.name == "Store")
+    assert store_module.units[0].attempts == 1
+    assert store_module.units[0].state is UnitState.PENDING
+
+
+def test_refs_fix_branch_is_fix_module_one_with_no_fix_tagged_yet() -> None:
+    assert MockRefs().fix_branch("Store") == "fix/Store/1"
+
+
+def test_refs_fix_branch_follows_the_prefix() -> None:
+    assert MockRefs("feature/x/").fix_branch("Store") == "feature/x/fix/Store/1"
+
+
+def test_refs_fixed_tag_of_the_fix_branch_is_prefixed() -> None:
+    refs = MockRefs("feature/x/")
+    assert refs.tag("fixed/Store/1") == "feature/x/fixed/Store/1"
+
+
+def test_refs_work_branch_is_the_fix_branch_for_a_done_module() -> None:
+    refs = MockRefs()
+    assert refs.work_branch("Store") == refs.fix_branch("Store")
+
+
+def test_refs_work_branch_is_the_module_branch_for_a_module_not_done() -> None:
+    refs = MockRefs()
+    assert refs.work_branch("Counter") == refs.module_branch("Counter")
+
+
+def test_refs_fix_and_work_branch_record_calls() -> None:
+    refs = MockRefs()
+    refs.fix_branch("Store")
+    refs.work_branch("Counter")
+    assert refs.calls == [("fix_branch", ("Store",)), ("work_branch", ("Counter",))]

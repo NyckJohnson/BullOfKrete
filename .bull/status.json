@@ -20,7 +20,7 @@
       "ui-approved"
     ],
     "slug": "reopen-finished-units",
-    "stage": 4
+    "stage": 5
   },
   "format": 1,
   "kind": "app",
@@ -344,7 +344,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T02:14:55.211878Z"
       },
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -354,7 +354,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "pending"
+          "state": "tests"
         },
         {
           "attempts": 1,
