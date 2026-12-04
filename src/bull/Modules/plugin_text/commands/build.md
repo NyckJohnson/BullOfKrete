@@ -29,6 +29,9 @@ the tag.
    - Only `bull gates <M>` (without `--fast`) records the pass the module's merge needs, and only on
      a clean tree.
    - After each merge, run `bull gates --after-merge <branch>` on the base branch.
+   - A review minor or a problem found after a module is merged goes back through the
+     orchestrator's **Fixing a finished module**: reopen the owning unit and fix it on a fix branch.
+     Never patch the merged module directly.
 5. **Adoption.** During an adoption, unit briefs carry the `ADOPT:` lines the orchestrator's
    **Adopting an existing app** section gives (`ADOPT: unit` with the `LEGACY FILES`), and each
    module's last unit is its switch-over (`bull status next` names it). Run the switch-over as that

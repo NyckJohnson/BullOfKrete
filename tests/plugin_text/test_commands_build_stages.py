@@ -943,3 +943,95 @@ def test_feature_defensive_listing_comes_before_acceptance() -> None:
         "on acceptance",
         "bull status checkpoint accepted",
     )
+
+
+# --- feature reopen-finished-units ---
+
+
+def test_verify_sends_fixes_through_fixing_a_finished_module() -> None:
+    has_all("verify", "fixing a finished module")
+
+
+def test_verify_reruns_the_journeys_after_a_fix() -> None:
+    in_order("verify", "fixing a finished module", "bull gates --journeys")
+
+
+def test_build_uses_fixing_a_finished_module_for_late_problems() -> None:
+    has_all("build", "fixing a finished module")
+    assert any(
+        "fixing a finished module" in x and ("minor" in x or "merged" in x)
+        for x in sentences("build")
+    )
+
+
+def test_feature_verify_fixes_use_fixing_a_finished_module() -> None:
+    has_all("feature", "fixing a finished module")
+
+
+def test_feature_has_a_resume_a_set_aside_feature_step() -> None:
+    has_all("feature", "resume a set-aside feature")
+
+
+def test_feature_resume_runs_the_resume_command_with_the_slug() -> None:
+    has_all("feature", "bull feature resume <slug>")
+
+
+def test_feature_resume_says_the_abandoned_branch_stays() -> None:
+    in_order("feature", "resume a set-aside feature", "abandon", "branch stays")
+
+
+def test_feature_resume_needs_a_clean_trunk_with_no_feature_active() -> None:
+    norm = _norm(_body("feature"))
+    assert "clean trunk" in norm
+    assert "no feature" in norm
+    assert any(
+        "bull feature resume" in x and "clean trunk" in x and "no feature" in x
+        for x in sentences("feature")
+    )
+
+
+def test_feature_resume_says_a_clean_merge_is_already_committed() -> None:
+    assert any("already committed" in x and "merge" in x for x in _resume_sentences())
+
+
+def test_feature_resume_commits_only_a_merge_left_in_progress() -> None:
+    assert any(
+        "in progress" in x and "commit" in x and "resolved" in x
+        for x in _resume_sentences()
+    )
+
+
+def _resume_sentences() -> list[str]:
+    body = _body("feature")
+    m = re.search(
+        r"^## Resume a set-aside feature[ \t]*\n(.*?)(?=^## |\Z)",
+        body,
+        re.DOTALL | re.MULTILINE,
+    )
+    assert m, "feature: no '## Resume a set-aside feature' heading"
+    return [x.strip() for x in re.split(r"(?<=[.!?])\s+", _norm(m.group(1)))]
+
+
+def test_feature_resume_returns_at_the_stage_it_stopped_with_the_trunk_merged_in() -> (
+    None
+):
+    has_all("feature", "stage it stopped", "trunk merged in")
+
+
+def test_feature_resume_conflicts_go_to_owning_modules_then_commit_the_merge() -> None:
+    in_order(
+        "feature",
+        "bull feature resume <slug>",
+        "conflicts",
+        "owning module",
+        "commit the merge",
+    )
+
+
+def test_feature_decide_step_mentions_resume_for_an_abandoned_item_with_a_branch() -> (
+    None
+):
+    assert any(
+        "abandoned" in x and "resume" in x and "branch" in x
+        for x in sentences("feature")
+    )

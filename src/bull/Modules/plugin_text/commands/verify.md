@@ -30,14 +30,17 @@ changes), and take the feature's acceptance and next step from `/bull:feature`, 
 6. **app-review.** Run `bull status usage-check`, then brief the **reviewer** with
    `SCOPE: whole app` (in an app with parts, list every part). It checks consistency across modules
    and the stack's whole-app items, which it reads from the stack rules. Tick `app-review`.
-7. **fixes.** Route each failing journey test and each review finding to the owning module's unit,
-   and rerun its Stage 5 loop for that unit (attempts count). If the design is wrong, not just the
-   code, propose a memo change first, following **Asking the human**, and fix the code only after
-   the human approves it. Rerun `bull gates --journeys` when the fixes are merged. Tick `fixes`.
+7. **fixes.** Send each failing journey test and each review finding to the owning module's unit,
+   following the orchestrator's **Fixing a finished module**: reopen the unit, fix it on a fresh fix
+   branch through the Stage 5 loop for that unit (attempts count), merge it and tag it
+   `fixed/<M>/<k>`. If the design is wrong, not just the code, propose a memo change first,
+   following **Asking the human**, and fix the code only after the human approves it. When the
+   fixes are merged, rerun `bull gates --journeys` before going on. Tick `fixes`.
 8. **hands-on.** Ask the human to use the app the way its users will (the stack's setup guide says
    how), going through every journey in the memo. Collect what they find as a numbered list. For
    each item, ask whether to:
-   - **fix now**: route it as in step 7;
+   - **fix now**: send it through **Fixing a finished module** as in step 7, then rerun
+     `bull gates --journeys`;
    - **later**: queue it with `bull feature add "<Title>: <what they said>"`;
    - **drop**: note it and move on.
 
