@@ -414,6 +414,14 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
 - help-lists-tmux (accepted 2026-12-02): `bull help`'s `open` line lists `--tmux`
   (`bull open [path] [--tmux] [--print-command] [-- <provider args>]`), matching `bull open --help` and
   the Commands table. cli help.py only; no contract change.
+- reopen-finished-units (accepted 2026-12-04): `bull status reopen <M> <n> "<reason>"` sends one
+  done unit back to `pending` (attempts 1, module `in_progress`, reason logged as a decision; the
+  stage never moves) while a stage runs; the fix runs on `bull status ref fix <M>`
+  (`<prefix>fix/<M>/<k>`) and is tagged `<prefix>fixed/<M>/<k>`, `done/<M>` kept.
+  `bull feature resume <slug>` resumes an abandoned feature from its branch at its own stage, with
+  the trunk merged in. Plugin text (orchestrator, build, verify, feature) uses both. Contract
+  changes in status (`reopen_unit`, fix refs) and features (`FeatureResumer`, `ResumeResult`).
+  Journeys 16 and 17 (new); journey 13 pins `opentelemetry-api<1.46` until unpin-opentelemetry.
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the

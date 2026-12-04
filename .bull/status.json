@@ -17,7 +17,8 @@
       "outline-approved",
       "setup",
       "skeleton",
-      "ui-approved"
+      "ui-approved",
+      "accepted"
     ],
     "slug": "reopen-finished-units",
     "stage": 6
@@ -1427,35 +1428,7 @@
     }
   ],
   "pause": null,
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "mocks-check"
-      },
-      {
-        "done": true,
-        "name": "journey-16"
-      },
-      {
-        "done": true,
-        "name": "journey-17"
-      },
-      {
-        "done": false,
-        "name": "app-review"
-      },
-      {
-        "done": true,
-        "name": "fixes"
-      },
-      {
-        "done": false,
-        "name": "hands-on"
-      }
-    ],
-    "label": "verify"
-  },
+  "plan": null,
   "stage": 6,
   "waiting": null
 }
