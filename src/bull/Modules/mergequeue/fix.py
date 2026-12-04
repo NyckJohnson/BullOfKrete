@@ -23,6 +23,22 @@ from bull.Modules.status.Contracts import Refs, StatusStore, Track
 
 ACCEPTED_CHECKPOINT = "app-accepted"
 
+# The feature track's bounds, as the status spec defines them (its contract exposes no
+# constants): stages 0 to 6 exist, but a feature is started at stage 1.
+_FIRST_FEATURE_STAGE = 1
+_LAST_STAGE = 6
+_FEATURE_ACCEPTED = "accepted"
+_FEATURE_CHECKPOINTS = frozenset(
+    {
+        "outline-approved",
+        "setup",
+        "skeleton",
+        "ui-approved",
+        ACCEPTED_CHECKPOINT,
+        _FEATURE_ACCEPTED,
+    }
+)
+
 
 def relative(app: AppLayout, path: Path) -> str:
     """`path` (under the app root) as the repo-relative POSIX path git uses."""
@@ -266,7 +282,8 @@ class LiveFeatureResumer(FeatureResumer):
         Raises `BullError` (before any change) off the trunk, on a dirty tree, before the app
         is accepted, during an adoption, while a feature is active, for an unknown slug or one
         not `abandoned` on the trunk, when the branch is missing, when the branch's own
-        backlog item is not `active`, or when its status does not hold active feature `slug`.
+        backlog item is not `active`, or when its status does not hold active feature `slug`
+        with a valid track (stage 1 to 6, feature checkpoints only, not `accepted`).
         A `BullError` from the bookkeeping merge aborts the merge before it propagates.
         """
         app, git = self._app, self._git
@@ -344,8 +361,9 @@ def _branch_item_state(app: AppLayout, git: Git, branch: str, slug: str) -> str 
 def _branch_track(app: AppLayout, git: Git, branch: str, slug: str) -> Track:
     """The track of active feature `slug` in `branch`'s own `.bull/status.json`.
 
-    Raises `BullError` when the file is missing or unreadable, or holds no active feature
-    `slug` with a valid stage and checkpoints.
+    Raises `BullError` when the file is missing or unreadable, holds no active feature `slug`
+    with a well-formed stage and checkpoints, has the feature `accepted`, a stage outside 1 to
+    6, or a checkpoint that is not a feature checkpoint.
     """
     data = _load_json_at(app, git, branch, app.status_file)
     feature = data.get("feature") if isinstance(data, dict) else None
@@ -365,5 +383,23 @@ def _branch_track(app: AppLayout, git: Git, branch: str, slug: str) -> Track:
         raise BullError(
             f"{branch}'s .bull/status.json has an unreadable feature track.",
             "check the branch's `.bull/status.json`",
+        )
+    if _FEATURE_ACCEPTED in checkpoints:
+        raise BullError(
+            f"{branch}'s .bull/status.json has {slug} accepted.",
+            f"run `bull queue fix {slug}`",
+        )
+    if not _FIRST_FEATURE_STAGE <= stage <= _LAST_STAGE:
+        raise BullError(
+            f"{branch}'s .bull/status.json has feature stage {stage}, "
+            f"not {_FIRST_FEATURE_STAGE} to {_LAST_STAGE}.",
+            "check the feature branch's `.bull/status.json`",
+        )
+    unknown = [c for c in checkpoints if c not in _FEATURE_CHECKPOINTS]
+    if unknown:
+        raise BullError(
+            f"{branch}'s .bull/status.json has unknown feature checkpoints: "
+            f"{', '.join(unknown)}.",
+            "check the feature branch's `.bull/status.json`",
         )
     return Track(stage, tuple(checkpoints))
