@@ -226,8 +226,8 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     A journey shows a `Counter` bug. She runs `bull status reopen Counter 1 "reset leaves the
     count"`: unit 1 is `pending` with attempts 1, `Counter` is `in_progress`, the stage stays 6
     with its checkpoints, and the reason is logged as a `decision` event. `bull status ref fix
-    Counter` prints `fix/Counter/1`; on `main`, `bull status next` says "switch to fix/Counter/1,
-    then" the unit's test-writer step. She runs `git switch -c fix/Counter/1 main`; the unit runs
+    Counter` prints `fix/Counter/1`; on `main`, `bull status next` says "create fix/Counter/1
+    from main, then" the unit's test-writer step. She runs `git switch -c fix/Counter/1 main`; the unit runs
     the loop (`bull status unit Counter 1 tests|code|done`, `bull gates Counter --fast`); `next`
     then names coverage triage, full gates, the merge of `fix/Counter/1` into `main` and the tag
     `fixed/Counter/1`. `git merge --no-ff fix/Counter/1` on `main` is refused until `bull gates
@@ -1480,7 +1480,10 @@ the `python_service` stack.)
       text, as at stage 5 today, with work_branch(M) where the module branch was named. When its
       branch is a fix branch, the all-units-done text is "coverage triage, full gates, merge <fix
       branch> into <base>, `bull status module <M> done`, tag <fixed tag>"; with no module in
-      progress, stage 6 gives `/bull:verify` (or its mode's command) as before.
+      progress, stage 6 gives `/bull:verify` (or its mode's command) as before. On the base, while
+      the work branch of the module in progress does not exist yet (a fresh reopen), the text
+      starts "create <work branch> from <base>, then"; once it exists, the base gets no prefix (the
+      post-merge steps run there), as today.
     - tags also lists `fixed/*` (with the mode prefix).
     - cli: `bull status reopen <M> <n> "<reason>"` prints "reopened <M> unit <n>: run `bull status
       next`"; `bull status ref fix <M>` prints fix_branch(M).
@@ -1554,7 +1557,9 @@ the `python_service` stack.)
     add_modules pass `known_parts` and `problems` through; `status_from_json` refuses stage
     outside 0–6, attempts or unit number < 1 and negative scan counts, naming the field.
   - next_step.py: pure `next_step(status: Status, mode: Mode, refs: Refs, branch: str | None) ->
-    NextStep` (`branch` = current git branch, None when unknown). summary.py (unit 4) holds
+    NextStep` (`branch` = current git branch, None when unknown). (Feature reopen-finished-units)
+    a last keyword argument `work_branch_exists: bool = True`; summary.py passes
+    `git.branch_exists(app.root, refs.work_branch(M))` for the module in progress. summary.py (unit 4) holds
     `LiveProgress(store: StatusStore, refs: Refs, git: Git)`, which calls it.
   - summary.py: `LiveProgress(app: AppLayout, store: StatusStore, refs: Refs, git: Git, usage:
     Usage, session: SessionStore)` (feature gui adds the last two); each call loads the status once
@@ -3608,3 +3613,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-01: feature merge-queue-and-night-run hands-on findings — human decided (as recommended): fix now (1) `queue fix` stages the bookkeeping files it wrote without a conflict of their own, so only real conflicts are left (new `Git.stage(root, paths)`, `git add -- <paths>`; contract change approved by Nicholas Johnson); (2) `queue fix` also reopens a feature `queue remove` took out (trunk item `abandoned`, its branch's backlog `accepted`), and remove's output says so; (3) `queue move` prints a line when a feature is now listed before its base; (4) `feature accept` places the item before the first queued item built on it, so a fixed feature stays ahead of its dependents. Later (queued): module-name-case, status-points-to-the-merge-queue, merge-queue-polish (the stale from column, UTC dates in queue branch names, the backlog's `queued` naming). Dropped: the merge guard checking a whole multi-step command (expected). gitrepo, mergequeue, features
 - 2026-12-02: feature help-lists-tmux — `bull help` showed `bull open` without `--tmux`, which `bull open --help` and the Commands table list; the help line is fixed to match. cli help.py only; no contract change.
 - 2026-12-03: feature reopen-finished-units — problems found after a module is done (verify journeys, review findings, hands-on fixes, review minors) get a supported path back through the owning unit, the same way a failed attempt goes back inside a unit: `bull status reopen <M> <n> "<reason>"` (done unit → pending, attempts 1; module → in progress; stage and checkpoints never move; a spec change is decided and logged before the reopen); the fix runs on a fresh branch `<prefix>fix/<M>/<k>` from the base (`bull status ref fix <M>`), merges through the usual guard, and is tagged `<prefix>fixed/<M>/<k>` (`done/<M>` can't also be a tag folder, so `done/<M>/fix-k` is impossible); acceptance waits while a module is not done. A set-aside feature resumes with `bull feature resume <slug>` at the stage and checkpoints of its branch's own status, with the trunk merged in (implemented in mergequeue, which merges bookkeeping, behind a features `FeatureResumer` protocol). Human chose a fresh fix branch over reusing `module/<M>` (would weaken the merge guard) or working on the base (loses the per-fix merge record). The reason is a `decision` event, so events gets no new kind. Out of scope: reopening after acceptance with no feature, several units in one command. Contract changes: status (`reopen_unit`, `resume_feature(track=)`, `Refs.fix_branch`/`work_branch`), features (`ResumeResult`, `FeatureResumer`). Journeys 16 and 17 new. status, features, mergequeue, cli, plugin_text
+- 2026-12-03: feature reopen-finished-units, status unit 3 — journey 16 said `next` on `main` after a reopen says "switch to fix/Counter/1", but the next_step rule exempts the base (the post-merge steps run there). Human chose: on the base, while the work branch does not exist yet, `next` starts "create <work branch> from <base>, then"; once it exists, no prefix. `next_step` gains `work_branch_exists: bool = True` (internal; summary.py passes `Git.branch_exists`). No contract change.
