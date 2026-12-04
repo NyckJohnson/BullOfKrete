@@ -2800,12 +2800,14 @@ the `python_service` stack.)
       is done (a verify journey failure, a review finding, a hands-on fix, a review minor) goes
       back through the owning unit the way a failed attempt does: the stage never moves; if the
       spec changes, the human decides first and the memo and decisions log are updated, then
-      `bull status reopen <M> <n> "<reason>"`; the fix runs on `bull status ref fix <M>`, cut from
-      the base (`git switch -c <fix branch> <base>`), never on the old module branch; it runs the
-      Stage 5 loop for the unit from test-writer (attempts, blocking and contract approvals as
-      usual), then coverage triage, `bull gates <M>`, the merge into the base, `bull gates
-      --after-merge`, `bull status module <M> done` and the tag `bull status ref tag
-      fixed/<M>/<k>` (k from the fix branch's name); `done/<M>` stays. `bull status next` names
+      `bull status reopen <M> <n> "<reason>"`, committed on the base with any memo edit; the fix
+      runs on `bull status ref fix <M>`, cut from the base (`git switch -c <fix branch> <base>`),
+      never on the old module branch; it runs the Stage 5 loop's units step for the unit from
+      test-writer (attempts, blocking and contract approvals as usual; no new module branch, no
+      reference-test scan), then coverage triage, `bull gates <M>`, the merge into the base, `bull
+      gates --after-merge`, `bull api <M> --write` when the fix changed a contract, `bull status
+      module <M> done` and its commit, then the tag `bull status ref tag fixed/<M>/<k>` (k from the
+      fix branch's name); `done/<M>` stays. `bull status next` names
       each step. Reopen only while a stage runs; after acceptance a change is a feature. The Files
       / tags text and Stage 5 step 9 mention the fix tag.
     - commands/verify.md: the step that sends a failure or finding to its owning module, and

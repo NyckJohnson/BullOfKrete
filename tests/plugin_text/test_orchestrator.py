@@ -1174,9 +1174,29 @@ def test_fixing_names_the_finishing_steps_in_order() -> None:
         "bull gates <m>",
         "merge",
         "bull gates --after-merge",
+        "bull api <m> --write",
         "bull status module <m> done",
+        "commit",
         "bull status ref tag fixed/<m>/<k>",
     )
+
+
+def test_fixing_commits_the_reopen_on_the_base_before_cutting_the_fix_branch() -> None:
+    text = section(r"fixing a finished module")
+    in_order(text, "bull status reopen", "commit", "git switch -c")
+    has_all(text, "memo")
+
+
+def test_fixing_runs_the_units_step_with_no_new_module_branch_or_reference_scan() -> (
+    None
+):
+    text = section(r"fixing a finished module")
+    has_all(text, "units step", "no new module branch", "no reference-test scan")
+
+
+def test_fixing_writes_the_api_snapshot_when_a_contract_changed() -> None:
+    text = section(r"fixing a finished module")
+    has_all(text, "bull api <m> --write", "contract")
 
 
 def test_fixing_says_done_tag_stays_and_next_names_each_step() -> None:
