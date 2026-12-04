@@ -470,17 +470,15 @@ def mark_contract_applied(status: Status, module: str) -> Status:
 def open_tweak(status: Status, start: str, part: str) -> Status:
     """Open empty tweak rounds from head `start` in `part`.
 
-    Refused before `app-accepted`, during an adoption, while rounds are already open, and
-    with a feature active at a stage other than 4 (or 6 without `accepted`).
+    Refused, in this order: during an adoption; while rounds are already open; with a
+    feature active at a stage other than 4 (or 6 without `accepted`); with no feature
+    active, before `app-accepted` (the first build), at an app stage other than 4 or 6;
+    and with no feature active after `app-accepted`, where a tweak needs a feature (a
+    stand-alone tweak starts one first).
     """
     if status.adoption is not None:
         raise StatusError(
             "tweaks cannot run during an adoption", "finish the adoption first"
-        )
-    if "app-accepted" not in status.app.checkpoints:
-        raise StatusError(
-            "tweaks need the app-accepted checkpoint first",
-            "finish and accept the app in stage 6",
         )
     if status.tweak is not None:
         raise StatusError(
@@ -496,6 +494,18 @@ def open_tweak(status: Status, start: str, part: str) -> Status:
                 "tweaks run at a feature's prototype stage (4) or verify (6)",
                 f"feature {feature.slug} is at stage {stage}",
             )
+    elif "app-accepted" not in status.app.checkpoints:
+        stage = status.app.stage
+        if stage not in (_TWEAK_FEATURE_STAGE, MAX_STAGE):
+            raise StatusError(
+                "tweaks run at the prototype stage (4) or verify (6)",
+                f"the app is at stage {stage}",
+            )
+    else:
+        raise StatusError(
+            "tweaks after app-accepted need a feature",
+            'start a stand-alone tweak with `bull tweak start "<Title>"`',
+        )
     return replace(status, tweak=Tweak(start, part, ()))
 
 
