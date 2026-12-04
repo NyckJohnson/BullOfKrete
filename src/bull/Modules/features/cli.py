@@ -1,6 +1,6 @@
 """`bull feature …` commands.
 
-Thin wiring over `Backlog`, `IdeaReader` and `FeatureCycle`: each provider is called only
+Thin wiring over `Backlog`, `IdeaReader`, `FeatureCycle` and `FeatureResumer`: each provider is called only
 when a command that needs it runs, and refusals (`BullError`s) are raised for `cli.main`
 to report, never printed here.
 """
@@ -19,6 +19,7 @@ from bull.Modules.features.Contracts import (
     BacklogItem,
     FeatureCycle,
     FeaturePlan,
+    FeatureResumer,
     Idea,
     IdeaReader,
     ItemState,
@@ -33,8 +34,13 @@ def register(
     backlog: Callable[[], Backlog],
     ideas: Callable[[], IdeaReader],
     cycle: Callable[[], FeatureCycle],
+    *,
+    resumer: Callable[[], FeatureResumer],
 ) -> None:
-    """Add `feature` and its subcommands; providers are called only when one runs."""
+    """Add `feature` and its subcommands; providers are called only when one runs.
+
+    `resumer` is called only by `feature resume`.
+    """
     feature = commands.add_parser("feature", help="Backlog and feature cycle")
     leaves = feature.add_subparsers(dest="feature_command", required=True)
 
@@ -159,6 +165,20 @@ def register(
         return 0
 
     leaf("abandon", "Abandon the active feature", run_abandon)
+
+    def run_resume(args: argparse.Namespace, out: TextIO) -> int:
+        result = resumer().resume(args.slug)
+        out.write(f"resumed {result.slug} at stage {result.stage} on {result.branch}\n")
+        if not result.conflicts:
+            return 0
+        out.write("Merge conflicts:\n")
+        out.writelines(f"  {path}\n" for path in result.conflicts)
+        out.write("resolve these through their modules, then commit the merge\n")
+        return 1
+
+    leaf("resume", "Make a set-aside feature active again", run_resume).add_argument(
+        "slug"
+    )
 
 
 def _read_ideas_file(path: Path) -> str:

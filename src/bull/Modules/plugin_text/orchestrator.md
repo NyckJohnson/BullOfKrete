@@ -110,7 +110,7 @@ The human starts each stage with a command. Never start the next stage yourself.
 | (setup) | `/bull:setup` | `bull stack check` passes for every part → tag `setup` |
 | 3. Skeleton | `/bull:skeleton` | Gates pass → tag `skeleton` |
 | 4. Prototype | `/bull:prototype` | **Checkpoint 2**: the human approves the flow → tag `ui-approved` |
-| 5. Modules | `/bull:build` | Each module merged → tag `done/<M>` |
+| 5. Modules | `/bull:build` | Each module merged → tag `done/<M>` (a fix to a finished module → tag `fixed/<M>/<k>`) |
 | 6. Verify | `/bull:verify` | **Checkpoint 4**: the human accepts the app → tag `app-accepted` |
 
 `/bull:resume` continues after a pause or in a fresh session. `/bull:status` reports progress. An
@@ -264,10 +264,37 @@ only on a clean tree.
 8. Run `bull api <M> --write`. Update the module's `Contract:` line in the memo to point at
    `docs/api/<M>.md`. Commit.
 9. Run `git tag <tag>`, with the tag from `bull status ref tag done/<M>`. Then run
-   `bull status module <M> done` and commit the status change.
+   `bull status module <M> done` and commit the status change. A fix to a finished module is
+   tagged `fixed/<M>/<k>` instead (see **Fixing a finished module**).
 
 After the stage's last module, run `bull gates --all` on `<base>`: the complete run, every test,
 before stage 6. Failures go to the owning module, as in verify.
+
+## Fixing a finished module
+
+A problem found after a module is `done` (a verify journey failure, a review finding, a hands-on
+fix, a review minor) goes back through the owning unit the way a failed attempt does. The stage
+never moves.
+
+1. If the fix changes the spec, the human decides first. Update the memo and record the answer in
+   the decisions log.
+2. Run `bull status reopen <M> <n> "<reason>"`. The unit goes back to `pending` and the module to
+   `in_progress`. Commit it on the base, with any memo edit.
+3. Run `bull status ref fix <M>` for the fix branch, then `git switch -c <fix branch> <base>`. The
+   fix runs on this fresh branch, cut from the base, never on the old module branch.
+4. Run the Stage 5 loop's units step (step 2) for the unit, from test-writer (2.1). Attempts,
+   blocking and contract approvals work as usual. There is no new module branch and no
+   reference-test scan.
+5. Then coverage triage, `bull gates <M>`, the merge of the fix branch into `<base>` and
+   `bull gates --after-merge <fix branch>`. If the fix changed a contract, run
+   `bull api <M> --write` and update the module's `Contract:` line, as in Stage 5 step 8.
+6. Run `bull status module <M> done` and commit it. Then tag the commit with the tag from
+   `bull status ref tag fixed/<M>/<k>`, where `k` comes from the fix branch's name. The fixed tag
+   must exist before that module is reopened again (the next fix number comes from the
+   `fixed/<M>/<k>` tags).
+
+The `done/<M>` tag stays where it was. `bull status next` names each step. Reopen only while a stage
+runs: after acceptance, a change is a feature.
 
 ## Interfaces between parts
 

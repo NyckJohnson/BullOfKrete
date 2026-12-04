@@ -299,9 +299,18 @@ class LiveStatusStore(StatusStore):
     def end_feature(self) -> Status:
         return self._change("end_feature", transitions.end_feature)
 
-    def resume_feature(self, slug: str) -> Status:
+    def resume_feature(self, slug: str, track: Track | None = None) -> Status:
+        if track is None:
+            return self._change(
+                "resume_feature",
+                lambda s: transitions.resume_feature(s, slug),
+                slug=slug,
+            )
         return self._change(
-            "resume_feature", lambda s: transitions.resume_feature(s, slug), slug=slug
+            "resume_feature",
+            lambda s: transitions.resume_feature(s, slug, track),
+            slug=slug,
+            stage=track.stage,
         )
 
     def mark_contract_applied(self, module: str) -> Status:
@@ -310,6 +319,27 @@ class LiveStatusStore(StatusStore):
             lambda s: transitions.mark_contract_applied(s, module),
             module=module,
         )
+
+    def reopen_unit(self, module: str, number: int, reason: str) -> Status:
+        """Reopen done unit `number` of `module`; logs `status` and a `decision` event.
+
+        The decision event carries the reason as given, trimmed (as the transition trims it).
+        """
+        new, written = self._apply(
+            "reopen_unit",
+            lambda s: transitions.reopen_unit(s, module, number, reason),
+            module=module,
+            unit=number,
+        )
+        if written:
+            self._events.append(
+                EventKind.DECISION,
+                what="reopen_unit",
+                module=module,
+                unit=number,
+                note=reason.strip(),
+            )
+        return new
 
     def reopen(self, module: str, files: Sequence[str]) -> Status:
         files = tuple(files)

@@ -166,7 +166,14 @@ API_PYPROJECT = f"""[project]
 name = "{_API_PACKAGE}"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.110", "pydantic>=2", "uvicorn>=0.29"]
+# Temporary pin: FastAPI 0.165.1 + opentelemetry-api 1.46.0 raise a get_logger
+# TypeError (backlog item unpin-opentelemetry).
+dependencies = [
+    "fastapi>=0.110",
+    "opentelemetry-api<1.46",
+    "pydantic>=2",
+    "uvicorn>=0.29",
+]
 
 [build-system]
 requires = ["hatchling"]

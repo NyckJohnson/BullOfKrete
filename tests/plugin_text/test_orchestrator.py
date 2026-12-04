@@ -1114,3 +1114,116 @@ def test_asking_state_is_cleared_by_the_reply_hook_by_itself() -> None:
 
 def test_status_wait_for_contract_approvals_is_still_run() -> None:
     has_all(numbered_items(section(r"golden rules"))[5], "bull status wait")
+
+
+# --- fixing a finished module (feature reopen-finished-units) ------------------------------
+
+
+def test_fixing_a_finished_module_section_exists() -> None:
+    assert section(r"fixing a finished module")
+
+
+def test_fixing_says_problems_go_back_through_the_owning_unit_like_a_failed_attempt() -> (
+    None
+):
+    has_all(
+        section(r"fixing a finished module"),
+        "owning unit",
+        "failed attempt",
+    )
+
+
+def test_fixing_says_the_stage_never_moves() -> None:
+    norm = _norm(section(r"fixing a finished module"))
+    assert re.search(r"stage (never|does not|doesn't) (moves?|change)", norm)
+
+
+def test_fixing_says_a_spec_change_is_decided_by_the_human_and_logged_first() -> None:
+    text = section(r"fixing a finished module")
+    has_all(text, "human", "decisions log")
+    in_order(text, "decisions log", "bull status reopen")
+
+
+def test_fixing_reopens_with_status_reopen_and_a_reason() -> None:
+    has_all(
+        section(r"fixing a finished module"), 'bull status reopen <m> <n> "<reason>"'
+    )
+
+
+def test_fixing_uses_the_fix_branch_cut_from_the_base() -> None:
+    text = section(r"fixing a finished module")
+    has_all(text, "bull status ref fix <m>", "git switch -c", "<base>")
+    in_order(text, "bull status reopen", "bull status ref fix", "git switch -c")
+
+
+def test_fixing_never_uses_the_old_module_branch() -> None:
+    norm = _norm(section(r"fixing a finished module"))
+    assert re.search(
+        r"never (on |use |reuse )?(the )?old module branch", norm
+    ) or re.search(r"not (on )?the old module branch", norm)
+
+
+def test_fixing_runs_the_stage_5_loop_from_test_writer() -> None:
+    has_all(section(r"fixing a finished module"), "stage 5 loop", "test-writer")
+
+
+def test_fixing_names_the_finishing_steps_in_order() -> None:
+    in_order(
+        section(r"fixing a finished module"),
+        "coverage triage",
+        "bull gates <m>",
+        "merge",
+        "bull gates --after-merge",
+        "bull api <m> --write",
+        "bull status module <m> done",
+        "commit",
+        "bull status ref tag fixed/<m>/<k>",
+    )
+
+
+def test_fixing_commits_the_reopen_on_the_base_before_cutting_the_fix_branch() -> None:
+    text = section(r"fixing a finished module")
+    in_order(text, "bull status reopen", "commit", "git switch -c")
+    has_all(text, "memo")
+
+
+def test_fixing_runs_the_units_step_with_no_new_module_branch_or_reference_scan() -> (
+    None
+):
+    text = section(r"fixing a finished module")
+    has_all(text, "units step", "no new module branch", "no reference-test scan")
+
+
+def test_fixing_writes_the_api_snapshot_when_a_contract_changed() -> None:
+    text = section(r"fixing a finished module")
+    has_all(text, "bull api <m> --write", "contract")
+
+
+def test_fixing_says_done_tag_stays_and_next_names_each_step() -> None:
+    text = section(r"fixing a finished module")
+    has_all(text, "done/<m>", "bull status next")
+
+
+def test_fixing_allowed_only_while_a_stage_runs_after_acceptance_is_a_feature() -> None:
+    text = section(r"fixing a finished module")
+    has_all(text, "acceptance", "feature")
+    assert re.search(r"while a stage", _norm(text))
+
+
+def test_stage_5_step_9_mentions_the_fixed_tag() -> None:
+    has_all(numbered_items(section(r"stage 5 loop"))[9], "fixed/<m>/<k>")
+
+
+def test_files_and_tags_text_mentions_the_fix_tag() -> None:
+    assert "fixed/<m>/<k>" in _norm(_raw().split("## Stage 5 loop")[0])
+
+
+def test_fixing_says_the_fixed_tag_must_exist_before_the_module_is_reopened_again() -> (
+    None
+):
+    text = section(r"fixing a finished module")
+    has_all(
+        text,
+        "fixed tag must exist before that module is reopened again",
+        "next fix number comes from the fixed/<m>/<k> tags",
+    )

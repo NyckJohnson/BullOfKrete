@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 from datetime import UTC, datetime
 from typing import Any
 
@@ -201,6 +202,7 @@ def test_optional_status_parts_can_be_none() -> None:
                 "start_feature",
                 "end_feature",
                 "resume_feature",
+                "reopen_unit",
                 "mark_contract_applied",
                 "reopen",
                 "add_modules",
@@ -209,7 +211,18 @@ def test_optional_status_parts_can_be_none() -> None:
                 "abandon_adoption",
             ],
         ),
-        (Refs, ["trunk", "base", "module_branch", "tag", "module_for_branch"]),
+        (
+            Refs,
+            [
+                "trunk",
+                "base",
+                "module_branch",
+                "tag",
+                "module_for_branch",
+                "fix_branch",
+                "work_branch",
+            ],
+        ),
         (Progress, ["next_step", "summary", "as_json", "tags"]),
     ],
 )
@@ -244,3 +257,20 @@ def test_session_state_is_frozen_with_its_fields() -> None:
 def test_session_store_declares_its_members() -> None:
     for member in ["load", "ask", "clear_asking", "set_activity"]:
         assert callable(getattr(SessionStore, member)), member
+
+
+def test_reopen_unit_takes_module_number_and_reason() -> None:
+    params = list(inspect.signature(StatusStore.reopen_unit).parameters)
+    assert params == ["self", "module", "number", "reason"]
+
+
+def test_resume_feature_takes_an_optional_track_defaulting_to_none() -> None:
+    params = inspect.signature(StatusStore.resume_feature).parameters
+    assert list(params) == ["self", "slug", "track"]
+    assert params["track"].default is None
+
+
+@pytest.mark.parametrize("name", ["fix_branch", "work_branch"])
+def test_refs_branch_methods_take_a_module(name: str) -> None:
+    params = list(inspect.signature(getattr(Refs, name)).parameters)
+    assert params == ["self", "module"]

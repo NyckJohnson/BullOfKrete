@@ -680,7 +680,7 @@
           "state": "done"
         },
         {
-          "attempts": 3,
+          "attempts": 2,
           "files": [
             "queue.py",
             "fix.py",
@@ -890,7 +890,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/prototype.md",
             "commands/build.md",

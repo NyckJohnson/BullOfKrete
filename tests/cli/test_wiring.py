@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -1165,3 +1166,74 @@ def test_apps_forget_of_an_unregistered_path_is_refused(
     captured = capsys.readouterr()
     assert code == 1
     assert "not registered" in captured.err
+
+
+# --- feature reopen-finished-units ------------------------------------------------------
+
+_UNIT = {"number": 1, "attempts": 1, "files": ["a.py"], "kind": "code", "state": "done"}
+_MODULE = {
+    "name": "cli",
+    "depends": [],
+    "part": "app",
+    "reference_tests": False,
+    "scan": None,
+    "state": "done",
+    "units": [_UNIT],
+}
+_PROGRESS_STATUS = {
+    **_APP_STATUS,
+    "stage": 5,
+    "checkpoints": [],
+    "approvals": [],
+    "adoption": None,
+    "feature": None,
+    "pause": None,
+    "plan": None,
+    "waiting": None,
+    "modules": [_MODULE],
+}
+
+
+@pytest.fixture
+def progress_app(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> AppLayout:
+    app = _folder(isolated / "app", _PROGRESS_STATUS)
+    monkeypatch.chdir(app)
+    return wiring.get_wiring().layouts.at(app)
+
+
+def test_status_ref_fix_reaches_refs_built_with_the_git_and_the_app_root(
+    progress_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    subprocess.run(
+        ["git", "init", "-q"], cwd=progress_app.root, check=True
+    )  # fix branches are counted from the repo's tags
+    code = main(["status", "ref", "fix", "cli"])
+
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert captured.out.strip() == "fix/cli/1"
+
+
+def test_status_reopen_reaches_the_status_store_of_the_app_found(
+    progress_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["status", "reopen", "cli", "1", "a fix"])
+
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert "reopened cli unit 1" in captured.out
+    saved = json.loads(
+        (progress_app.root / ".bull" / "status.json").read_text(encoding="utf-8")
+    )
+    assert saved["modules"][0]["units"][0]["state"] != "done"
+
+
+def test_feature_resume_reaches_the_live_resumer_for_the_app_found(
+    progress_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["feature", "resume", "no-such-feature"])
+
+    captured = capsys.readouterr()
+    assert code == 1  # a refusal from the real resumer is surfaced
+    assert captured.err != ""
+    assert "Traceback" not in captured.err

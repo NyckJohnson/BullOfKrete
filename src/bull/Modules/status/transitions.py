@@ -205,11 +205,20 @@ def checkpoint(status: Status, name: str) -> Status:
     track = track_of(status)
     if name in track.checkpoints:
         return status
-    if name in _FINAL_CHECKPOINTS and track.stage != MAX_STAGE:
-        raise StatusError(
-            f"checkpoint {name} needs stage 6 (now at stage {track.stage})",
-            "verify the work in stage 6 first",
-        )
+    if name in _FINAL_CHECKPOINTS:
+        if track.stage != MAX_STAGE:
+            raise StatusError(
+                f"checkpoint {name} needs stage 6 (now at stage {track.stage})",
+                "verify the work in stage 6 first",
+            )
+        # A reopened unit's module must be finished again before acceptance.
+        for module in status.modules:
+            if module.state != ModuleState.DONE:
+                raise StatusError(
+                    f"checkpoint {name} waits for every module: "
+                    f"{module.name} is {module.state.value}: finish it first",
+                    "run `bull status next` for its next step",
+                )
     return _with_track(status, Track(track.stage, (*track.checkpoints, name)))
 
 
@@ -420,16 +429,78 @@ _RESUMED_FEATURE_CHECKPOINTS = ("outline-approved", "setup", "skeleton", "ui-app
 """Checkpoints a resumed feature already holds: everything before acceptance."""
 
 
-def resume_feature(status: Status, slug: str) -> Status:
-    """Reopen queued feature `slug` as the active feature at stage 6, for a verify fix.
+def resume_feature(status: Status, slug: str, track: Track | None = None) -> Status:
+    """Make feature `slug` the active feature again.
 
-    Refused exactly as `start_feature` is. The track carries every checkpoint before
-    acceptance (`outline-approved`, `setup`, `skeleton`, `ui-approved`) and no applied
-    contracts.
+    Refused exactly as `start_feature` is. Without `track` (a verify fix of a queued
+    feature) the track is stage 6 with every checkpoint before acceptance
+    (`outline-approved`, `setup`, `skeleton`, `ui-approved`). With `track` (a set-aside
+    feature resumed) the track is that one; a stage outside 1–6, a checkpoint not in the
+    feature list, or `accepted` is refused. No applied contracts either way.
     """
     _check_feature_can_start(status)
-    track = Track(MAX_STAGE, _RESUMED_FEATURE_CHECKPOINTS)
+    if track is None:
+        track = Track(MAX_STAGE, _RESUMED_FEATURE_CHECKPOINTS)
+    else:
+        _check_resumed_track(track)
     return replace(status, feature=ActiveFeature(slug, track, ()))
+
+
+def _check_resumed_track(track: Track) -> None:
+    """Raise `StatusError` unless `track` is a feature track that is not yet accepted."""
+    if not 1 <= track.stage <= MAX_STAGE:
+        raise StatusError(
+            f"a resumed feature's stage must be 1 to {MAX_STAGE}, not {track.stage}",
+            "check the feature branch's .bull/status.json",
+        )
+    unknown = [cp for cp in track.checkpoints if cp not in _FEATURE_CHECKPOINTS]
+    if unknown:
+        raise StatusError(
+            f"{', '.join(unknown)} is not a feature checkpoint",
+            f"the checkpoints are: {', '.join(_FEATURE_CHECKPOINTS)}",
+        )
+    if "accepted" in track.checkpoints:
+        raise StatusError(
+            "the feature is already accepted", "use `bull queue fix` to fix it"
+        )
+
+
+def reopen_unit(status: Status, module: str, number: int, reason: str) -> Status:
+    """Send done unit `number` of `module` back to `pending` (attempts 1), with the module
+    `in_progress` (its scan record kept); the stage and checkpoints never move.
+
+    Refused when `reason` is empty once trimmed, when the app is accepted and no feature or
+    adoption is active, for an unknown module or unit, for a unit not `done`, and while
+    another module is `in_progress`.
+    """
+    if not reason.strip():
+        raise StatusError(
+            "say why the unit is reopened",
+            f'`bull status reopen {module} {number} "<reason>"`',
+        )
+    if mode_of(status) == Mode.APP and "app-accepted" in status.app.checkpoints:
+        raise StatusError(
+            "the app is accepted: a change now is a feature", "`/bull:feature`"
+        )
+    found = find_module(status, module)
+    unit = _find_unit(found, number)
+    if unit.state != UnitState.DONE:
+        raise StatusError(
+            f"{found.name} unit {number} is {unit.state.value}; "
+            "only a done unit can be reopened",
+            "carry on with the unit's loop: `bull status next`",
+        )
+    for other in status.modules:
+        if other.name != found.name and other.state == ModuleState.IN_PROGRESS:
+            raise StatusError(
+                f"{other.name} is in progress: finish {other.name} first",
+                f"reopen it once {other.name} is done",
+            )
+    reopened = replace(unit, state=UnitState.PENDING, attempts=1)
+    units = tuple(reopened if u.number == number else u for u in found.units)
+    return put_module(
+        status, replace(found, state=ModuleState.IN_PROGRESS, units=units)
+    )
 
 
 def mark_contract_applied(status: Status, module: str) -> Status:

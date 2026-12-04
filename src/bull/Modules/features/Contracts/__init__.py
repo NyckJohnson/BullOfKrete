@@ -70,3 +70,16 @@ class FeatureCycle(Protocol):
     def accept(self) -> BacklogItem: ...
     def abandon(self) -> BacklogItem: ...
     def merge_queue(self) -> list[BacklogItem]: ...  # feature merge-queue-and-night-run
+
+
+# feature reopen-finished-units
+@dataclass(frozen=True)
+class ResumeResult:
+    slug: str
+    branch: str
+    stage: int
+    conflicts: tuple[str, ...]
+
+
+class FeatureResumer(Protocol):
+    def resume(self, slug: str) -> ResumeResult: ...

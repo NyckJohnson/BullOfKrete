@@ -239,12 +239,25 @@ class MockStatusStore(StatusStore):
         self.status = replace(self.status, feature=None)
         return self.status
 
-    def resume_feature(self, slug: str) -> Status:
-        self.calls.append(("resume_feature", (slug,)))
-        checkpoints = ("outline-approved", "setup", "skeleton", "ui-approved")
-        feature = ActiveFeature(slug, Track(6, checkpoints), ())
+    def resume_feature(self, slug: str, track: Track | None = None) -> Status:
+        # Recorded as (slug,) without a track, as before reopen-finished-units.
+        self.calls.append(
+            ("resume_feature", (slug,) if track is None else (slug, track))
+        )
+        if track is None:
+            checkpoints = ("outline-approved", "setup", "skeleton", "ui-approved")
+            track = Track(6, checkpoints)
+        feature = ActiveFeature(slug, track, ())
         self.status = replace(self.status, feature=feature)
         return self.status
+
+    def reopen_unit(self, module: str, number: int, reason: str) -> Status:
+        self.calls.append(("reopen_unit", (module, number, reason)))
+        unit = replace(self._unit(module, number), state=UnitState.PENDING, attempts=1)
+        self._put_unit(module, unit)
+        return self._put_module(
+            replace(self._module(module), state=ModuleState.IN_PROGRESS)
+        )
 
     def mark_contract_applied(self, module: str) -> Status:
         self.calls.append(("mark_contract_applied", (module,)))
@@ -307,11 +320,17 @@ class MockStatusStore(StatusStore):
 
 
 class MockRefs(Refs):
-    """APP-mode names on the `main` trunk."""
+    """APP-mode names on the `main` trunk.
+
+    `fix_number` is the k of the next fix branch; `done_modules` are the modules whose
+    `done/<M>` tag exists, so their work branch is the fix branch.
+    """
 
     def __init__(self, prefix: str = "", trunk: str = "main") -> None:
         self.prefix = prefix
         self.trunk_name = trunk
+        self.fix_number = 1
+        self.done_modules: set[str] = {"Store"}
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def trunk(self) -> str:
@@ -333,7 +352,25 @@ class MockRefs(Refs):
     def module_for_branch(self, branch: str) -> str | None:
         self.calls.append(("module_for_branch", (branch,)))
         start = f"{self.prefix}module/"
-        return branch[len(start) :] if branch.startswith(start) else None
+        if branch.startswith(start):
+            return branch[len(start) :]
+        fix_start = f"{self.prefix}fix/"
+        if not branch.startswith(fix_start):
+            return None
+        module, _, number = branch[len(fix_start) :].rpartition("/")
+        if not module or not number.isascii() or not number.isdigit():
+            return None
+        return module if int(number) > 0 else None
+
+    def fix_branch(self, module: str) -> str:
+        self.calls.append(("fix_branch", (module,)))
+        return f"{self.prefix}fix/{module}/{self.fix_number}"
+
+    def work_branch(self, module: str) -> str:
+        self.calls.append(("work_branch", (module,)))
+        if module in self.done_modules:
+            return f"{self.prefix}fix/{module}/{self.fix_number}"
+        return f"{self.prefix}module/{module}"
 
 
 class MockProgress(Progress):

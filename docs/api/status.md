@@ -103,7 +103,8 @@ StatusStore.def tick(item: str) -> Status
 StatusStore.def clear_plan() -> Status
 StatusStore.def start_feature(slug: str) -> Status
 StatusStore.def end_feature() -> Status
-StatusStore.def resume_feature(slug: str) -> Status
+StatusStore.def resume_feature(slug: str, track: Track | None=None) -> Status
+StatusStore.def reopen_unit(module: str, number: int, reason: str) -> Status
 StatusStore.def mark_contract_applied(module: str) -> Status
 StatusStore.def reopen(module: str, files: Sequence[str]) -> Status
 StatusStore.def add_modules(entries: Sequence[ModuleEntry]) -> Status
@@ -116,6 +117,8 @@ Refs.def base() -> str
 Refs.def module_branch(module: str) -> str
 Refs.def tag(label: str) -> str
 Refs.def module_for_branch(branch: str) -> str | None
+Refs.def fix_branch(module: str) -> str
+Refs.def work_branch(module: str) -> str
 class Progress(Protocol)
 Progress.def next_step() -> NextStep
 Progress.def summary() -> str

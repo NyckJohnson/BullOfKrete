@@ -31,10 +31,11 @@ from typing import Any
 
 import pytest
 
-from bull.Modules.features.Contracts import FeaturePlan, Idea, ItemState
+from bull.Modules.features.Contracts import FeaturePlan, Idea, ItemState, ResumeResult
 from bull.Modules.features.mocks import (
     MockBacklog,
     MockFeatureCycle,
+    MockFeatureResumer,
     MockIdeaReader,
     sample_item,
 )
@@ -46,6 +47,7 @@ class Rig:
         self.backlog = MockBacklog()
         self.ideas = MockIdeaReader()
         self.cycle = MockFeatureCycle()
+        self.resumer = MockFeatureResumer()
         self.provided: list[str] = []
         # imported here so the file collects while `cli.py` is still a stub
         from bull.Modules.features.cli import register
@@ -57,6 +59,8 @@ class Rig:
             lambda: self._note("backlog", self.backlog),
             lambda: self._note("ideas", self.ideas),
             lambda: self._note("cycle", self.cycle),
+            # new keyword argument (feature reopen-finished-units)
+            resumer=lambda: self._note("resumer", self.resumer),
         )
 
     def _note(self, name: str, value: Any) -> Any:
@@ -482,3 +486,51 @@ def test_list_json_adds_from_null_when_not_set_and_the_base_when_set(rig: Rig) -
     data = json.loads(rig.run("list", "--json")[1])
     assert [d["from"] for d in data] == [None, None, "landed"]
     assert all("from" in d for d in data)
+
+
+# --- resume (feature reopen-finished-units) -----------------------------------------------
+
+
+def test_resume_calls_the_resumer_and_prints_the_stage_and_branch(rig: Rig) -> None:
+    rig.resumer.result = ResumeResult(
+        slug="dark-mode", branch="feature/dark-mode/main", stage=6, conflicts=()
+    )
+    code, text = rig.run("resume", "dark-mode")
+    assert code == 0
+    assert rig.resumer.calls == [("resume", ("dark-mode",))]
+    assert "resumed dark-mode at stage 6 on feature/dark-mode/main" in text
+    assert rig.provided == ["resumer"]
+
+
+def test_resume_with_conflicts_lists_them_and_exits_1(rig: Rig) -> None:
+    rig.resumer.result = ResumeResult(
+        slug="dark-mode",
+        branch="feature/dark-mode/main",
+        stage=5,
+        conflicts=("src/a.py", "docs/outline.md"),
+    )
+    code, text = rig.run("resume", "dark-mode")
+    assert code == 1
+    assert "src/a.py" in text
+    assert "docs/outline.md" in text
+    assert "resolve these through their modules, then commit the merge" in text
+
+
+def test_resume_refusals_are_raised_not_printed(rig: Rig) -> None:
+    rig.resumer.error = BullError("No feature branch.", "Check the slug.")
+    with pytest.raises(BullError):
+        rig.run("resume", "dark-mode")
+
+
+def test_resume_without_a_slug_is_a_usage_error(rig: Rig) -> None:
+    with pytest.raises(SystemExit):
+        rig.parser.parse_args(["feature", "resume"])
+    assert rig.resumer.calls == []
+
+
+def test_other_commands_never_call_the_resumer(rig: Rig) -> None:
+    rig.run("list")
+    rig.run("abandon")
+    rig.run("plan")
+    assert "resumer" not in rig.provided
+    assert rig.resumer.calls == []
