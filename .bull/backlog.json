@@ -6,7 +6,7 @@
       "brief": "docs/features/tweak-flow.md",
       "description": "/bull:tweak, testless rounds on screens and styles, then the normal build steps for touched files",
       "slug": "tweak-flow",
-      "state": "active",
+      "state": "abandoned",
       "title": "Tweak flow"
     },
     {
