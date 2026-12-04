@@ -981,16 +981,35 @@ def test_feature_resume_says_the_abandoned_branch_stays() -> None:
 
 
 def test_feature_resume_needs_a_clean_trunk_with_no_feature_active() -> None:
+    norm = _norm(_body("feature"))
+    assert "clean trunk" in norm
+    assert "no feature" in norm
     assert any(
-        "bull feature resume" in x
-        and "clean" in x
-        and "trunk" in x
-        and "no feature" in x
+        "bull feature resume" in x and "clean trunk" in x and "no feature" in x
         for x in sentences("feature")
-    ) or all(
-        t in _norm(_body("feature"))
-        for t in ("clean trunk", "no feature", "bull feature resume")
     )
+
+
+def test_feature_resume_says_a_clean_merge_is_already_committed() -> None:
+    assert any("already committed" in x and "merge" in x for x in _resume_sentences())
+
+
+def test_feature_resume_commits_only_a_merge_left_in_progress() -> None:
+    assert any(
+        "in progress" in x and "commit" in x and "resolved" in x
+        for x in _resume_sentences()
+    )
+
+
+def _resume_sentences() -> list[str]:
+    body = _body("feature")
+    m = re.search(
+        r"^## Resume a set-aside feature[ \t]*\n(.*?)(?=^## |\Z)",
+        body,
+        re.DOTALL | re.MULTILINE,
+    )
+    assert m, "feature: no '## Resume a set-aside feature' heading"
+    return [x.strip() for x in re.split(r"(?<=[.!?])\s+", _norm(m.group(1)))]
 
 
 def test_feature_resume_returns_at_the_stage_it_stopped_with_the_trunk_merged_in() -> (

@@ -36,6 +36,9 @@ Run `bull status next`.
   `bull feature move <slug> <pos>`. Then, on a clean trunk, run `bull feature start [<slug>]`. It
   commits `chore: start feature <slug>` and switches to `feature/<slug>/main` by itself.
 
+  If the human picks an `abandoned` feature whose branch still exists, resume it instead of
+  starting it: see **Resume a set-aside feature**.
+
   Before starting, compare the idea with the merge queue (`bull queue`, the accepted features
   waiting to merge). When a queued feature looks related (it touches the same files, its branch
   changes a contract this idea uses, or this idea's spec relies on its new behavior), suggest
@@ -134,6 +137,8 @@ scope".
    - Brief the **journey-test-writer** with `MODE: feature <slug>`: it adds tests for new journeys
      and updates those of changed ones.
    - `bull gates --journeys` still runs every journey.
+   - Fixes to a module that is already done go through the orchestrator's **Fixing a finished
+     module**, as `/bull:verify`'s step 7 says; rerun `bull gates --journeys` after them.
    - Brief the **reviewer** with `SCOPE: feature <slug>`: the feature's diff from the trunk, in the
      context of the whole app.
    - At hands-on, list the lines in the decisions log marked "auto-approved (defensive)" that were
@@ -190,5 +195,19 @@ Abandon a feature only when the human says so:
 3. Run `bull feature abandon`.
 4. Commit `chore: abandon feature <slug>`.
 
-The trunk is left untouched and the feature branch stays. Ideas queued on the feature branch are
-carried over to the trunk's backlog.
+The trunk is left untouched and the feature branch stays, so the feature can be resumed later (see
+**Resume a set-aside feature**). Ideas queued on the feature branch are carried over to the trunk's
+backlog.
+
+## Resume a set-aside feature
+
+To pause a feature (for example to build a fix to bull or to the app first), abandon it as above;
+its branch stays. To pick it up again:
+
+1. On a clean trunk, with no feature active, run `bull feature resume <slug>`. It makes the feature
+   active again at the stage it stopped, on its branch with the trunk merged in.
+2. If it reports conflicts, send each to the owning module's subagents as a verify fix:
+   code-writer for code, test-writer for tests. When the trunk merged cleanly,
+   `bull feature resume` already committed the merge. Only when it left a merge in progress do you
+   commit the merge here, once its conflicts are resolved.
+3. Continue at that stage's section in step 3 (3.1 to 3.6).

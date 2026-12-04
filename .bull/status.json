@@ -903,7 +903,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/prototype.md",
             "commands/build.md",
@@ -912,7 +912,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "tests"
+          "state": "done"
         },
         {
           "attempts": 1,
