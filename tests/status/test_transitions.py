@@ -731,3 +731,264 @@ def test_abandon_adoption_leaves_the_app_track_as_it_was() -> None:
 def test_abandon_adoption_without_an_adoption_is_refused() -> None:
     with pytest.raises(StatusError):
         transitions.abandon_adoption(EMPTY)
+
+
+# --- resume_feature with a track (feature reopen-finished-units) --------------------------
+
+
+@pytest.mark.parametrize(
+    "track",
+    [
+        Track(1, ()),
+        Track(2, ()),
+        Track(2, ("outline-approved",)),
+        Track(5, APP_CPS[:3]),
+        Track(6, APP_CPS),
+    ],
+)
+def test_resume_feature_with_a_track_uses_that_track_and_no_applied_contracts(
+    track: Track,
+) -> None:
+    new = transitions.resume_feature(ACCEPTED, "dark-mode", track)
+    assert new.feature == ActiveFeature("dark-mode", track, ())
+    assert new.app == ACCEPTED.app
+
+
+def test_resume_feature_with_a_track_is_refused_before_app_accepted() -> None:
+    with pytest.raises(StatusError) as caught:
+        transitions.resume_feature(at(6, APP_CPS), "dark-mode", Track(6, APP_CPS))
+    assert "app-accepted" in reason(caught)
+
+
+def test_resume_feature_with_a_track_is_refused_during_an_adoption() -> None:
+    with pytest.raises(StatusError):
+        transitions.resume_feature(
+            replace(ACCEPTED, adoption=Track(1, ())), "dark-mode", Track(2, ())
+        )
+
+
+def test_resume_feature_with_a_track_is_refused_while_another_is_active() -> None:
+    active = replace(ACCEPTED, feature=ActiveFeature("one", Track(2, ()), ()))
+    with pytest.raises(StatusError) as caught:
+        transitions.resume_feature(active, "two", Track(2, ()))
+    assert "one" in reason(caught)
+
+
+def test_resume_feature_refuses_a_track_holding_accepted() -> None:
+    with pytest.raises(StatusError):
+        transitions.resume_feature(
+            ACCEPTED, "dark-mode", Track(6, (*APP_CPS, "accepted"))
+        )
+
+
+@pytest.mark.parametrize("stage", [-1, 0, 7])
+def test_resume_feature_refuses_a_stage_outside_1_to_6(stage: int) -> None:
+    with pytest.raises(StatusError):
+        transitions.resume_feature(ACCEPTED, "dark-mode", Track(stage, ()))
+
+
+@pytest.mark.parametrize("name", ["baseline", "scaffold", "adopted", "nonsense"])
+def test_resume_feature_refuses_a_checkpoint_not_in_the_feature_list(
+    name: str,
+) -> None:
+    with pytest.raises(StatusError):
+        transitions.resume_feature(ACCEPTED, "dark-mode", Track(6, (name,)))
+
+
+# --- checkpoint waits for unfinished modules (feature reopen-finished-units) --------------
+
+UNFINISHED = (
+    module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+    module("Counter", ModuleState.IN_PROGRESS, (unit(1),)),
+)
+
+
+def test_checkpoint_app_accepted_refused_while_a_module_is_not_done() -> None:
+    with pytest.raises(StatusError) as caught:
+        transitions.checkpoint(at(6, APP_CPS, UNFINISHED), "app-accepted")
+    assert "Counter is in_progress: finish it first" in reason(caught)
+
+
+def test_checkpoint_app_accepted_names_the_state_of_the_unfinished_module() -> None:
+    mods = (module("Counter", ModuleState.PENDING),)
+    with pytest.raises(StatusError) as caught:
+        transitions.checkpoint(at(6, APP_CPS, mods), "app-accepted")
+    assert "Counter is pending: finish it first" in reason(caught)
+
+
+def test_checkpoint_app_accepted_allowed_when_every_module_is_done() -> None:
+    mods = (module("Store", ModuleState.DONE), module("Counter", ModuleState.DONE))
+    new = transitions.checkpoint(at(6, APP_CPS, mods), "app-accepted")
+    assert "app-accepted" in new.app.checkpoints
+
+
+def test_checkpoint_accepted_refused_while_a_module_is_not_done() -> None:
+    feature = ActiveFeature("dark-mode", Track(6, APP_CPS), ())
+    base = at(6, (*APP_CPS, "app-accepted"), UNFINISHED, feature=feature)
+    with pytest.raises(StatusError) as caught:
+        transitions.checkpoint(base, "accepted")
+    assert "Counter is in_progress: finish it first" in reason(caught)
+
+
+def test_checkpoint_adopted_refused_while_a_module_is_not_done() -> None:
+    base = at(0, modules=UNFINISHED, adoption=Track(6, ()))
+    with pytest.raises(StatusError) as caught:
+        transitions.checkpoint(base, "adopted")
+    assert "Counter is in_progress: finish it first" in reason(caught)
+
+
+def test_checkpoint_other_names_ignore_unfinished_modules() -> None:
+    new = transitions.checkpoint(at(4, APP_CPS[:3], UNFINISHED), "ui-approved")
+    assert new.app.checkpoints == (*APP_CPS[:3], "ui-approved")
+
+
+# --- reopen_unit (feature reopen-finished-units) ------------------------------------------
+
+SCAN = ScanRecord(SAMPLE_TIME, 2, 1, 0, 0)
+
+
+def finished(stage: int = 6, cps: tuple[str, ...] = APP_CPS, **extra: object) -> Status:
+    """Store and Counter done; Counter has two done units and a scan record."""
+    mods = (
+        module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+        replace(
+            module(
+                "Counter",
+                ModuleState.DONE,
+                (unit(1, UnitState.DONE, 2), unit(2, UnitState.DONE, 3)),
+                reference_tests=True,
+            ),
+            scan=SCAN,
+        ),
+    )
+    return at(stage, cps, mods, **extra)
+
+
+def test_reopen_unit_sends_the_unit_back_to_pending_with_one_attempt() -> None:
+    new = transitions.reopen_unit(finished(), "Counter", 1, "reset leaves the count")
+    assert unit_of(new, "Counter", 1) == unit(1, UnitState.PENDING, 1)
+
+
+def test_reopen_unit_leaves_the_other_units_and_modules_alone() -> None:
+    before = finished()
+    new = transitions.reopen_unit(before, "Counter", 1, "why")
+    assert unit_of(new, "Counter", 2) == unit_of(before, "Counter", 2)
+    assert new.modules[0] == before.modules[0]
+
+
+def test_reopen_unit_puts_the_module_in_progress_and_keeps_its_scan() -> None:
+    new = transitions.reopen_unit(finished(), "Counter", 2, "why")
+    counter = new.modules[1]
+    assert counter.state == ModuleState.IN_PROGRESS
+    assert counter.scan == SCAN
+    assert counter.reference_tests is True
+
+
+def test_reopen_unit_never_moves_the_stage_or_checkpoints() -> None:
+    before = finished()
+    new = transitions.reopen_unit(before, "Counter", 1, "why")
+    assert new.app == before.app == Track(6, APP_CPS)
+    assert new.feature is None
+    assert new.adoption is None
+
+
+def test_reopen_unit_accepts_a_reason_with_surrounding_whitespace() -> None:
+    new = transitions.reopen_unit(finished(), "Counter", 1, "  needs a fix \n")
+    assert unit_of(new, "Counter", 1).state == UnitState.PENDING
+
+
+def test_reopen_unit_allows_a_second_unit_of_the_module_in_progress() -> None:
+    once = transitions.reopen_unit(finished(), "Counter", 1, "first")
+    twice = transitions.reopen_unit(once, "Counter", 2, "second")
+    assert unit_of(twice, "Counter", 1).state == UnitState.PENDING
+    assert unit_of(twice, "Counter", 2) == unit(2, UnitState.PENDING, 1)
+    assert twice.modules[1].state == ModuleState.IN_PROGRESS
+
+
+def test_reopen_unit_works_during_the_first_build_before_acceptance() -> None:
+    new = transitions.reopen_unit(finished(5, APP_CPS), "Store", 1, "why")
+    assert new.app == Track(5, APP_CPS)
+    assert unit_of(new, "Store", 1).state == UnitState.PENDING
+
+
+def test_reopen_unit_works_in_feature_mode_on_an_accepted_app() -> None:
+    feature = ActiveFeature("reset-button", Track(6, APP_CPS), ())
+    before = finished(6, (*APP_CPS, "app-accepted"), feature=feature)
+    new = transitions.reopen_unit(before, "Counter", 1, "why")
+    assert new.feature == feature
+    assert new.app == before.app
+    assert unit_of(new, "Counter", 1).state == UnitState.PENDING
+    assert new.modules[1].state == ModuleState.IN_PROGRESS
+
+
+def test_reopen_unit_works_in_adopt_mode() -> None:
+    before = replace(finished(0, ()), adoption=Track(6, ("outline-approved",)))
+    new = transitions.reopen_unit(before, "Store", 1, "why")
+    assert new.adoption == before.adoption
+    assert unit_of(new, "Store", 1).state == UnitState.PENDING
+
+
+def refused_reopen(
+    status: Status, name: str = "Counter", number: int = 1, why: str = "a reason"
+) -> str:
+    with pytest.raises(StatusError) as caught:
+        transitions.reopen_unit(status, name, number, why)
+    return reason(caught)
+
+
+@pytest.mark.parametrize("why", ["", "   ", "\n\t "])
+def test_reopen_unit_refuses_an_empty_reason(why: str) -> None:
+    assert "say why the unit is reopened" in refused_reopen(finished(), why=why)
+
+
+def test_reopen_unit_refuses_on_an_accepted_app_with_no_active_feature() -> None:
+    text = refused_reopen(finished(6, (*APP_CPS, "app-accepted")))
+    assert "the app is accepted: a change now is a feature" in text
+    assert "/bull:feature" in text
+
+
+def test_reopen_unit_refuses_an_unknown_module_with_a_did_you_mean() -> None:
+    assert "did you mean `Counter`?" in refused_reopen(finished(), "counter")
+
+
+def test_reopen_unit_refuses_an_unknown_module_and_lists_the_modules() -> None:
+    text = refused_reopen(finished(), "Nope")
+    assert "Store" in text
+    assert "Counter" in text
+    assert "did you mean" not in text
+
+
+def test_reopen_unit_refuses_an_unknown_unit() -> None:
+    assert "Counter has no unit 9" in refused_reopen(finished(), number=9)
+
+
+@pytest.mark.parametrize(
+    "state", [UnitState.PENDING, UnitState.TESTS, UnitState.CODE, UnitState.BLOCKED]
+)
+def test_reopen_unit_refuses_a_unit_that_is_not_done(state: UnitState) -> None:
+    mods = (
+        module("Counter", ModuleState.DONE, (unit(1, state), unit(2, UnitState.DONE))),
+    )
+    text = refused_reopen(at(6, APP_CPS, mods))
+    assert f"Counter unit 1 is {state.value}; only a done unit can be reopened" in text
+
+
+def test_reopen_unit_refuses_while_another_module_is_in_progress() -> None:
+    mods = (
+        module("Store", ModuleState.IN_PROGRESS, (unit(1, UnitState.TESTS),)),
+        module("Counter", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+    )
+    assert "finish Store first" in refused_reopen(at(6, APP_CPS, mods))
+
+
+@pytest.mark.parametrize(
+    ("name", "number", "why"),
+    [("Counter", 1, ""), ("Nope", 1, "why"), ("Counter", 9, "why")],
+)
+def test_a_refused_reopen_unit_changes_nothing(
+    name: str, number: int, why: str
+) -> None:
+    before = finished()
+    with pytest.raises(StatusError):
+        transitions.reopen_unit(before, name, number, why)
+    assert before == finished()

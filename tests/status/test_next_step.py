@@ -522,3 +522,126 @@ def test_adopt_mode_without_an_adoption_is_refused() -> None:
 def test_feature_mode_without_a_feature_is_refused() -> None:
     with pytest.raises(StatusError):
         next_step_module.next_step(EMPTY, Mode.FEATURE, MockRefs(), None)
+
+
+# --- a reopened unit and the fix branch (feature reopen-finished-units) ------------------
+
+
+def reopened(
+    state: UnitState = UnitState.PENDING, stage: int = 6, name: str = "Store"
+) -> Status:
+    """`name` reopened (in progress) with its first unit in `state`, others done."""
+    mods = (
+        module(
+            name,
+            ModuleState.IN_PROGRESS,
+            (unit(1, state), unit(2, UnitState.DONE)),
+        ),
+        module("Other", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+    )
+    return app(stage, mods)
+
+
+@pytest.mark.parametrize("stage", [5, 6])
+@pytest.mark.parametrize(
+    ("state", "agent"),
+    [
+        (UnitState.PENDING, "test-writer"),
+        (UnitState.TESTS, "code-writer, then gates --fast"),
+        (UnitState.CODE, "reviewer"),
+    ],
+)
+def test_a_module_in_progress_is_named_before_the_stage_text(
+    stage: int, state: UnitState, agent: str
+) -> None:
+    text = step(reopened(state, stage)).text
+    assert text == f"Store unit 1: {agent}"
+
+
+def test_stage_6_with_a_reopened_module_does_not_say_verify() -> None:
+    assert "/bull:verify" not in step(reopened()).text
+
+
+def test_stage_6_with_no_module_in_progress_still_says_verify() -> None:
+    mods = (module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),)
+    assert "/bull:verify" in step(app(6, mods)).text
+
+
+def test_stage_6_with_every_unit_done_on_a_fix_branch_names_merge_and_fixed_tag() -> (
+    None
+):
+    mods = (module("Store", ModuleState.IN_PROGRESS, (unit(1, UnitState.DONE),)),)
+    assert step(app(6, mods)).text == (
+        "Store: coverage triage, full gates, merge fix/Store/1 into main, "
+        "`bull status module Store done`, tag fixed/Store/1"
+    )
+
+
+def test_stage_5_with_every_unit_done_on_a_fix_branch_names_merge_and_fixed_tag() -> (
+    None
+):
+    mods = (module("Store", ModuleState.IN_PROGRESS, (unit(1, UnitState.DONE),)),)
+    text = step(app(5, mods)).text
+    assert "merge fix/Store/1 into main" in text
+    assert text.endswith("`bull status module Store done`, tag fixed/Store/1")
+
+
+def test_the_fixed_tag_follows_the_next_free_fix_number() -> None:
+    refs = MockRefs()
+    refs.fix_number = 3
+    mods = (module("Store", ModuleState.IN_PROGRESS, (unit(1, UnitState.DONE),)),)
+    text = next_step_module.next_step(app(6, mods), Mode.APP, refs, None).text
+    assert "merge fix/Store/3 into main" in text
+    assert text.endswith("tag fixed/Store/3")
+
+
+def test_a_module_without_a_done_tag_keeps_the_module_branch_merge_text() -> None:
+    mods = (module("Counter", ModuleState.IN_PROGRESS, (unit(1, UnitState.DONE),)),)
+    assert step(app(5, mods)).text == (
+        "Counter: coverage triage, full gates, merge module/Counter into main"
+    )
+
+
+def test_a_fix_branch_with_reference_tests_and_no_scan_still_says_scan_first() -> None:
+    mods = (
+        module(
+            "Store",
+            ModuleState.IN_PROGRESS,
+            (unit(1, UnitState.DONE),),
+            reference_tests=True,
+        ),
+    )
+    assert "reference-test scan for Store" in step(app(6, mods)).text
+
+
+def test_no_prefix_on_the_fix_branch_in_progress() -> None:
+    assert not step(reopened(), "fix/Store/1").text.startswith("switch to")
+
+
+def test_prefix_on_another_branch_names_the_fix_branch() -> None:
+    text = step(reopened(UnitState.TESTS), "module/Other").text
+    assert (
+        text
+        == "switch to fix/Store/1, then Store unit 1: code-writer, then gates --fast"
+    )
+
+
+def test_feature_stage_6_names_the_prefixed_fix_branch_and_fixed_tag() -> None:
+    mods = (module("Store", ModuleState.IN_PROGRESS, (unit(1, UnitState.DONE),)),)
+    text = feature_step(feature_status(6, mods, APP_CPS)).text
+    assert text == (
+        "feature dark-mode: Store: coverage triage, full gates, "
+        "merge feature/dark-mode/fix/Store/1 into feature/dark-mode/main, "
+        "`bull status module Store done`, tag feature/dark-mode/fixed/Store/1"
+    )
+
+
+def test_feature_stage_6_names_a_reopened_unit_before_the_feature_command() -> None:
+    mods = (
+        module("Store", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+    )
+    text = feature_step(feature_status(6, mods, APP_CPS), "main").text
+    assert text == (
+        "switch to feature/dark-mode/fix/Store/1, then "
+        "feature dark-mode: Store unit 1: test-writer"
+    )
