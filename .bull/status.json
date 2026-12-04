@@ -353,7 +353,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T02:14:55.211878Z"
       },
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -377,7 +377,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "transitions.py",
             "modules.py",
@@ -385,7 +385,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
