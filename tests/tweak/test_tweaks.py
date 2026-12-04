@@ -131,6 +131,7 @@ class Rig:
         stage: int = 4,
         tweak_open: bool = True,
         accepted: bool = True,
+        app_stage: int | None = None,
     ) -> None:
         from bull.Modules.tweak.tweaks import LiveTweaks
 
@@ -154,7 +155,7 @@ class Rig:
         )
         status = Status(
             format=1,
-            app=Track(6 if accepted else 5, app_cps),
+            app=Track(app_stage or (6 if accepted else 5), app_cps),
             modules=(
                 _module(
                     "display",
@@ -172,7 +173,7 @@ class Rig:
             tweak=sample_tweak() if tweak_open else None,
         )
         self.store = MockStatusStore(status)
-        self.refs = MockRefs(prefix=f"feature/{slug}/")
+        self.refs = MockRefs(prefix=f"feature/{slug}/" if feature else "")
         self.backlog = MockBacklog()
         self.cycle = FakeCycle(self.git, self.store)
         self.look = MockLookFiles()
@@ -255,13 +256,6 @@ def _call(rig: Rig, name: str) -> Any:
 def test_refuses_during_an_adoption(tmp_path: Path, name: str) -> None:
     rig = Rig(tmp_path)
     rig.set_status(adoption=Track(1, ()))
-    call = (lambda: rig.tweaks.start("T")) if name == "start" else _call(rig, name)
-    refused(rig, call)
-
-
-@pytest.mark.parametrize("name", ["start", *COMMANDS])
-def test_refuses_before_the_app_is_accepted(tmp_path: Path, name: str) -> None:
-    rig = Rig(tmp_path, accepted=False)
     call = (lambda: rig.tweaks.start("T")) if name == "start" else _call(rig, name)
     refused(rig, call)
 
@@ -649,7 +643,7 @@ def test_info_is_none_when_no_rounds_are_open(tmp_path: Path) -> None:
     assert Rig(tmp_path, tweak_open=False).tweaks.info() is None
 
 
-def test_info_is_none_outside_a_feature(tmp_path: Path) -> None:
+def test_info_is_none_outside_a_feature_with_no_rounds_open(tmp_path: Path) -> None:
     rig = Rig(tmp_path, feature=False, tweak_open=False)
     assert rig.tweaks.info() is None
 
@@ -895,3 +889,201 @@ def test_discard_refuses_a_dirty_tree(tmp_path: Path) -> None:
     rig.git.clean = False
     refused(rig, rig.tweaks.discard, "commit the round with `bull tweak round` first")
     assert rig.current_text(BOARD) == "new board"
+
+
+# --- the first build (no feature, before app-accepted; widened 2026-12-03) -------------
+
+
+def _first_build_rig(tmp_path: Path, *, stage: int = 4, tweak_open: bool = True) -> Rig:
+    rig = Rig(
+        tmp_path,
+        feature=False,
+        accepted=False,
+        app_stage=stage,
+        tweak_open=tweak_open,
+    )
+    rig.git.branch = "main"
+    return rig
+
+
+def test_first_build_start_opens_the_rounds_on_the_trunk_and_commits(
+    tmp_path: Path,
+) -> None:
+    rig = _first_build_rig(tmp_path, tweak_open=False)
+    info = rig.tweaks.start()
+    assert ("open_tweak", (HEAD0, "app")) in rig.store.calls
+    assert rig.commits() == ["chore: tweak rounds open"]
+    assert info == TweakInfo(None, "app", False, HEAD0, (), ())
+    assert rig.backlog.calls == []
+    assert rig.cycle.calls == []
+
+
+def test_first_build_start_refuses_a_title(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path, tweak_open=False)
+    error = refused(
+        rig,
+        lambda: rig.tweaks.start("Bolder board"),
+        "a stand-alone tweak needs an accepted app",
+    )
+    assert "bull tweak start" in error.fix
+
+
+def test_first_build_start_needs_the_trunk(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path, tweak_open=False)
+    rig.git.branch = "other"
+    rig.git.branches.add("other")
+    refused(rig, rig.tweaks.start, "switch to main first")
+
+
+def test_first_build_start_refuses_a_dirty_tree(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path, tweak_open=False)
+    rig.git.clean = False
+    refused(rig, rig.tweaks.start, "commit first")
+
+
+def test_first_build_start_passes_on_the_status_stage_refusal(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path, stage=5, tweak_open=False)
+    rig.store.error = StatusError("tweak rounds need stage 4 or 6")
+    with pytest.raises(StatusError, match="stage 4"):
+        rig.tweaks.start()
+    assert rig.commits() == []
+
+
+def test_first_build_start_refuses_when_rounds_are_already_open(
+    tmp_path: Path,
+) -> None:
+    rig = _first_build_rig(tmp_path)
+    refused(rig, rig.tweaks.start, "tweak rounds are already open")
+
+
+def test_after_acceptance_start_without_a_title_is_still_refused(
+    tmp_path: Path,
+) -> None:
+    rig = _standalone_start_rig(tmp_path)
+    refused(rig, rig.tweaks.start, "give a title for a stand-alone tweak")
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+def test_first_build_commands_need_the_trunk(tmp_path: Path, name: str) -> None:
+    rig = _first_build_rig(tmp_path)
+    rig.git.branch = "other"
+    rig.git.branches.add("other")
+    refused(rig, _call(rig, name), "switch to main first")
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+def test_first_build_commands_need_open_rounds(tmp_path: Path, name: str) -> None:
+    rig = _first_build_rig(tmp_path, tweak_open=False)
+    error = refused(rig, _call(rig, name), "no tweak rounds are open")
+    assert "bull tweak start" in error.fix
+
+
+def test_first_build_round_commits_without_a_slug(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path)
+    rig.git.dirty = [BOARD]
+    info = rig.tweaks.round("bold title")
+    assert rig.commits() == ["tweak: bold title"]
+    assert info.slug is None
+    assert info.standalone is False
+
+
+def test_first_build_undo_commits_without_a_slug(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path)
+    rig.git.changed = [BOARD]
+    rig.write(BOARD, "new board")
+    rig.git.files_at[(ROUND2_BEFORE, BOARD)] = "old board"
+    what = sample_tweak().rounds[-1].what
+    info = rig.tweaks.undo()
+    assert rig.commits() == [f"tweak: undo {what}"]
+    assert info.slug is None
+
+
+def test_first_build_restart_commits_without_a_slug(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path)
+    rig.git.changed = [BOARD]
+    rig.write(BOARD, "new board")
+    rig.git.files_at[(START, BOARD)] = "old board"
+    info = rig.tweaks.restart()
+    assert rig.commits() == ["tweak: start over"]
+    assert info.rounds == ()
+    assert info.slug is None
+
+
+def test_first_build_info_has_no_slug_and_is_not_standalone(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path)
+    rig.git.changed = [BOARD, LEGEND, OUTLINE]
+    assert rig.tweaks.info() == TweakInfo(
+        None, "app", False, START, sample_tweak().rounds, (BOARD, LEGEND)
+    )
+
+
+def test_first_build_accept_reopens_units_and_leaves_the_memo_unchanged(
+    tmp_path: Path,
+) -> None:
+    rig = _first_build_rig(tmp_path)
+    rig.git.changed = [BOARD, LEGEND, OUTLINE]
+    memo_before = rig.files.texts[rig.app.memo_file]
+    done = rig.tweaks.accept()
+    assert done.slug is None
+    assert done.touched == (BOARD, LEGEND)
+    assert done.reopened == {"display": (2,)}
+    reopens = [a for n, a in rig.store.calls if n == "reopen"]
+    assert reopens == [("display", ("Views/board.fx", "Views/legend.fx"))]
+    assert rig.files.texts[rig.app.memo_file] == memo_before
+    assert not [n for n, _ in rig.files.calls if n == "write_atomic"]
+    assert ("close_tweak", ()) in rig.store.calls
+    assert rig.commits() == ["chore: tweak accepted"]
+
+
+def test_first_build_accept_at_stage_6_goes_back_to_stage_5(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path, stage=6)
+    rig.git.changed = [BOARD]
+    done = rig.tweaks.accept()
+    assert ("set_stage", (5,)) in rig.store.calls
+    assert [n for n, _ in rig.store.calls if n == "checkpoint"] == []
+    assert done.stage == 5
+
+
+def test_first_build_accept_at_stage_4_keeps_the_stage(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path, stage=4)
+    rig.git.changed = [BOARD]
+    done = rig.tweaks.accept()
+    assert [n for n, _ in rig.store.calls if n in ("set_stage", "checkpoint")] == []
+    assert done.stage == 4
+
+
+def test_first_build_accept_refusal_names_init_modules_replace(
+    tmp_path: Path,
+) -> None:
+    rig = _first_build_rig(tmp_path)
+    new = f"{SRC}/Modules/display/Views/other.fx"
+    rig.git.changed = [BOARD, new]
+    error = refused(rig, rig.tweaks.accept, new)
+    text = error.message + error.fix
+    assert "bull status init-modules --replace" in text
+    assert "bull feature plan" not in text
+
+
+def test_first_build_discard_reverts_and_returns_none(tmp_path: Path) -> None:
+    rig = _first_build_rig(tmp_path)
+    rig.git.changed = [BOARD, LEGEND, LOGIC]
+    rig.write(BOARD, "new board")
+    rig.write(LEGEND, "new legend")
+    rig.git.files_at[(START, BOARD)] = "old board"
+    assert rig.tweaks.discard() is None
+    assert rig.current_text(BOARD) == "old board"
+    assert rig.current_text(LEGEND) is None
+    assert rig.store.status.tweak is None
+    assert rig.commits() == ["tweak: discard"]
+    assert [n for n, _ in rig.git.calls if n == "switch"] == []
+    assert rig.cycle.calls == []
+
+
+def test_info_is_none_with_open_rounds_after_acceptance_and_no_feature(
+    tmp_path: Path,
+) -> None:
+    rig = Rig(tmp_path, feature=False, accepted=True, tweak_open=True)
+    rig.git.branch = "main"
+    assert rig.store.status.tweak is not None
+    assert rig.tweaks.info() is None
+    rig.assert_untouched()

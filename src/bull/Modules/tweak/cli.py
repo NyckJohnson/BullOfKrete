@@ -33,10 +33,15 @@ def register(
 
     def run_start(args: argparse.Namespace, out: TextIO) -> int:
         info = tweaks().start(args.title, args.part)
-        out.write(
-            f"Tweak rounds open: {info.slug} on feature/{info.slug}/main "
-            f"(part {info.part})\n"
-        )
+        if info.slug is None:
+            out.write(
+                f"Tweak rounds open: the first build, on the trunk (part {info.part})\n"
+            )
+        else:
+            out.write(
+                f"Tweak rounds open: {info.slug} on feature/{info.slug}/main "
+                f"(part {info.part})\n"
+            )
         return 0
 
     start = leaf("start", "Open tweak rounds", run_start)
@@ -75,7 +80,7 @@ def register(
     leaf("accept", "Accept the rounds and reopen their units", run_accept)
 
     def run_discard(args: argparse.Namespace, out: TextIO) -> int:
-        out.write(f"Discarded the tweak rounds of {tweaks().discard()}.\n")
+        out.write(f"Discarded the tweak rounds of {_owner(tweaks().discard())}.\n")
         return 0
 
     leaf("discard", "Put everything back and close the rounds", run_discard)
@@ -96,6 +101,11 @@ def register(
     )
 
 
+def _owner(slug: str | None) -> str:
+    """The feature slug, or "the first build" when there is none."""
+    return slug if slug is not None else "the first build"
+
+
 def _rounds(info: TweakInfo) -> str:
     count = len(info.rounds)
     return f"{count} round{'' if count == 1 else 's'}"
@@ -108,7 +118,7 @@ def _files(label: str, paths: Sequence[str]) -> str:
 
 
 def _accepted_text(done: TweakAccepted) -> str:
-    lines = [f"Accepted the tweak rounds of {done.slug} (stage {done.stage})."]
+    lines = [f"Accepted the tweak rounds of {_owner(done.slug)} (stage {done.stage})."]
     text = "\n".join(lines) + "\n" + _files("Touched", done.touched)
     if done.reopened:
         text += "Reopened:\n" + "".join(
@@ -123,10 +133,12 @@ def _accepted_text(done: TweakAccepted) -> str:
 
 
 def _status_text(info: TweakInfo) -> str:
-    kind = "stand-alone" if info.standalone else "inside the feature"
-    text = (
-        f"Tweak {info.slug} ({kind}), part {info.part}, started at {info.start[:7]}\n"
-    )
+    if info.slug is None:
+        head = "Tweak in the first build"
+    else:
+        kind = "stand-alone" if info.standalone else "inside the feature"
+        head = f"Tweak {info.slug} ({kind})"
+    text = f"{head}, part {info.part}, started at {info.start[:7]}\n"
     if info.rounds:
         text += "Rounds:\n" + "".join(
             f"  {n}. {r.what}\n" for n, r in enumerate(info.rounds, start=1)
