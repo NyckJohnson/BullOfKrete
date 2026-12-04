@@ -981,6 +981,17 @@ def test_reopen_unit_refuses_while_another_module_is_in_progress() -> None:
     assert "finish Store first" in refused_reopen(at(6, APP_CPS, mods))
 
 
+def test_reopen_unit_hints_to_reopen_it_once_the_other_module_is_done() -> None:
+    mods = (
+        module("Store", ModuleState.IN_PROGRESS, (unit(1, UnitState.TESTS),)),
+        module("Counter", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+    )
+    with pytest.raises(StatusError) as caught:
+        transitions.reopen_unit(at(6, APP_CPS, mods), "Counter", 1, "a reason")
+    assert "reopen it once Store is done" in caught.value.fix
+    assert "reopen this unit once it is done" not in caught.value.fix
+
+
 @pytest.mark.parametrize(
     ("name", "number", "why"),
     [("Counter", 1, ""), ("Nope", 1, "why"), ("Counter", 9, "why")],
