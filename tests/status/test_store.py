@@ -924,6 +924,7 @@ def test_pause_with_a_naive_clock_time_is_saved_as_utc_with_z() -> None:
 # --- feature tweak-flow ---
 
 TWEAK_CPS = ("outline-approved", "setup", "skeleton")
+APP_CPS_BEFORE_ACCEPT = ("outline-approved", "setup", "skeleton")
 
 
 def with_feature(stage: int, cps: tuple[str, ...] = ()) -> Status:
@@ -932,7 +933,7 @@ def with_feature(stage: int, cps: tuple[str, ...] = ()) -> Status:
 
 def open_env(status: Status | None = None) -> Env:
     env = Env()
-    env.seed(status if status is not None else accepted())
+    env.seed(status if status is not None else with_feature(4, TWEAK_CPS))
     env.store.open_tweak("abc", "app")
     return env
 
@@ -980,9 +981,9 @@ def test_start_feature_tweak_refused_with_a_feature_active() -> None:
     assert env.status_writes() == []
 
 
-def test_open_tweak_with_no_feature_sets_an_empty_tweak_and_persists() -> None:
+def test_open_tweak_in_the_first_build_sets_an_empty_tweak_and_persists() -> None:
     env = Env()
-    env.seed(accepted())
+    env.seed(replace(accepted(), app=Track(4, APP_CPS_BEFORE_ACCEPT)))
     result = env.store.open_tweak("abc", "app")
     assert result.tweak == Tweak("abc", "app", ())
     assert model.status_from_json(env.on_disk()).tweak == Tweak("abc", "app", ())
@@ -1026,9 +1027,9 @@ def test_open_tweak_is_refused_at_other_feature_stages(stage: int) -> None:
     assert env.status_writes() == []
 
 
-def test_open_tweak_is_refused_before_app_accepted() -> None:
+def test_open_tweak_is_refused_at_a_first_build_stage_other_than_4_or_6() -> None:
     env = Env()
-    env.seed(sample_status())
+    env.seed(replace(sample_status(), app=Track(5, APP_CPS_BEFORE_ACCEPT)))
     with pytest.raises(StatusError):
         env.store.open_tweak("abc", "app")
     assert env.status_writes() == []

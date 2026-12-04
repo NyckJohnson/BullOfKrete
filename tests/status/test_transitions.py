@@ -775,9 +775,27 @@ def test_start_feature_tweak_refused_while_another_is_active() -> None:
         transitions.start_feature(with_feature(2), "bolder", tweak=True)
 
 
-def test_open_tweak_with_no_feature_sets_an_empty_tweak() -> None:
-    new = transitions.open_tweak(ACCEPTED, "abc123", "app")
+@pytest.mark.parametrize("stage", [4, 6])
+def test_open_tweak_with_no_feature_before_app_accepted_sets_an_empty_tweak(
+    stage: int,
+) -> None:
+    new = transitions.open_tweak(at(stage, APP_CPS), "abc123", "app")
     assert new.tweak == Tweak("abc123", "app", ())
+
+
+@pytest.mark.parametrize("stage", [1, 2, 3, 5])
+def test_open_tweak_with_no_feature_refused_at_other_app_stages(stage: int) -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(at(stage, ("outline-approved",)), "abc123", "app")
+    text = reason(error)
+    assert "tweaks run at the prototype stage (4) or verify (6)" in text
+    assert str(stage) in text
+
+
+def test_open_tweak_with_no_feature_after_app_accepted_needs_a_feature() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(ACCEPTED, "abc123", "app")
+    assert 'bull tweak start "<Title>"' in reason(error)
 
 
 @pytest.mark.parametrize(
@@ -805,11 +823,6 @@ def test_open_tweak_refused_at_stage_6_once_the_feature_is_accepted() -> None:
     assert "tweaks run at a feature's prototype stage (4) or verify (6)" in reason(
         error
     )
-
-
-def test_open_tweak_refused_before_app_accepted() -> None:
-    with pytest.raises(StatusError):
-        transitions.open_tweak(at(6, APP_CPS), "abc123", "app")
 
 
 def test_open_tweak_refused_during_an_adoption() -> None:
