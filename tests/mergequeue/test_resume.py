@@ -452,21 +452,27 @@ def test_refuses_when_the_branch_backlog_has_no_item_for_the_slug() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stage", "checkpoints"),
+    ("stage", "checkpoints", "fragments"),
     [
-        (0, CHECKPOINTS),
-        (7, CHECKPOINTS),
-        (6, (*CHECKPOINTS, "not-a-checkpoint")),
-        (6, (*CHECKPOINTS, "accepted")),
+        (0, CHECKPOINTS, ("0", ".bull/status.json")),
+        (7, CHECKPOINTS, ("7", ".bull/status.json")),
+        (
+            6,
+            (*CHECKPOINTS, "not-a-checkpoint"),
+            ("not-a-checkpoint", ".bull/status.json"),
+        ),
+        (6, (*CHECKPOINTS, "accepted"), ("bull queue fix",)),
     ],
     ids=["stage-0", "stage-7", "unknown-checkpoint", "accepted-checkpoint"],
 )
 def test_refuses_an_invalid_or_accepted_feature_track_before_any_change(
-    stage: int, checkpoints: tuple[str, ...]
+    stage: int, checkpoints: tuple[str, ...], fragments: tuple[str, ...]
 ) -> None:
     rig = Rig(stage=stage, checkpoints=checkpoints)
-    with pytest.raises(BullError):
+    with pytest.raises(BullError) as e:
         rig.resume()
+    for fragment in fragments:
+        assert fragment in refusal(e)
     assert rig.backlog.backlog[0].state is ItemState.ABANDONED
     assert not [c for c in rig.backlog.calls if c[0] == "set_state"]
     assert not [c for c in rig.store.calls if c[0] == "resume_feature"]
