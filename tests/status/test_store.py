@@ -949,8 +949,16 @@ TWEAK_CPS = ("outline-approved", "setup", "skeleton")
 APP_CPS_BEFORE_ACCEPT = ("outline-approved", "setup", "skeleton")
 
 
+def all_done(status: Status) -> Status:
+    """`status` with no module in progress (open_tweak refuses one that is)."""
+    mods = tuple(replace(m, state=ModuleState.DONE) for m in status.modules)
+    return replace(status, modules=mods)
+
+
 def with_feature(stage: int, cps: tuple[str, ...] = ()) -> Status:
-    return replace(accepted(), feature=ActiveFeature("one", Track(stage, cps), ()))
+    return replace(
+        all_done(accepted()), feature=ActiveFeature("one", Track(stage, cps), ())
+    )
 
 
 def open_env(status: Status | None = None) -> Env:
@@ -1005,7 +1013,7 @@ def test_start_feature_tweak_refused_with_a_feature_active() -> None:
 
 def test_open_tweak_in_the_first_build_sets_an_empty_tweak_and_persists() -> None:
     env = Env()
-    env.seed(replace(accepted(), app=Track(4, APP_CPS_BEFORE_ACCEPT)))
+    env.seed(replace(all_done(accepted()), app=Track(4, APP_CPS_BEFORE_ACCEPT)))
     result = env.store.open_tweak("abc", "app")
     assert result.tweak == Tweak("abc", "app", ())
     assert model.status_from_json(env.on_disk()).tweak == Tweak("abc", "app", ())
