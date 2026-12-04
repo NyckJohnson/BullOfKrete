@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from bull.Modules.features.Contracts import Backlog, FeatureCycle, Idea
+from bull.Modules.features.Contracts import Backlog, FeatureCycle, Idea, IdeaReader
 from bull.Modules.foundation.Contracts import AppLayout, BullError, Files
 from bull.Modules.gitrepo.Contracts import Git
 from bull.Modules.parts.Contracts import Part, Parts
@@ -82,6 +82,7 @@ class LiveTweaks(Tweaks):
         look: LookFiles,
         parts: Parts,
         settings: Settings,
+        ideas: IdeaReader,
     ) -> None:
         self.app = app
         self.git = git
@@ -93,6 +94,7 @@ class LiveTweaks(Tweaks):
         self.look = look
         self.parts = parts
         self.settings = settings
+        self.ideas = ideas
 
     # --- commands ----------------------------------------------------------------------
 
@@ -145,13 +147,26 @@ class LiveTweaks(Tweaks):
                     "give a title for a stand-alone tweak",
                     'run `bull tweak start "<Title>"`',
                 )
+            title = title.strip()
             self._require_trunk()
             self._require_clean_for_start()
-            item = self.backlog.add(
-                Idea(title.strip(), "Stand-alone tweak."), False, True
-            )
-            slug, standalone = item.slug, True
-            self.cycle.start(slug, None, True)
+            # The slug comes from the features module's rule, over every slug the
+            # backlog holds (any state), so a taken name gets its `-2`/`-3` suffix.
+            new_slug = self.ideas.slug(title, {i.slug for i in self.backlog.items()})
+            if not new_slug:
+                raise BullError(
+                    "give the tweak a title with letters or digits",
+                    'run `bull tweak start "<Title>"` with a title that has letters '
+                    "or digits",
+                )
+            self._require_no_feature_branch(new_slug)
+            # Every refusal is checked; now write. The queued item (backlog and brief)
+            # is committed first so that `FeatureCycle.start` finds a clean tree.
+            self.backlog.add(Idea(title, "Stand-alone tweak."), False, True)
+            slug, standalone = new_slug, True
+            self.git.commit_all(root, f"docs: queue feature {new_slug}")
+            self.cycle.start(new_slug, None, True)
+            # The rounds start at the head on the feature branch, after the start.
             head = self._head()
             self.store.open_tweak(head, chosen.name)
         self.git.commit_all(root, f"{_scope('chore', slug)}: tweak rounds open")
@@ -320,6 +335,14 @@ class LiveTweaks(Tweaks):
         if self.git.current_branch(self.app.root) != trunk:
             raise BullError(
                 f"switch to {trunk} first", f"run `git switch {trunk}`, then again"
+            )
+
+    def _require_no_feature_branch(self, slug: str) -> None:
+        branch = f"feature/{slug}/main"
+        if self.git.branch_exists(self.app.root, branch):
+            raise BullError(
+                f"the branch {branch} already exists",
+                "give the tweak another title, or remove the old branch",
             )
 
     def _require_clean(self) -> None:
