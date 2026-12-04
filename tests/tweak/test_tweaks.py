@@ -296,6 +296,19 @@ def test_needs_the_feature_branch(tmp_path: Path, name: str) -> None:
 def _standalone_start_rig(tmp_path: Path) -> Rig:
     rig = Rig(tmp_path, feature=False, tweak_open=False)
     rig.git.branch = "main"
+    real_add = rig.backlog.add
+
+    def add(idea: Idea, top: bool = False, tweak: bool = False) -> Any:
+        # like the real Backlog.add: the returned item carries the slug it chose, a
+        # suffix when the base slug is taken by any item
+        taken = {i.slug for i in rig.backlog.backlog}
+        base = idea.title.lower().replace(" ", "-")
+        slug, n = base, 2
+        while slug in taken:
+            slug, n = f"{base}-{n}", n + 1
+        return replace(real_add(idea, top, tweak), slug=slug)
+
+    rig.backlog.add = add  # type: ignore[method-assign]
     return rig
 
 
@@ -376,13 +389,21 @@ def test_standalone_start_refuses_an_existing_feature_branch_before_any_write(
     refused(rig, lambda: rig.tweaks.start("Bolder board"))
 
 
-def test_standalone_start_takes_the_slug_from_the_idea_reader(tmp_path: Path) -> None:
+def test_standalone_start_uses_the_slug_the_backlog_add_returns(tmp_path: Path) -> None:
     rig = _standalone_start_rig(tmp_path)
     rig.ideas.slug = lambda title, taken: "from-the-reader"  # type: ignore[method-assign]
+    real_add = rig.backlog.add
+
+    def add(idea: Idea, top: bool = False, tweak: bool = False) -> Any:
+        return replace(real_add(idea, top, tweak), slug="from-the-backlog")
+
+    rig.backlog.add = add  # type: ignore[method-assign]
     info = rig.tweaks.start("Bolder board")
-    assert info.slug == "from-the-reader"
-    assert rig.cycle.calls == [("start", ("from-the-reader", None, True))]
-    assert rig.commits()[0] == "docs: queue feature from-the-reader"
+    assert info.slug == "from-the-backlog"
+    assert rig.cycle.calls == [("start", ("from-the-backlog", None, True))]
+    assert rig.commits()[0] == "docs: queue feature from-the-backlog"
+    assert rig.commits()[1] == "chore(from-the-backlog): tweak rounds open"
+    assert rig.git.branch == "feature/from-the-backlog/main"
 
 
 def test_standalone_start_computes_the_slug_over_every_backlog_slug(
@@ -901,15 +922,17 @@ def test_accept_of_a_standalone_tweak_approves_the_ui_and_goes_to_stage_5(
     assert done.stage == 5
 
 
-def test_accept_inside_a_feature_at_stage_6_goes_back_to_stage_5(
+def test_accept_inside_a_feature_at_stage_6_keeps_the_stage(
     tmp_path: Path,
 ) -> None:
     rig = Rig(tmp_path, standalone=False, stage=6)
     rig.git.changed = [BOARD]
     done = rig.tweaks.accept()
-    assert ("set_stage", (5,)) in rig.store.calls
-    assert [n for n, _ in rig.store.calls if n == "checkpoint"] == []
-    assert done.stage == 5
+    assert [n for n, _ in rig.store.calls if n in ("set_stage", "checkpoint")] == []
+    assert [a for n, a in rig.store.calls if n == "reopen"] == [
+        ("display", ("Views/board.fx",))
+    ]
+    assert done.stage == 6
 
 
 def test_accept_inside_a_feature_at_stage_4_keeps_the_stage(tmp_path: Path) -> None:
@@ -1176,13 +1199,15 @@ def test_first_build_accept_reopens_units_and_leaves_the_memo_unchanged(
     assert rig.commits() == ["chore: tweak accepted"]
 
 
-def test_first_build_accept_at_stage_6_goes_back_to_stage_5(tmp_path: Path) -> None:
+def test_first_build_accept_at_stage_6_keeps_the_stage(tmp_path: Path) -> None:
     rig = _first_build_rig(tmp_path, stage=6)
     rig.git.changed = [BOARD]
     done = rig.tweaks.accept()
-    assert ("set_stage", (5,)) in rig.store.calls
-    assert [n for n, _ in rig.store.calls if n == "checkpoint"] == []
-    assert done.stage == 5
+    assert [n for n, _ in rig.store.calls if n in ("set_stage", "checkpoint")] == []
+    assert [a for n, a in rig.store.calls if n == "reopen"] == [
+        ("display", ("Views/board.fx",))
+    ]
+    assert done.stage == 6
 
 
 def test_first_build_accept_at_stage_4_keeps_the_stage(tmp_path: Path) -> None:
