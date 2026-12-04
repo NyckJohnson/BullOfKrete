@@ -97,3 +97,14 @@ widened the same day to the first build's prototype stage and verify).
   against shell writes during rounds (the hook covers edits only, as test protection does today);
   multi-part apps get per-part globs but no tweak spanning parts in one round.
 
+
+## Set aside (2026-12-03)
+
+Abandoned by the human at verify, to be resumed once `reopen-finished-units` (which now includes
+resuming a set-aside feature) is merged. Where it stopped: stage 5 complete and `bull gates --all`
+passed at 1d24821; mocks-check clean; journeys 1–15 pass. Journey 16's test
+(tests/journey/test_j16_tweak.py) is committed and 3 of its 7 tests fail: a stand-alone
+`bull tweak start "<Title>"` adds the backlog item, then the feature start refuses the dirty tree.
+The memo fix is approved and committed (tweak `start`: commit `docs: queue feature <slug>` before
+`FeatureCycle.start`; decisions log 2026-12-03). Still to do on resume: reopen tweak unit 3
+(tweaks.py), run its Stage 5 loop, rerun `bull gates --journeys`, then app-review, fixes, hands-on.
