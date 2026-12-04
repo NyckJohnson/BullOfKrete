@@ -273,7 +273,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "tests"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -284,7 +284,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "tests"
+          "state": "done"
         },
         {
           "attempts": 2,
