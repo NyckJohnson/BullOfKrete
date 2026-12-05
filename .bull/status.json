@@ -1500,7 +1500,11 @@
       ]
     }
   ],
-  "pause": null,
+  "pause": {
+    "reason": "weekly usage 95%: plugin_text units 2 and 9 at code, review next",
+    "since": "2026-12-05T00:00:19.781959Z",
+    "unit": "plugin_text unit 2"
+  },
   "plan": null,
   "stage": 6,
   "waiting": null
