@@ -99,15 +99,18 @@ When the human accepts the look:
 Then:
 
 - **Inside a feature**: continue `/bull:feature` at the feature's stage. At stage 4, the prototype
-  goes on. At verify, accept moves the feature back to stage 5: the reopened units go through the
-  Stage 5 loop first, then verify continues.
+  goes on. At verify, the feature stays at stage 6: each reopened module is rebuilt as the
+  orchestrator's **Fixing a finished module** says (a fix branch from `feature/<slug>/main`, the unit
+  loop for its reopened units, the merge, the fixed tag), one after another. Briefs add
+  `CHANGE: <slug>`, and the rounds' list (from the `tweak(<slug>): …` commits) as the agreed
+  scope. Then verify continues with `/bull:feature`.
 - **In the first build**: at the prototype stage, continue `/bull:prototype`: nothing is built
-  yet, so the reopened units simply wait for stage 5. At verify, accept moves the app back to
-  stage 5:
-  1. Run the Stage 5 loop for the reopened units, as `/bull:build` does. Briefs have no `CHANGE:`
-     line; give the rounds' list (from the `tweak: …` commits) as the agreed scope.
-  2. Run `bull gates --all` on the trunk.
-  3. Continue `/bull:verify`.
+  yet, so the reopened units simply wait for stage 5. At verify, the app stays at stage 6:
+  1. Rebuild each reopened module as the orchestrator's **Fixing a finished module** says (a fix
+     branch from the trunk, the unit loop for its reopened units, the merge, the fixed tag), one
+     after another. Briefs have no `CHANGE:` line; give the rounds' list (from the
+     `tweak: …` commits) as the agreed scope.
+  2. Continue `/bull:verify`.
 - **Stand-alone**: accept records `ui-approved` and moves the feature to stage 5.
   1. If accept reopened no unit (only files outside the modules), skip the Stage 5 loop and go on
      to the short verify. Otherwise run the Stage 5 loop for the reopened units, as `/bull:build` does. Briefs add
