@@ -358,8 +358,10 @@ rounds in one of three ways: inside the active feature (stage 4, or stage 6 befo
 with `bull tweak start`; stand-alone as a short feature of its own with
 `bull tweak start "<Title>"`; or in the first build at stage 4 (prototype) or stage 6 (verify,
 before `app-accepted`) with `bull tweak start` on the trunk, with no title. `bull tweak accept`
-reopens the units that hold the touched files, and they run the normal Stage 5 loop (in the first
-build's stage 4, when stage 5 comes). The `/bull:tweak` command has the steps.
+reopens the units that hold the touched files. At stage 4 they run the normal Stage 5 loop (in the
+first build, when stage 5 comes). At verify the stage stays 6, and each reopened module is rebuilt
+as **Fixing a finished module** says, one after another. A stand-alone tweak runs the Stage 5 loop.
+The `/bull:tweak` command has the steps.
 
 ## Adopting an existing app
 

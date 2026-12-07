@@ -1002,6 +1002,17 @@ def test_tweaks_paragraph_names_the_first_build_as_a_way_to_start() -> None:
     has_all(para, "first build", "stage 4", "stage 6", "bull tweak start")
 
 
+def test_tweaks_paragraph_says_at_verify_each_reopened_module_is_rebuilt_as_fixing_a_finished_module() -> (
+    None
+):
+    text = section(r"feature cycle")
+    i = text.lower().find("**tweaks.**")
+    assert i >= 0, "no Tweaks paragraph"
+    end = text.find("\n\n", i)
+    para = text[i : end if end >= 0 else len(text)]
+    has_all(para, "verify", "fixing a finished module")
+
+
 def test_safeguards_name_the_look_file_hook() -> None:
     has_all(
         section(r"safeguards"),

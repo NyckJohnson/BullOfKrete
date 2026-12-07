@@ -88,14 +88,38 @@ def test_first_build_prototype_accept_continues_prototype() -> None:
     in_order("first build", "prototype", "/bull:prototype")
 
 
-def test_first_build_verify_accept_runs_stage_5_then_gates_all_then_verify() -> None:
-    in_order(
-        "first build",
-        "verify",
-        "stage 5 loop",
-        "bull gates --all",
-        "/bull:verify",
+def _bullet(start: str, end: str) -> str:
+    norm = _norm(_body())
+    i = norm.find(start)
+    assert i >= 0, f"tweak: no {start!r}"
+    j = norm.find(end, i + len(start))
+    return norm[i : j if j >= 0 else len(norm)]
+
+
+def test_first_build_verify_accept_keeps_stage_6_and_rebuilds_as_fixing_a_finished_module() -> (
+    None
+):
+    bullet = _bullet("**in the first build**", "**stand-alone**")
+    for t in ("verify", "stage 6", "fixing a finished module", "/bull:verify"):
+        assert t in bullet, f"missing {t!r}"
+    assert bullet.index("fixing a finished module") < bullet.index("/bull:verify")
+    assert "back to stage 5" not in bullet
+    assert "stage 5 loop" not in bullet
+
+
+def test_first_build_verify_accept_has_no_gates_all_step() -> None:
+    assert "bull gates --all" not in _bullet(
+        "**in the first build**", "**stand-alone**"
     )
+
+
+def test_first_build_verify_accept_names_fix_branch_merge_and_fixed_tag_one_after_another() -> (
+    None
+):
+    bullet = _bullet("**in the first build**", "**stand-alone**")
+    assert "one after another" in bullet
+    for t in ("fix branch", "merge", "fixed"):
+        assert t in bullet, f"missing {t!r}"
 
 
 def test_first_build_new_file_goes_in_a_new_unit_then_init_modules_replace() -> None:
@@ -161,8 +185,15 @@ def test_after_accept_inside_a_feature_continues_bull_feature() -> None:
     has_all("/bull:feature", "inside a feature")
 
 
-def test_inside_feature_at_verify_reopened_units_go_through_stage_5_first() -> None:
-    has_all("verify", "reopened units", "stage 5")
+def test_inside_feature_at_verify_stage_stays_6_and_modules_are_rebuilt_as_fixing_a_finished_module() -> (
+    None
+):
+    bullet = _bullet("**inside a feature**", "**in the first build**")
+    for t in ("verify", "stage 6", "fixing a finished module", "one after another"):
+        assert t in bullet, f"missing {t!r}"
+    assert "back to stage 5" not in bullet
+    assert "fix branch" in bullet and "fixed" in bullet
+    assert "merge" in bullet
 
 
 def test_standalone_runs_stage_5_loop_with_change_slug_and_rounds_as_scope() -> None:

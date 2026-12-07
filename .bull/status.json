@@ -946,7 +946,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -1024,7 +1024,7 @@
           ],
           "kind": "code",
           "number": 9,
-          "state": "pending"
+          "state": "done"
         }
       ]
     },
