@@ -24,4 +24,20 @@ queue. Carried over (decided 2026-11-28, confirm at this feature's discuss):
   the branch stays queued and the morning report asks.
 - Out of scope: waking the Mac; phone notifications; pushing (push-after-merge).
 
+Discuss (human, 2026-12-07; feature started `--from tweak-flow`, since both change the status
+contract, next_step, the plugin text and the cli wiring):
+
+1. **Working copy.** The human always works on a branch that can be set aside and brought back, so
+   an active feature or a dirty feature branch does not stop the night: the night run sets it aside,
+   does its work, and brings it back. A dirty trunk is a bigger problem: the night stops for that
+   app, and the morning report asks the human to sort it out.
+2. **Usage.** A headless session doesn't write `usage.json` (only the status line does). The night
+   starts only if the last recorded sample checks OK (a passed reset counts as 0%, as today), and a
+   setting caps the night's AI work; reaching the cap, or a usage limit, stops the night and the
+   report says so.
+3. **Fixes are in scope**, as carried over.
+4. **Several apps.** One machine-wide launchd job; `bull queue schedule on|off` opts an app in or
+   out; at the set hour it runs the opted-in apps one after the other, each with its own morning
+   report. An app whose night updates a copy of bull itself runs last.
+
 ## Agreed scope
