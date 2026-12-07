@@ -39,5 +39,12 @@ contract, next_step, the plugin text and the cli wiring):
 4. **Several apps.** One machine-wide launchd job; `bull queue schedule on|off` opts an app in or
    out; at the set hour it runs the opted-in apps one after the other, each with its own morning
    report. An app whose night updates a copy of bull itself runs last.
+5. **Setting a feature aside** (follow-up A): the night run merges *and* fixes with a feature
+   active: it stashes uncommitted work, parks the feature's status, switches to the trunk, and
+   afterwards brings branch, status and stash back exactly as they were; if bringing it back fails
+   it stops and leaves the stash and a note in the report.
+6. **Apps that update bull** (follow-up B): an app setting (e.g. `night.after_merge = "uv tool
+   install --reinstall ."`) marks such an app; apps with it set run last, and the command runs once
+   after their night's merges.
 
 ## Agreed scope
