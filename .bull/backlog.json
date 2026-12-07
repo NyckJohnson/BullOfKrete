@@ -384,6 +384,15 @@
       "slug": "journey-gate-test-count-2",
       "state": "dropped",
       "title": "Journey gate test count"
+    },
+    {
+      "added": "2026-12-07T23:03:26Z",
+      "brief": "docs/features/park-and-unpark.md",
+      "description": "bull feature park sets the active feature aside exactly as it is (stashes uncommitted work, parks its status, switches to the trunk) and bull feature unpark brings branch, status and stash back; needed first by night-run, which merges and fixes queued branches with a feature active",
+      "from": "tweak-flow",
+      "slug": "park-and-unpark",
+      "state": "active",
+      "title": "Park and unpark"
     }
   ]
 }
