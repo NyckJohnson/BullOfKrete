@@ -661,6 +661,17 @@ def test_round_refuses_changes_outside_the_look_files(rig: Rig) -> None:
     )
 
 
+def test_round_refusal_for_other_files_hints_at_committing_or_a_feature(
+    rig: Rig,
+) -> None:
+    rig.git.dirty = [BOARD, OUTLINE]
+    error = refused(rig, lambda: rig.tweaks.round("bold title"))
+    assert error.fix == (
+        "commit memo or brief edits first; undo other changes, "
+        "or make them in a feature (`bull feature add`)"
+    )
+
+
 def test_round_refusal_does_not_list_the_look_files(rig: Rig) -> None:
     rig.git.dirty = [BOARD, OUTLINE]
     with pytest.raises(BullError) as caught:
