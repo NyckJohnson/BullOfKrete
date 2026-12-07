@@ -8,7 +8,8 @@ argument-hint: "[title of a stand-alone tweak | nothing to tweak inside the acti
 A tweak is a quick series of look-only changes: the views and styles that the stack's `tweak_glob`
 names. Each round is one change and one commit. There are no gates between rounds, so the human
 sees each change fast. When the human likes the look, accept the rounds: the units that hold the
-touched files are reopened and run the normal Stage 5 loop. Follow the **Tweaks** paragraph of the
+touched files are reopened and rebuilt: the normal Stage 5 loop at stage 4 and for a stand-alone
+tweak, **Fixing a finished module** at verify. Follow the **Tweaks** paragraph of the
 orchestrator's **Feature cycle**.
 
 Run `bull status usage-check` before every step. On `PAUSE`, follow the orchestrator's rule for a

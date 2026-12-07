@@ -946,7 +946,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "code"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -1024,7 +1024,7 @@
           ],
           "kind": "code",
           "number": 9,
-          "state": "code"
+          "state": "done"
         }
       ]
     },
@@ -1500,11 +1500,7 @@
       ]
     }
   ],
-  "pause": {
-    "reason": "weekly usage 95%: plugin_text units 2 and 9 at code, review next",
-    "since": "2026-12-05T00:00:19.781959Z",
-    "unit": "plugin_text unit 2"
-  },
+  "pause": null,
   "plan": null,
   "stage": 6,
   "waiting": null
