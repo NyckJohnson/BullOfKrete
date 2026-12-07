@@ -160,11 +160,13 @@ def _new_board_app(
     *,
     stack: str = "fixture",
     accepted: bool = True,
+    verify_only: bool = False,
 ) -> Path:
     """A board app (modules counter and display) up to ``app-accepted``, or up to stage 4.
 
     ``accepted=False`` stops at the prototype stage (4) with the skeleton committed and every
-    unit pending: the first build, before anything is built.
+    unit pending: the first build, before anything is built. ``verify_only=True`` builds
+    everything and stops at stage 6 without the ``app-accepted`` checkpoint: the first build's verify.
     """
     app = tmp_path / "board"
     bull_ok(bull, "init", str(app), cwd=tmp_path)
@@ -229,6 +231,9 @@ def _new_board_app(
     tag_checkpoint(bull, app, env, "done/display")
     bull_ok(bull, "gates", "--all", cwd=app)
     bull_ok(bull, "status", "stage", "6", cwd=app)
+    if verify_only:
+        commit_all(app, env, "chore: verify")
+        return app
     bull_ok(bull, "status", "checkpoint", "app-accepted", cwd=app)
     commit_all(app, env, "chore: app accepted")
     tag_checkpoint(bull, app, env, "app-accepted")
@@ -613,4 +618,109 @@ def test_a_tweak_in_the_first_build_runs_on_the_trunk_and_writes_no_changes_line
     commit_all(app, env, "chore: ui approved")
     late = _refused(bull, app, "tweak", "start")
     assert "tweaks run at the prototype stage (4) or verify (6)" in late.stderr
+    assert _status(bull, app)["tweak"] is None
+
+
+def _app_at_verify_with_a_tweak_accepted(
+    bull: BullRunner, tmp_path: Path, env: Mapping[str, str]
+) -> Path:
+    """A first-build app at stage 6 (``display`` done), after a tweak of ``board.fx`` was accepted."""
+    app = _new_board_app(bull, tmp_path, env, verify_only=True)
+    status = _status(bull, app)
+    assert status["stage"] == 6
+    bull_ok(bull, "tweak", "start", cwd=app)
+    write_files(app, {BOARD: BOARD_V1})
+    bull_ok(bull, "tweak", "round", "bold title", cwd=app)
+    bull_ok(bull, "tweak", "accept", cwd=app)
+    return app
+
+
+def test_a_tweak_at_verify_reopens_the_unit_as_a_fix_and_keeps_stage_six(
+    bull: BullRunner, tmp_path: Path, journey_env: dict[str, str]
+) -> None:
+    env = journey_env
+    app = _new_board_app(bull, tmp_path, env, verify_only=True)
+    assert _status(bull, app)["stage"] == 6
+    assert _units(bull, app)["display"] == {1: "done", 2: "done"}
+
+    bull_ok(bull, "tweak", "start", cwd=app)
+    assert _branch(app, env) == "main"
+    write_files(app, {BOARD: BOARD_V1})
+    bull_ok(bull, "tweak", "round", "bold title", cwd=app)
+    accepted = bull_ok(bull, "tweak", "accept", cwd=app)
+    assert "Views/board.fx" in accepted.stdout
+
+    status = _status(bull, app)
+    assert status["stage"] == 6
+    assert status["tweak"] is None
+    modules = {m["name"]: m["state"] for m in status["modules"]}
+    assert modules["display"] == "in_progress"
+    assert modules["counter"] == "done"
+    assert _units(bull, app)["display"] == {1: "done", 2: "pending"}
+    assert (app / BOARD).read_text() == BOARD_V1
+    assert "Changes (" not in (app / "docs/outline.md").read_text()
+    assert git_out(app, env, "status", "--porcelain") == ""
+
+    nxt = bull_ok(bull, "status", "next", cwd=app).stdout
+    assert "create fix/display/1 from main, then" in nxt
+    assert "test-writer" in nxt
+
+    # Play the fix on its branch, as for any reopened finished unit.
+    fix_branch = bull_ok(
+        bull, "status", "ref", "fix", "display", cwd=app
+    ).stdout.strip()
+    assert fix_branch == "fix/display/1"
+    git(app, env, "switch", "-c", fix_branch, "main")
+    bull_ok(bull, "status", "unit", "display", "2", "tests", cwd=app)
+    write_files(
+        app,
+        {
+            "tests/display/board.test": SKELETON["tests/display/board.test"]
+            + "pass bolder_title\n"
+        },
+    )
+    commit_all(app, env, "test(display): unit 2 tests")
+    assert "code-writer" in bull_ok(bull, "status", "next", cwd=app).stdout
+    bull_ok(bull, "gates", "display", "--fast", cwd=app)
+    bull_ok(bull, "status", "unit", "display", "2", "code", cwd=app)
+    bull_ok(bull, "status", "unit", "display", "2", "done", cwd=app)
+    commit_all(app, env, "feat(display): unit 2")
+    bull_ok(bull, "gates", "display", cwd=app)
+    git(app, env, "switch", "main")
+    git(app, env, "merge", "--no-ff", "-m", f"Merge {fix_branch}", fix_branch)
+    bull_ok(bull, "gates", "--after-merge", fix_branch, cwd=app)
+    bull_ok(bull, "status", "module", "display", "done", cwd=app)
+    commit_all(app, env, "chore: display fixed")
+    fixed_tag = bull_ok(
+        bull, "status", "ref", "tag", "fixed/display/1", cwd=app
+    ).stdout.strip()
+    assert fixed_tag == "fixed/display/1"
+    git(app, env, "tag", fixed_tag)
+
+    assert bull_ok(bull, "status", "next", cwd=app).stdout.strip() == "run /bull:verify"
+    final = _status(bull, app)
+    assert final["stage"] == 6
+    assert {m["name"]: m["state"] for m in final["modules"]}["display"] == "done"
+    assert _units(bull, app)["display"] == {1: "done", 2: "done"}
+    assert fixed_tag in bull_ok(bull, "status", "tags", cwd=app).stdout.split()
+    assert (app / BOARD).read_text() == BOARD_V1
+
+
+def test_a_tweak_cannot_start_while_a_module_is_in_progress(
+    bull: BullRunner, tmp_path: Path, journey_env: dict[str, str]
+) -> None:
+    env = journey_env
+    app = _app_at_verify_with_a_tweak_accepted(bull, tmp_path, env)
+    commit_all(app, env, "chore: tweak accepted")
+    assert _units(bull, app)["display"][2] == "pending"
+    head = git_out(app, env, "rev-parse", "HEAD")
+    status_before = (app / ".bull/status.json").read_text()
+
+    refused = _refused(bull, app, "tweak", "start")
+    assert "finish display first" in refused.stderr
+
+    assert (app / ".bull/status.json").read_text() == status_before
+    assert git_out(app, env, "rev-parse", "HEAD") == head
+    assert git_out(app, env, "status", "--porcelain") == ""
+    assert _branch(app, env) == "main"
     assert _status(bull, app)["tweak"] is None
