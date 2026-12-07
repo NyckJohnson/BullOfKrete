@@ -319,7 +319,7 @@
       "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
       "from": "tweak-flow",
       "slug": "night-run",
-      "state": "active",
+      "state": "abandoned",
       "title": "Night run"
     },
     {
@@ -361,6 +361,30 @@
       "slug": "unpin-opentelemetry",
       "state": "queued",
       "title": "Unpin opentelemetry"
+    },
+    {
+      "added": "2026-12-07T22:18:36Z",
+      "brief": "docs/features/skeleton-gates-on-a-new-app.md",
+      "description": "the skeleton's api gate fails before the first contract snapshot exists (skeleton.md requires all gates before writing it), and the fixture stack's skeleton rule 'add no tests yet' contradicts skeleton-builder's placeholder tests while the tests gate fails on zero tests",
+      "slug": "skeleton-gates-on-a-new-app",
+      "state": "queued",
+      "title": "Skeleton gates on a new app"
+    },
+    {
+      "added": "2026-12-07T22:18:36Z",
+      "brief": "docs/features/features-section-in-the-outline-template.md",
+      "description": "/bull:feature and /bull:tweak add lines to the memo's Features section, but the outline template has no ## Features section",
+      "slug": "features-section-in-the-outline-template",
+      "state": "queued",
+      "title": "Features section in the outline template"
+    },
+    {
+      "added": "2026-12-07T22:18:36Z",
+      "brief": "docs/features/journey-gate-test-count-2.md",
+      "description": "bull gates --journeys reports '0 tests run' although it runs every journey test",
+      "slug": "journey-gate-test-count-2",
+      "state": "queued",
+      "title": "Journey gate test count"
     }
   ]
 }
