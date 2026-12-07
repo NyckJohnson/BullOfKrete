@@ -193,7 +193,8 @@ class LiveTweaks(Tweaks):
         if others:
             raise BullError(
                 f"a tweak round holds only view and style files: {', '.join(others)}",
-                "undo those changes, or make them in a feature (`bull feature add`)",
+                "commit memo or brief edits first; undo other changes, "
+                "or make them in a feature (`bull feature add`)",
             )
         before = self._head()
         rounds = (*opened.tweak.rounds, TweakRound(before, what))
