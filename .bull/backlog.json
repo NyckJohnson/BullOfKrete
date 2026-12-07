@@ -2,14 +2,6 @@
   "format": 1,
   "items": [
     {
-      "added": "2026-11-28T22:50:57Z",
-      "brief": "docs/features/tweak-flow.md",
-      "description": "/bull:tweak, testless rounds on screens and styles, then the normal build steps for touched files",
-      "slug": "tweak-flow",
-      "state": "active",
-      "title": "Tweak flow"
-    },
-    {
       "added": "2026-11-24T00:13:48Z",
       "brief": "docs/features/module-tag-and-branch-share-a-name.md",
       "description": "a module's finished tag has the same name as its branch, so git picks the tag on a re-merge after a verify fix and silently merges nothing (hit 2026-11-23 in accept-tests-for-defensive-error); give tags a distinct name, refuse ambiguous merge names, or use a fresh branch for verify fixes",
@@ -56,6 +48,14 @@
       "slug": "faster-gates-for-low-risk-changes",
       "state": "accepted",
       "title": "Faster gates for low-risk changes"
+    },
+    {
+      "added": "2026-11-28T22:50:57Z",
+      "brief": "docs/features/tweak-flow.md",
+      "description": "/bull:tweak, testless rounds on screens and styles, then the normal build steps for touched files",
+      "slug": "tweak-flow",
+      "state": "accepted",
+      "title": "Tweak flow"
     },
     {
       "added": "2026-12-01T02:47:14Z",
