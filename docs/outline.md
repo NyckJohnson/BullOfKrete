@@ -463,6 +463,16 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   the trunk merged in. Plugin text (orchestrator, build, verify, feature) uses both. Contract
   changes in status (`reopen_unit`, fix refs) and features (`FeatureResumer`, `ResumeResult`).
   Journeys 16 and 17 (new); journey 13 pins `opentelemetry-api<1.46` until unpin-opentelemetry.
+- tweak-flow (accepted 2026-12-07): `/bull:tweak` and `bull tweak start|round|undo|restart|accept|
+  discard|status`: quick rounds of look-only changes (the stack's `tweak_glob` look files), one
+  commit per round, no gates between rounds; a `before-edit` hook blocks edits outside the look
+  files while rounds are open. Usable stand-alone (`bull tweak start "<Title>"`: a tweak feature at
+  stage 4, then the Stage 5 loop, a short verify and the merge queue), inside the active feature
+  (stage 4 or 6), or in the first build (stage 4 or 6). Accept reopens the units holding the touched
+  files; at verify the stage stays 6 and each module is rebuilt through **Fixing a finished
+  module**; no tweak starts while a module is `in_progress`. Contract changes in gitrepo
+  (`dirty_paths`), stacks (`tweak_glob`), status (`Tweak`, `TweakRound`, tweak transitions),
+  features (`BacklogItem.tweak`) and tweak (new module). Journey 18 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
