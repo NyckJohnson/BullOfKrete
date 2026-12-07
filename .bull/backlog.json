@@ -317,8 +317,9 @@
       "added": "2026-11-30T05:59:18Z",
       "brief": "docs/features/night-run.md",
       "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
+      "from": "tweak-flow",
       "slug": "night-run",
-      "state": "queued",
+      "state": "active",
       "title": "Night run"
     },
     {
