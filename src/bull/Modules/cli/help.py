@@ -39,7 +39,7 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
             "bull feature import <file> [--section <heading>] [--dry-run]",
             "bull feature list [--json] | move <slug> <pos> | drop <slug>",
             "bull feature start [<slug>] [--from <queued slug>] | plan | accept | abandon",
-            "bull feature resume <slug>",
+            "bull feature resume <slug> | park | unpark [--no-stash]",
         ),
         "Backlog and feature cycle",
     ),
