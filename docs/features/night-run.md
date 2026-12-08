@@ -47,4 +47,23 @@ contract, next_step, the plugin text and the cli wiring):
    install --reinstall ."`) marks such an app; apps with it set run last, and the command runs once
    after their night's merges.
 
+Resumed 2026-12-08 (trunk merged in). Since the last discuss, park-and-unpark is built and merged:
+decision 5 is now `bull feature park` before the night's work and `bull feature unpark` after it.
+The per-user app registry (`bull apps`, appinit) already lists the machine's apps.
+
+Discuss (human, 2026-12-08):
+
+7. **Usage cap.** A headless session writes no usage sample, so the cap is what bull can count:
+   `night.stop_at` (default 06:00; no new AI work starts after it) and `night.max_fixes` (branches
+   fixed per night, default 3). A usage-limit error from Claude also ends the night. The night still
+   starts only if the last recorded sample checks OK (decision 2).
+8. **bull drives, AI only on failure.** A plain `bull night` (what launchd runs) parks the active
+   feature, runs `bull queue run`, and only if a branch failed starts a headless `claude -p` session
+   running `/bull:night`, which fixes it (`bull queue fix`, the normal subagents, accept again) and
+   reruns the queue. A night where everything passes uses no AI.
+9. **Missed night.** launchd runs a missed job when the Mac wakes; if that is after `night.stop_at`,
+   the night does nothing and the report says it was missed.
+10. **Morning report.** `.bull/night/<date>.md`, machine-local and git-ignored; the session-start
+   message and `/bull:status` (and `bull status`) show it until `bull night seen` or the next night.
+
 ## Agreed scope
