@@ -131,3 +131,13 @@ def test_help_lists_feature_resume() -> None:
     ]
 
     assert any("resume <slug>" in line for line in feature_lines)
+
+
+def test_help_lists_feature_park_and_unpark() -> None:
+    feature_lines = [
+        line for line in render_help().splitlines() if "bull feature" in line
+    ]
+
+    assert any(
+        "park" in line and "unpark [--no-stash]" in line for line in feature_lines
+    )

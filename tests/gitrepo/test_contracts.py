@@ -31,6 +31,10 @@ PROTOCOL_METHODS = [
     "merge_base",
     "stage",
     "dirty_paths",
+    "operation_in_progress",
+    "stash_push",
+    "find_stash",
+    "stash_pop",
 ]
 
 

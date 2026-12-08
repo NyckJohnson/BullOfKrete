@@ -982,3 +982,322 @@ def test_dirty_paths_outside_a_repo_raises_git_error(
     plain.mkdir()
     with pytest.raises(GitError):
         git.dirty_paths(plain)
+
+
+# --- feature park-and-unpark: operation_in_progress
+
+
+def _conflict_branches(repo: Path) -> None:
+    """main and `other` both change a.txt differently."""
+    sh(repo, "switch", "-c", "other")
+    write(repo, "a.txt", "other\n")
+    sh(repo, "commit", "-am", "other change")
+    sh(repo, "switch", "main")
+    write(repo, "a.txt", "main\n")
+    sh(repo, "commit", "-am", "main change")
+
+
+def test_operation_in_progress_none_in_a_plain_repo(git: LiveGit, repo: Path) -> None:
+    assert git.operation_in_progress(repo) is None
+
+
+def test_operation_in_progress_none_with_uncommitted_changes(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "a.txt", "edited\n")
+    write(repo, "new.txt")
+    assert git.operation_in_progress(repo) is None
+
+
+def test_operation_in_progress_reports_a_conflicted_merge(
+    git: LiveGit, repo: Path
+) -> None:
+    _conflict_branches(repo)
+    subprocess.run(
+        ["git", "merge", "other"], cwd=repo, capture_output=True, check=False
+    )
+    assert git.operation_in_progress(repo) == "merge"
+
+
+def test_operation_in_progress_none_after_the_merge_is_aborted(
+    git: LiveGit, repo: Path
+) -> None:
+    _conflict_branches(repo)
+    subprocess.run(
+        ["git", "merge", "other"], cwd=repo, capture_output=True, check=False
+    )
+    sh(repo, "merge", "--abort")
+    assert git.operation_in_progress(repo) is None
+
+
+def test_operation_in_progress_reports_a_stopped_rebase(
+    git: LiveGit, repo: Path
+) -> None:
+    _conflict_branches(repo)
+    subprocess.run(
+        ["git", "rebase", "other"], cwd=repo, capture_output=True, check=False
+    )
+    assert git.operation_in_progress(repo) == "rebase"
+
+
+def test_operation_in_progress_reports_a_stopped_cherry_pick(
+    git: LiveGit, repo: Path
+) -> None:
+    _conflict_branches(repo)
+    subprocess.run(
+        ["git", "cherry-pick", "other"], cwd=repo, capture_output=True, check=False
+    )
+    assert git.operation_in_progress(repo) == "cherry-pick"
+
+
+def test_operation_in_progress_reports_a_stopped_revert(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "a.txt", "two\n")
+    sh(repo, "commit", "-am", "two")
+    first_change = sh(repo, "rev-parse", "HEAD")
+    write(repo, "a.txt", "three\n")
+    sh(repo, "commit", "-am", "three")
+    subprocess.run(
+        ["git", "revert", first_change], cwd=repo, capture_output=True, check=False
+    )
+    assert git.operation_in_progress(repo) == "revert"
+
+
+def test_operation_in_progress_works_from_a_worktree(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "branch", "other")
+    work = tmp_path / "wt"
+    sh(repo, "worktree", "add", str(work), "other")
+    assert git.operation_in_progress(work) is None
+
+
+def test_operation_in_progress_reports_a_merge_in_a_worktree_only(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-merge"
+    sh(repo, "worktree", "add", "-b", "side", str(work))
+    write(work, "a.txt", "side\n")
+    sh(work, "commit", "-am", "side change")
+    write(repo, "a.txt", "main\n")
+    sh(repo, "commit", "-am", "main change")
+    subprocess.run(["git", "merge", "main"], cwd=work, capture_output=True, check=False)
+    assert git.operation_in_progress(work) == "merge"
+    assert git.operation_in_progress(repo) is None
+
+
+def test_operation_in_progress_outside_a_repo_raises_git_error(
+    git: LiveGit, tmp_path: Path
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(GitError):
+        git.operation_in_progress(plain)
+
+
+def test_operation_in_progress_rejects_an_unexpected_line_count(
+    git: LiveGit, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(LiveGit, "_run", lambda self, cwd, *args: ".git/MERGE_HEAD\n")
+    with pytest.raises(GitError, match="unexpected output"):
+        git.operation_in_progress(repo)
+
+
+# --- feature park-and-unpark: stash_push
+
+
+def test_stash_push_stashes_staged_unstaged_and_untracked_changes(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "b.txt", "bee\n")
+    sh(repo, "add", "b.txt")
+    sh(repo, "commit", "-m", "b")
+    write(repo, "a.txt", "staged\n")
+    sh(repo, "add", "a.txt")
+    write(repo, "b.txt", "unstaged\n")
+    write(repo, "new/c.txt", "untracked\n")
+    assert git.stash_push(repo, "bull park x") is True
+    assert git.is_clean(repo) is True
+    assert (repo / "a.txt").read_text() == "one\n"
+    assert (repo / "b.txt").read_text() == "bee\n"
+    assert not (repo / "new" / "c.txt").exists()
+    assert sh(repo, "stash", "list").count("\n") == 0
+    assert "bull park x" in sh(repo, "stash", "list")
+
+
+def test_stash_push_untracked_only_still_makes_a_stash(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "only.txt")
+    assert git.stash_push(repo, "bull park y") is True
+    assert not (repo / "only.txt").exists()
+    assert "bull park y" in sh(repo, "stash", "list")
+
+
+def test_stash_push_on_a_clean_tree_returns_false_and_makes_no_stash(
+    git: LiveGit, repo: Path
+) -> None:
+    assert git.stash_push(repo, "bull park x") is False
+    assert sh(repo, "stash", "list") == ""
+
+
+def test_stash_push_leaves_ignored_files_in_place(git: LiveGit, repo: Path) -> None:
+    write(repo, ".gitignore", "*.log\n")
+    sh(repo, "add", ".gitignore")
+    sh(repo, "commit", "-m", "ignore")
+    write(repo, "debug.log", "noise\n")
+    assert git.stash_push(repo, "bull park x") is False
+    assert (repo / "debug.log").read_text() == "noise\n"
+    write(repo, "a.txt", "edited\n")
+    assert git.stash_push(repo, "bull park x") is True
+    assert (repo / "debug.log").read_text() == "noise\n"
+
+
+def test_stash_push_outside_a_repo_raises_git_error(
+    git: LiveGit, tmp_path: Path
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(GitError):
+        git.stash_push(plain, "bull park x")
+
+
+# --- feature park-and-unpark: find_stash
+
+
+def test_find_stash_returns_none_with_no_stashes(git: LiveGit, repo: Path) -> None:
+    assert git.find_stash(repo, "bull park x") is None
+
+
+def test_find_stash_finds_the_entry_by_its_message(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "edited\n")
+    git.stash_push(repo, "bull park x")
+    assert git.find_stash(repo, "bull park x") == "stash@{0}"
+
+
+def test_find_stash_returns_the_ref_of_an_older_entry(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "edited\n")
+    git.stash_push(repo, "bull park x")
+    write(repo, "a.txt", "again\n")
+    git.stash_push(repo, "bull park y")
+    assert git.find_stash(repo, "bull park y") == "stash@{0}"
+    assert git.find_stash(repo, "bull park x") == "stash@{1}"
+
+
+def test_find_stash_returns_the_newest_of_equal_messages(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "a.txt", "old\n")
+    git.stash_push(repo, "bull park x")
+    write(repo, "a.txt", "new\n")
+    git.stash_push(repo, "bull park x")
+    assert git.find_stash(repo, "bull park x") == "stash@{0}"
+
+
+@pytest.mark.parametrize(
+    "wanted", ["bull park", "bull park x-2", "park x", "bull park xy", "BULL PARK X"]
+)
+def test_find_stash_ignores_near_miss_messages(
+    git: LiveGit, repo: Path, wanted: str
+) -> None:
+    write(repo, "a.txt", "edited\n")
+    git.stash_push(repo, "bull park x")
+    assert git.find_stash(repo, wanted) is None
+
+
+def test_find_stash_does_not_match_a_longer_stored_message(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "a.txt", "edited\n")
+    git.stash_push(repo, "bull park x-2")
+    assert git.find_stash(repo, "bull park x") is None
+
+
+def test_find_stash_ignores_a_stash_made_by_hand(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "edited\n")
+    sh(repo, "stash", "push")
+    assert git.find_stash(repo, "bull park x") is None
+
+
+# --- feature park-and-unpark: stash_pop
+
+
+def test_stash_pop_restores_changes_and_removes_the_entry(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "a.txt", "edited\n")
+    write(repo, "new.txt", "fresh\n")
+    git.stash_push(repo, "bull park x")
+    ref = git.find_stash(repo, "bull park x")
+    assert ref is not None
+    git.stash_pop(repo, ref)
+    assert (repo / "a.txt").read_text() == "edited\n"
+    assert (repo / "new.txt").read_text() == "fresh\n"
+    assert sh(repo, "stash", "list") == ""
+
+
+def test_stash_pop_restores_the_staged_state(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "staged\n")
+    sh(repo, "add", "a.txt")
+    write(repo, "b.txt", "unstaged new\n")
+    git.stash_push(repo, "bull park x")
+    ref = git.find_stash(repo, "bull park x")
+    assert ref is not None
+    git.stash_pop(repo, ref)
+    assert sh(repo, "diff", "--cached", "--name-only") == "a.txt"
+    assert "b.txt" in sh(repo, "status", "--porcelain").splitlines()[-1]
+
+
+def test_stash_pop_pops_only_the_named_entry(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "first\n")
+    git.stash_push(repo, "bull park x")
+    write(repo, "a.txt", "second\n")
+    git.stash_push(repo, "bull park y")
+    ref = git.find_stash(repo, "bull park x")
+    assert ref is not None
+    git.stash_pop(repo, ref)
+    assert (repo / "a.txt").read_text() == "first\n"
+    assert git.find_stash(repo, "bull park y") is not None
+    assert git.find_stash(repo, "bull park x") is None
+
+
+def test_stash_pop_conflict_raises_git_error_and_keeps_the_entry(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "a.txt", "parked\n")
+    git.stash_push(repo, "bull park x")
+    write(repo, "a.txt", "changed meanwhile\n")
+    sh(repo, "commit", "-am", "meanwhile")
+    ref = git.find_stash(repo, "bull park x")
+    assert ref is not None
+    with pytest.raises(GitError):
+        git.stash_pop(repo, ref)
+    assert git.find_stash(repo, "bull park x") is not None
+
+
+def test_stash_pop_with_an_untracked_file_in_the_way_keeps_the_entry(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "new.txt", "parked\n")
+    git.stash_push(repo, "bull park x")
+    write(repo, "new.txt", "in the way\n")
+    ref = git.find_stash(repo, "bull park x")
+    assert ref is not None
+    with pytest.raises(GitError):
+        git.stash_pop(repo, ref)
+    assert git.find_stash(repo, "bull park x") is not None
+    assert (repo / "new.txt").read_text() == "in the way\n"
+
+
+def test_stash_pop_unknown_ref_raises_git_error(git: LiveGit, repo: Path) -> None:
+    with pytest.raises(GitError):
+        git.stash_pop(repo, "stash@{3}")
+
+
+def test_stash_pop_unknown_ref_keeps_existing_entries(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "edited\n")
+    git.stash_push(repo, "bull park x")
+    with pytest.raises(GitError):
+        git.stash_pop(repo, "stash@{5}")
+    assert git.find_stash(repo, "bull park x") == "stash@{0}"

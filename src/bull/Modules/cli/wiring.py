@@ -40,11 +40,13 @@ from bull.Modules.features.backlog import LiveBacklog
 from bull.Modules.features.Contracts import (
     Backlog,
     FeatureCycle,
+    FeatureParker,
     FeatureResumer,
     IdeaReader,
 )
 from bull.Modules.features.cycle import LiveFeatureCycle
 from bull.Modules.features.ideas import LiveIdeaReader
+from bull.Modules.features.park import LiveFeatureParker
 from bull.Modules.formats import cli as formats_cli
 from bull.Modules.formats.Contracts import FileFormat, Formats
 from bull.Modules.formats.formats import LiveFormats
@@ -291,6 +293,8 @@ class _LiveWiring:
             ideas=lambda: self.ideas,
             cycle=self._cycle,
             resumer=self._resumer,
+            parker=self._parker,
+            parked=self._parked_slug,
         )
         mergequeue_cli.register(commands, queue=self._queue)
         tweak_cli.register(commands, tweaks=self._tweaks)
@@ -562,6 +566,17 @@ class _LiveWiring:
             self._backlog(),
             LiveBookkeeping(self.git, app.root, self.memo_reader),
         )
+
+    def _parker(self) -> FeatureParker:
+        app = self._app()
+        return LiveFeatureParker(
+            app, self.git, self.files, self._refs(app), self._store(app)
+        )
+
+    def _parked_slug(self) -> str | None:
+        """The parked feature's slug, or None when nothing is parked."""
+        parked = self._store(self._app()).load().parked
+        return None if parked is None else parked.feature.slug
 
     def _gates(self) -> Gates:
         events = self._events(self._app())

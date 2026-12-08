@@ -320,3 +320,53 @@ class LiveGit(Git):
                     paths.add(fields[index])
                 index += 1
         return sorted(paths)
+
+    # --- parking (feature park-and-unpark)
+
+    def operation_in_progress(self, root: Path) -> str | None:
+        # --git-path resolves each marker in this worktree's own git folder; the
+        # answers may be relative to `root`. A rebase is checked first: it is the
+        # outermost operation when it stops on a commit.
+        markers = (
+            ("rebase", "rebase-merge"),
+            ("rebase", "rebase-apply"),
+            ("merge", "MERGE_HEAD"),
+            ("cherry-pick", "CHERRY_PICK_HEAD"),
+            ("revert", "REVERT_HEAD"),
+        )
+        args: list[str] = []
+        for _, name in markers:
+            args += ["--git-path", name]
+        out = self._run(root, "rev-parse", *args)
+        paths = out.splitlines()
+        if len(paths) != len(markers):
+            raise GitError(
+                f"`git rev-parse --git-path` gave unexpected output: {out!r}"
+            )
+        for (operation, _), path in zip(markers, paths, strict=True):
+            if (root / path).exists():
+                return operation
+        return None
+
+    def stash_push(self, root: Path, message: str) -> bool:
+        if self.is_clean(root):
+            return False
+        self._run(
+            root, "stash", "push", "--include-untracked", "--quiet", "-m", message
+        )
+        return True
+
+    def find_stash(self, root: Path, message: str) -> str | None:
+        # One entry per line: "<ref>\0<reflog subject>"; the subject is
+        # "On <branch>: <message>" (branch names never contain ":").
+        out = self._run(root, "stash", "list", "--format=%gd%x00%gs")
+        for line in out.splitlines():  # newest first
+            ref, _, subject = line.partition("\0")
+            _, sep, stored = subject.partition(": ")
+            if sep and stored == message:
+                return ref
+        return None
+
+    def stash_pop(self, root: Path, ref: str) -> None:
+        # git keeps the entry whenever the pop fails, so a failure loses nothing.
+        self._run(root, "stash", "pop", "--quiet", "--index", ref)

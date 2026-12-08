@@ -31,10 +31,17 @@ from typing import Any
 
 import pytest
 
-from bull.Modules.features.Contracts import FeaturePlan, Idea, ItemState, ResumeResult
+from bull.Modules.features.Contracts import (
+    FeaturePlan,
+    Idea,
+    ItemState,
+    ParkResult,
+    ResumeResult,
+)
 from bull.Modules.features.mocks import (
     MockBacklog,
     MockFeatureCycle,
+    MockFeatureParker,
     MockFeatureResumer,
     MockIdeaReader,
     sample_item,
@@ -48,7 +55,10 @@ class Rig:
         self.ideas = MockIdeaReader()
         self.cycle = MockFeatureCycle()
         self.resumer = MockFeatureResumer()
+        self.parker = MockFeatureParker()
         self.provided: list[str] = []
+        self.parked_slug: str | None = None
+        self.parked_error: Exception | None = None
         # imported here so the file collects while `cli.py` is still a stub
         from bull.Modules.features.cli import register
 
@@ -61,7 +71,17 @@ class Rig:
             lambda: self._note("cycle", self.cycle),
             # new keyword argument (feature reopen-finished-units)
             resumer=lambda: self._note("resumer", self.resumer),
+            # new keyword argument (feature park-and-unpark)
+            parker=lambda: self._note("parker", self.parker),
+            # new keyword argument (feature park-and-unpark, hands-on)
+            parked=self._parked,
         )
+
+    def _parked(self) -> str | None:
+        self.provided.append("parked")
+        if self.parked_error is not None:
+            raise self.parked_error
+        return self.parked_slug
 
     def _note(self, name: str, value: Any) -> Any:
         self.provided.append(name)
@@ -570,3 +590,153 @@ def test_other_commands_never_call_the_resumer(rig: Rig) -> None:
     rig.run("plan")
     assert "resumer" not in rig.provided
     assert rig.resumer.calls == []
+
+
+# --- park and unpark (feature park-and-unpark) -----------------------------------------
+
+
+def test_park_calls_the_parker_and_prints_the_stash(rig: Rig) -> None:
+    code, text = rig.run("park")
+    assert code == 0
+    assert rig.parker.calls == [("park", ())]
+    assert (
+        "parked dark-mode from feature/dark-mode/module/Counter "
+        "(stash `bull park dark-mode`): `bull feature unpark` brings it back"
+    ) in text
+    assert rig.provided == ["parker"]
+
+
+def test_park_with_nothing_stashed_says_so(rig: Rig) -> None:
+    rig.parker.result = ParkResult(
+        slug="dark-mode",
+        branch="feature/dark-mode/main",
+        stage=3,
+        stash=None,
+    )
+    code, text = rig.run("park")
+    assert code == 0
+    assert (
+        "parked dark-mode from feature/dark-mode/main (nothing to stash): "
+        "`bull feature unpark` brings it back"
+    ) in text
+
+
+def test_unpark_calls_the_parker_with_the_stash_and_prints_branch_and_stage(
+    rig: Rig,
+) -> None:
+    code, text = rig.run("unpark")
+    assert code == 0
+    assert rig.parker.calls == [("unpark", (False,))]
+    assert "unparked dark-mode: on feature/dark-mode/module/Counter at stage 5" in text
+    assert rig.provided == ["parker"]
+
+
+def test_unpark_no_stash_passes_without_stash(rig: Rig) -> None:
+    code, text = rig.run("unpark", "--no-stash")
+    assert code == 0
+    assert rig.parker.calls == [("unpark", (True,))]
+    assert "unparked dark-mode: on feature/dark-mode/module/Counter at stage 5" in text
+
+
+def test_unpark_prints_the_result_stage(rig: Rig) -> None:
+    rig.parker.result = ParkResult(
+        slug="big-font", branch="feature/big-font/main", stage=2, stash=None
+    )
+    _, text = rig.run("unpark")
+    assert "unparked big-font: on feature/big-font/main at stage 2" in text
+
+
+def test_park_refusals_are_raised_not_printed(rig: Rig) -> None:
+    rig.parker.error = BullError("dark-mode is already parked.", "Unpark it first.")
+    with pytest.raises(BullError):
+        rig.run("park")
+
+
+def test_unpark_refusals_are_raised_not_printed(rig: Rig) -> None:
+    rig.parker.error = BullError("no feature is parked", "Nothing to do.")
+    with pytest.raises(BullError):
+        rig.run("unpark")
+    with pytest.raises(BullError):
+        rig.run("unpark", "--no-stash")
+
+
+def test_other_commands_never_call_the_parker(rig: Rig) -> None:
+    rig.run("list")
+    rig.run("abandon")
+    rig.run("plan")
+    assert "parker" not in rig.provided
+    assert rig.parker.calls == []
+
+
+# --- list: the parked feature (feature park-and-unpark, hands-on) -------------------------
+
+
+def _with_parked(rig: Rig, slug: str = "reset-button") -> None:
+    rig.backlog.backlog = [
+        replace(sample_item("reset-button", "Reset button"), state=ItemState.ACTIVE),
+        sample_item("dark-mode", "Dark mode"),
+    ]
+    rig.parked_slug = slug
+
+
+def test_list_marks_the_parked_feature_as_active_parked(rig: Rig) -> None:
+    _with_parked(rig)
+    _, text = rig.run("list")
+    line = next(line for line in text.splitlines() if "reset-button" in line)
+    assert "active (parked)" in line
+
+
+def test_list_leaves_other_items_unchanged_when_one_is_parked(rig: Rig) -> None:
+    _with_parked(rig)
+    _, text = rig.run("list")
+    other = next(line for line in text.splitlines() if "dark-mode" in line)
+    assert "queued" in other
+    assert "parked" not in other
+
+
+def test_list_with_no_parked_feature_changes_nothing(rig: Rig) -> None:
+    _with_parked(rig)
+    rig.parked_slug = None
+    _, text = rig.run("list")
+    assert "parked" not in text
+    assert "active" in next(
+        line for line in text.splitlines() if "reset-button" in line
+    )
+
+
+def test_list_json_carries_parked_true_for_the_parked_item_only(rig: Rig) -> None:
+    _with_parked(rig)
+    data = json.loads(rig.run("list", "--json")[1])
+    assert {d["slug"]: d["parked"] for d in data} == {
+        "reset-button": True,
+        "dark-mode": False,
+    }
+    assert all(isinstance(d["parked"], bool) for d in data)
+
+
+def test_list_json_parked_is_false_for_all_when_nothing_is_parked(rig: Rig) -> None:
+    _with_parked(rig)
+    rig.parked_slug = None
+    data = json.loads(rig.run("list", "--json")[1])
+    assert [d["parked"] for d in data] == [False, False]
+
+
+def test_list_json_state_stays_the_plain_state_value_for_the_parked_item(
+    rig: Rig,
+) -> None:
+    _with_parked(rig)
+    data = json.loads(rig.run("list", "--json")[1])
+    assert next(d for d in data if d["slug"] == "reset-button")["state"] == "active"
+
+
+def test_the_parked_provider_is_called_when_list_runs(rig: Rig) -> None:
+    rig.run("list")
+    assert "parked" in rig.provided
+
+
+def test_other_commands_never_call_the_parked_provider(rig: Rig) -> None:
+    rig.parked_error = RuntimeError("no status here")
+    rig.run("add", "A thing: with text")
+    rig.run("plan")
+    rig.run("abandon")
+    assert "parked" not in rig.provided

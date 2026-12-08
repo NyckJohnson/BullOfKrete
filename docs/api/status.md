@@ -76,6 +76,10 @@ TweakRound.what: str
 Tweak.start: str
 Tweak.part: str
 Tweak.rounds: tuple[TweakRound, ...]
+@dataclass(frozen=True) class Parked
+Parked.feature: ActiveFeature
+Parked.branch: str
+Parked.stash: str | None
 @dataclass(frozen=True) class Status
 Status.format: int
 Status.app: Track
@@ -87,6 +91,7 @@ Status.plan: Plan | None
 Status.feature: ActiveFeature | None
 Status.adoption: Track | None
 Status.tweak: Tweak | None
+Status.parked: Parked | None
 @dataclass(frozen=True) class NextStep
 NextStep.text: str
 NextStep.mode: Mode
@@ -123,6 +128,8 @@ StatusStore.def abandon_adoption() -> Status
 StatusStore.def open_tweak(start: str, part: str) -> Status
 StatusStore.def set_rounds(rounds: Sequence[TweakRound]) -> Status
 StatusStore.def close_tweak() -> Status
+StatusStore.def park_feature(feature: ActiveFeature, branch: str, stash: str | None) -> Status
+StatusStore.def unpark_feature() -> Status
 class Refs(Protocol)
 Refs.def trunk() -> str
 Refs.def base() -> str

@@ -245,3 +245,60 @@ def test_mock_dirty_paths_has_a_default_answer_and_records_the_call() -> None:
     assert paths == sorted(paths)
     assert [name for name, _ in git.calls] == ["dirty_paths"]
     assert git.calls[0][1] == (ROOT,)
+
+
+# --- feature park-and-unpark
+
+
+def test_mock_operation_in_progress_follows_the_operation_field() -> None:
+    git = MockGit()
+    assert git.operation_in_progress(ROOT) is None
+    git.operation = "rebase"
+    assert git.operation_in_progress(ROOT) == "rebase"
+    assert [name for name, _ in git.calls] == [
+        "operation_in_progress",
+        "operation_in_progress",
+    ]
+    assert git.calls[0][1] == (ROOT,)
+
+
+def test_mock_stash_push_records_the_call_and_adds_the_entry_when_made() -> None:
+    git = MockGit()
+    git.stashes = []
+    assert git.stash_push(ROOT, "bull park x") is True
+    assert git.stashes == ["bull park x"]
+    assert git.calls == [("stash_push", (ROOT, "bull park x"))]
+
+
+def test_mock_stash_push_returns_false_and_adds_nothing_when_not_made() -> None:
+    git = MockGit()
+    git.stashes = []
+    git.stash_made = False
+    assert git.stash_push(ROOT, "bull park x") is False
+    assert git.stashes == []
+
+
+def test_mock_find_stash_returns_the_ref_of_an_exact_message() -> None:
+    git = MockGit()
+    git.stashes = ["other", "bull park x"]
+    assert git.find_stash(ROOT, "bull park x") == "stash@{1}"
+    assert git.calls == [("find_stash", (ROOT, "bull park x"))]
+
+
+def test_mock_find_stash_returns_none_when_absent() -> None:
+    git = MockGit()
+    git.stashes = ["bull park x"]
+    assert git.find_stash(ROOT, "bull park") is None
+
+
+def test_mock_stash_pop_records_the_call() -> None:
+    git = MockGit()
+    git.stash_pop(ROOT, "stash@{0}")
+    assert git.calls == [("stash_pop", (ROOT, "stash@{0}"))]
+
+
+def test_mock_stash_pop_raises_the_configured_error() -> None:
+    git = MockGit()
+    git.stash_pop_error = GitError("does not apply")
+    with pytest.raises(GitError, match="does not apply"):
+        git.stash_pop(ROOT, "stash@{0}")

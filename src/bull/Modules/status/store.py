@@ -21,6 +21,7 @@ from bull.Modules.parts.Contracts import Parts
 from bull.Modules.settings.Contracts import Settings
 from bull.Modules.status import model, modules, transitions
 from bull.Modules.status.Contracts import (
+    ActiveFeature,
     Approval,
     Mode,
     ModuleState,
@@ -399,3 +400,31 @@ class LiveStatusStore(StatusStore):
     def close_tweak(self) -> Status:
         """Clear the open tweak; refused when no tweak is open."""
         return self._change("close_tweak", transitions.close_tweak)
+
+    # feature park-and-unpark:
+    def park_feature(
+        self, feature: ActiveFeature, branch: str, stash: str | None
+    ) -> Status:
+        """Park the active feature `feature` (from `branch`, stash label `stash` or None).
+
+        See `transitions.park_feature` for the refusals; a refusal writes and logs nothing.
+        """
+        return self._change(
+            "park_feature",
+            lambda s: transitions.park_feature(s, feature, branch, stash),
+            feature=feature.slug,
+        )
+
+    def unpark_feature(self) -> Status:
+        """Make the parked feature active again (see `transitions.unpark_feature`).
+
+        The event names the slug of the feature that was parked before the change.
+        """
+        parked = self.load().parked
+        # When nothing is parked the transition refuses before anything is written, so the
+        # `None` slug never reaches the event log.
+        return self._change(
+            "unpark_feature",
+            transitions.unpark_feature,
+            feature=None if parked is None else parked.feature.slug,
+        )

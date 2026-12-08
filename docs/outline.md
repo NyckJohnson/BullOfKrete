@@ -302,6 +302,35 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       display done`, tag `fixed/display/1`); `next` then names `/bull:verify` again.
     - Failure path: while a module is `in_progress` (a reopened unit), `bull tweak start` is
       refused ("finish <M> first") and nothing is written.
+19. **Park and unpark a feature** (feature park-and-unpark) — after `app-accepted` on a fixture app,
+    Dana's feature `dark-mode` is at stage 5 on `feature/dark-mode/module/Counter`, with an edited
+    tracked file and a new untracked file not yet committed; `big-font` is accepted and waits in the
+    merge queue. She runs `bull feature park`: bull stashes both files (`git stash list` shows `bull
+    park dark-mode`), switches to `main`, where `.bull/status.json` has no active feature and a
+    `parked` record (slug `dark-mode`, stage 5 and the checkpoints of the branch's own status, branch
+    `feature/dark-mode/module/Counter`, stash `bull park dark-mode`), committed `chore: park feature
+    dark-mode`; the feature branches are unchanged. `bull status` shows the parked feature, and
+    `bull status next` and `bull hook session-start` say it is parked and that `bull feature
+    unpark` brings it back. `bull queue run big-font` merges `big-font` onto `main`. Then `bull
+    feature unpark`: on `main` the track is active again (stage 5), committed `chore: unpark
+    feature dark-mode`; bull switches to `feature/dark-mode/module/Counter` and pops the stash.
+    Ends when both files are back as they were, `git stash list` is empty, the branch does not hold
+    `big-font`'s merge (nothing was merged in), and `bull status next` names Counter's step as it
+    did before parking.
+    - Variant: parking with nothing uncommitted makes no stash (`stash` null) and unpark pops
+      nothing.
+    - Failure path: `bull feature park` with no active feature, while a merge is in progress, while
+      tweak rounds are open, or on `main` with uncommitted changes is refused before any change (no
+      stash, same branch).
+    - Failure path: while `dark-mode` is parked, `bull feature start big-font-2` starts normally;
+      `bull feature park` then is refused ("dark-mode is already parked") and `bull feature unpark`
+      is refused ("accept or abandon big-font-2 first"); nothing changes.
+    - Failure path: the stash was dropped by hand → `bull feature unpark` is refused naming the
+      missing stash, before any change; `bull feature unpark --no-stash` then brings the feature
+      back without it.
+    - Failure path: the stash doesn't apply (a file it changes was edited on the branch meanwhile)
+      → unpark has committed on `main` and switched, then exits 1 saying the stash `bull park
+      dark-mode` is kept and how to apply it by hand.
 
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
@@ -324,7 +353,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull doctor` *json* | Check install and toolchains | appinit |
 | `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|fix <M>|tag <label>`, `status reopen <M> <n> "<reason>"`, `status tags` *json*, `status asking "<what>" / --clear` | Pipeline state; `status asking` sets the session's open question | status |
 | `bull status usage-check` *json* | OK / PAUSE / UNKNOWN | status (uses `usage`) |
-| `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features) | features |
+| `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>`, `park`, `unpark [--no-stash]` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features; `park`/`unpark`: feature park-and-unpark) | features |
 | `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>]` *json*, `queue fix <slug>` | The merge queue: accepted features waiting to merge | mergequeue |
 | `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
@@ -473,6 +502,14 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   module**; no tweak starts while a module is `in_progress`. Contract changes in gitrepo
   (`dirty_paths`), stacks (`tweak_glob`), status (`Tweak`, `TweakRound`, tweak transitions),
   features (`BacklogItem.tweak`) and tweak (new module). Journey 18 (new).
+- park-and-unpark (accepted 2026-12-08): `bull feature park` sets the active feature aside as it
+  is (uncommitted and untracked work stashed as `bull park <slug>`, switch to the trunk, the track
+  moved to a committed `parked` record with its branch and stash); another feature can start
+  meanwhile. `bull feature unpark [--no-stash]` brings it back on its branch without merging the
+  trunk in, once no feature is active. `bull status`, `next` and `feature list` show the parked
+  feature; `queue fix` and `feature resume` take `parked` from the trunk. Contract changes in
+  gitrepo (`operation_in_progress`, stash calls), status (`Parked`, park/unpark transitions) and
+  features (`FeatureParker`). Journey 19 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
@@ -516,9 +553,10 @@ Machine-local `.gitignore` lines bull adds: `.bull/usage.json`, `.bull/events.js
 | feature | {slug: str, stage: int, checkpoints: list[str], applied_contracts: list[str], standalone_tweak: bool} \| null | active feature; `standalone_tweak` (feature tweak-flow) is written only when true |
 | adoption | {stage: int, checkpoints: list[str]} \| null | active adoption; checkpoints `outline-approved`, `setup`, `baseline`, `scaffold`, `adopted` |
 | tweak | {start: str, part: str, rounds: list[{before: str, what: str}]} \| null | feature tweak-flow: open tweak rounds; `start` = the head when they opened, each round's `before` = the head before it |
+| parked | {slug: str, stage: int, checkpoints: list[str], applied_contracts: list[str], standalone_tweak: bool, branch: str, stash: str \| null} \| null | feature park-and-unpark: the parked feature's track (as its branch's status had it when parked), the branch it was parked from, and the stash label (`bull park <slug>`; null when nothing was stashed) |
 
 Feature tweak-flow: a missing `tweak` reads as null and a missing `standalone_tweak` as false
-(format stays 1).
+(format stays 1). Feature park-and-unpark: a missing `parked` reads as null (format stays 1).
 
 Module: `{name: str, part: str, depends: list[str], state: "pending"|"in_progress"|"done"|"blocked",
 reference_tests: bool, scan: null | {time, covered: int, missed: int, contradicts: int,
@@ -829,6 +867,9 @@ the `python_service` stack.)
 - Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, git.py
 - Contract changes (tweak-flow): `Git` gains `dirty_paths`; `mocks` follows. Existing declarations
   unchanged.
+- Changes (park-and-unpark): Contracts/__init__.py, mocks/__init__.py, git.py
+- Contract changes (park-and-unpark): `Git` gains `operation_in_progress`, `stash_push`,
+  `find_stash` and `stash_pop`; `mocks` follows. Existing declarations unchanged.
 - Contract changes (merge-queue-and-night-run): `Git` gains `merge`, `abort_merge`,
   `merge_text`, `fast_forward`, `is_ancestor` and `merge_base`; `mocks` follows. Existing
   declarations unchanged. (Verify) `Git` gains `stage`; `mocks` follows.
@@ -863,6 +904,11 @@ the `python_service` stack.)
       def merge_base(self, root: Path, a: str, b: str) -> str | None: ...
       def stage(self, root: Path, paths: Sequence[str]) -> None: ...  # verify
       def dirty_paths(self, root: Path) -> list[str]: ...  # feature tweak-flow
+      # feature park-and-unpark:
+      def operation_in_progress(self, root: Path) -> str | None: ...
+      def stash_push(self, root: Path, message: str) -> bool: ...
+      def find_stash(self, root: Path, message: str) -> str | None: ...
+      def stash_pop(self, root: Path, ref: str) -> None: ...
   ```
 - Behavior spec:
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
@@ -897,6 +943,18 @@ the `python_service` stack.)
   - (Feature tweak-flow) dirty_paths: the paths `is_clean` looks at (staged, unstaged and untracked,
     not ignored; `git status --porcelain=v1 -z --untracked-files=all`), relative to the root, POSIX,
     sorted, without duplicates; a rename lists both paths. Clean → `[]`.
+  - (Feature park-and-unpark) operation_in_progress: `"merge"` when `MERGE_HEAD` exists, `"rebase"`
+    when a `rebase-merge` or `rebase-apply` folder exists, `"cherry-pick"` / `"revert"` for
+    `CHERRY_PICK_HEAD` / `REVERT_HEAD`, else None (the files looked up in the repo's git folder,
+    `git rev-parse --git-path`). Output with a line count other than the markers asked for →
+    `GitError` "… gave unexpected output". (auto-approved, defensive)
+  - (Feature park-and-unpark) stash_push(message): `git stash push --include-untracked -m
+    <message>`: staged, unstaged and untracked (not ignored) changes are stashed and the tree is left
+    clean; returns True, or False (no stash made) when the tree was already clean. find_stash(message):
+    the ref (`stash@{n}`) of the newest stash entry whose message is exactly `message` (git shows it
+    as `On <branch>: <message>`), or None. stash_pop(ref): `git stash pop --index <ref>`; when it
+    fails (it doesn't apply, a file it would write is in the way, an unknown ref) → `GitError` and
+    the entry stays in the stash list.
   - Any failing git command → `GitError` with git's stderr (first lines) and the command.
 - Reference tests: none.
 - Contract: see `docs/api/gitrepo.md` (generated; do not edit by hand)
@@ -1371,6 +1429,10 @@ the `python_service` stack.)
   False`; `StatusStore.start_feature` gains a last parameter `tweak: bool = False`; `StatusStore`
   gains `open_tweak`, `set_rounds` and `close_tweak`; `mocks` follows. Existing declarations
   otherwise unchanged.
+- Changes (park-and-unpark): Contracts/__init__.py, mocks/__init__.py, model.py, store.py, transitions.py, next_step.py, summary.py
+- Contract changes (park-and-unpark): new `Parked` dataclass; `Status` gains a last field `parked:
+  Parked | None = None`; `StatusStore` gains `park_feature(feature, branch, stash)` and
+  `unpark_feature()`; `mocks` follows. Existing declarations unchanged.
 - Contract changes (gui): new `Activity` enum, `Asking` and `SessionState` dataclasses and the
   `SessionStore` protocol (the session's open question and activity, in `.bull/run/session.json`);
   `mocks` gains a `MockSessionStore`. Existing declarations unchanged.
@@ -1433,11 +1495,16 @@ the `python_service` stack.)
       start: str; part: str; rounds: tuple[TweakRound, ...]
 
   @dataclass(frozen=True)
+  class Parked:                        # feature park-and-unpark
+      feature: ActiveFeature; branch: str; stash: str | None   # stash: its label, None when nothing was stashed
+
+  @dataclass(frozen=True)
   class Status:
       format: int; app: Track; modules: tuple[ModuleStatus, ...]; pause: Pause | None
       waiting: Waiting | None; approvals: tuple[Approval, ...]; plan: Plan | None
       feature: ActiveFeature | None; adoption: Track | None
       tweak: Tweak | None = None       # feature tweak-flow
+      parked: Parked | None = None     # feature park-and-unpark
 
   @dataclass(frozen=True)
   class NextStep:
@@ -1478,6 +1545,9 @@ the `python_service` stack.)
       def open_tweak(self, start: str, part: str) -> Status: ...
       def set_rounds(self, rounds: Sequence[TweakRound]) -> Status: ...
       def close_tweak(self) -> Status: ...
+      # feature park-and-unpark, used by features:
+      def park_feature(self, feature: ActiveFeature, branch: str, stash: str | None) -> Status: ...
+      def unpark_feature(self) -> Status: ...
 
   class Refs(Protocol):
       def trunk(self) -> str: ...
@@ -1620,6 +1690,31 @@ the `python_service` stack.)
     - next_step: after the paused, waiting and blocked checks, an open tweak → "<prefix>tweak rounds
       open (<n> rounds): continue /bull:tweak (accept or discard them to go on)". A stand-alone
       tweak's feature uses `/bull:tweak` wherever another feature uses `/bull:feature`.
+  - Park and unpark (feature park-and-unpark). A parked feature is not active: `mode`, Refs, the
+    merge guard and the stage commands ignore it, so start_feature, resume_feature (feature resume
+    and `bull queue fix`) and end_feature work as without it.
+    - park_feature(feature, branch, stash): run on the trunk by features' parker, with the track as
+      the feature branch's own status had it. Refused (nothing written) when: no feature is active
+      ("no feature is active"); the active feature's slug isn't `feature.slug` ("the active feature
+      is <slug>"); a feature is already parked ("<p> is already parked"); tweak rounds are open
+      ("accept or discard the tweak first"); `branch` is empty. Otherwise `parked` = `Parked(feature,
+      branch, stash)` and `feature` → null.
+    - unpark_feature(): refused when nothing is parked ("no feature is parked"), a feature is active
+      ("accept or abandon <slug> first") or an adoption is active. Otherwise `feature` = the parked
+      feature (its track and applied contracts as recorded) and `parked` → null.
+    - model.py reads a missing `parked` as null and writes it always (null or the record, its
+      `standalone_tweak` only when true); a malformed one (not an object, a non-string `slug` or
+      `branch`, a `stash` neither string nor null, a bad track) → `FileFormatError` naming the field.
+    - next_step: after the paused, waiting and blocked checks, with `parked` set: no feature active
+      → "feature <p> is parked (on <branch>): run `bull feature unpark` to bring it back, or `bull
+      feature start` to start another feature" (hands-on: start is as valid); a feature
+      active → that feature's text, then " (feature <p> is parked: `bull feature unpark` brings it
+      back once <slug> is accepted or abandoned)".
+    - summary: a line "Parked: feature <p> at stage <n> on <branch>, stash `<label>` (or "nothing
+      stashed"): `bull feature unpark` brings it back". as_json carries `parked` as status.json
+      holds it (a field added; `schema_version` stays 1).
+    - Events: the `status` event of each change (`what` park_feature / unpark_feature, `feature` the
+      slug).
   - start_adoption: refused if any module exists or the app track is past stage 0; adoption track
     stage 1. finish_adoption: needs adoption stage 6; adds `adopted` to the adoption track, records
     `app-accepted` on the app track with stage 6, and clears the adoption.
@@ -1729,7 +1824,11 @@ the `python_service` stack.)
 - Purpose: the feature backlog (`.bull/backlog.json`), idea import, briefs, and the feature cycle
   commands.
 - Depends on: foundation, gitrepo, memo, status
-- Files: Contracts/__init__.py, mocks/__init__.py | backlog.py, ideas.py, briefs.py | cycle.py, cli.py
+- Files: Contracts/__init__.py, mocks/__init__.py | backlog.py, ideas.py, briefs.py | cycle.py, cli.py | park.py
+- Changes (park-and-unpark): Contracts/__init__.py, mocks/__init__.py, cli.py
+- Contract changes (park-and-unpark): new `ParkResult` dataclass and `FeatureParker` protocol (park
+  and unpark the active feature; implemented in the new park.py); `mocks` gains
+  `MockFeatureParker`. Existing declarations unchanged.
 - Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, backlog.py, cycle.py, cli.py
 - Changes (reopen-finished-units): Contracts/__init__.py, mocks/__init__.py, cli.py
 - Contract changes (reopen-finished-units): new `ResumeResult` dataclass and `FeatureResumer`
@@ -1792,6 +1891,15 @@ the `python_service` stack.)
 
   class FeatureResumer(Protocol):
       def resume(self, slug: str) -> ResumeResult: ...
+
+  # feature park-and-unpark
+  @dataclass(frozen=True)
+  class ParkResult:
+      slug: str; branch: str; stage: int; stash: str | None   # stash: the label, None when nothing was stashed
+
+  class FeatureParker(Protocol):
+      def park(self) -> ParkResult: ...
+      def unpark(self, without_stash: bool = False) -> ParkResult: ...
   ```
 - Behavior spec:
   - IdeaReader.read: a file with `## <Title>` sections → one idea per section (body, trimmed, is the
@@ -1872,9 +1980,51 @@ the `python_service` stack.)
     <n> on <branch>"; with conflicts, it prints them with "resolve these through their modules,
     then commit the merge" and exits 1. `cli.register` gains a keyword argument `resumer:
     Callable[[], FeatureResumer]`, called only when `resume` runs.
+  - Park and unpark (feature park-and-unpark): park.py's `LiveFeatureParker` implements
+    `FeatureParker`. The stash label is `bull park <slug>`.
+    - park(): refused before any change (no stash, no switch, nothing written) when: no feature is
+      active in the current branch's status ("no feature is active", plus " (<p> is parked)" when
+      that status has a parked feature; hands-on); HEAD is detached ("check out
+      a branch first"); `git.operation_in_progress` names one ("a <merge> is in progress: finish or
+      abort it first"); tweak rounds are open ("accept or discard the tweak first"); the current
+      branch is the trunk and the tree isn't clean ("commit first"); the trunk's own status (`git
+      show <trunk>:.bull/status.json`) already has a parked feature ("<p> is already parked"; one at
+      a time) or doesn't have `<slug>` active ("the trunk's status doesn't show <slug> active"; an
+      unreadable file → the same refusal). Then: the feature (track, applied contracts,
+      `standalone_tweak`) is taken from the current branch's status, as the working tree holds it;
+      `git.stash_push(label)` (False → stash None); switch to the trunk (no switch when on it);
+      `status.park_feature(feature, branch, stash)`; commit `chore: park feature <slug>`. The feature
+      branches and the queue are not touched. An error after the stash was made → re-raised with
+      "your uncommitted work is in the stash `bull park <slug>`" added (a `BullError` keeps its fix;
+      any other error becomes a `BullError` with the fix "switch back to <branch> (`git switch
+      <branch>`), then `git stash pop` restores it"; unit 4 review). The cli prints "parked
+      <slug> from <branch> (stash `bull park <slug>`|nothing to stash): `bull feature unpark`
+      brings it back".
+    - unpark(without_stash): refused before any change, checked in this order: a feature active in
+      the trunk's own status (`git show <trunk>:.bull/status.json`) → "accept or abandon <slug>
+      first", from any branch (hands-on: the real blocker comes first); unless on the trunk with a
+      clean tree ("switch to <trunk>" / "commit first"); nothing parked → "no feature is parked"
+      (an unreadable trunk status file → the trunk checks decide, as before); the recorded branch missing → "branch <branch> is
+      missing"; a recorded stash that `git.find_stash` doesn't find → "the stash `bull park <slug>`
+      is missing" with the fix "`bull feature unpark --no-stash` brings the feature back without
+      it" (with `without_stash` the stash is neither looked up nor popped). Then:
+      `status.unpark_feature()`; commit `chore: unpark feature <slug>`; switch to the recorded
+      branch; `git.stash_pop` of the stash found. It never merges the trunk into the branch. A pop
+      that fails → `BullError` "the stash `bull park <slug>` didn't apply: <git's message>" with
+      the fix "it is kept: apply it with `git stash apply` and resolve, then `git stash drop`" (the
+      unpark commit and the switch stay). Returns `ParkResult(slug, branch, stage, stash)`; the cli
+      prints "unparked <slug>: on <branch> at stage <n>".
+    - cli: `bull feature park`, `bull feature unpark [--no-stash]`; `cli.register` gains a keyword
+      argument `parker: Callable[[], FeatureParker]`, called only when `park` or `unpark` runs.
+    - Construction: `LiveFeatureParker(app: AppLayout, git: Git, files: Files, refs: Refs, store:
+      StatusStore)`.
   - cli: `bull feature …` per **Commands**; `list` shows position, slug, state, title in file
     order; position is the 1-based queued position (the number `move` takes), `-` for items not
     queued; `list --json` objects carry `position` (null when not queued), `slug`, `state`, `title`.
+    (Feature park-and-unpark, hands-on) The parked feature's item (its slug = the status's
+    `parked.feature.slug`) shows its state as `active (parked)`; `list --json` objects add `parked` (bool).
+    `cli.register` gains a keyword argument `parked: Callable[[], str | None]` (the parked slug from
+    the current status, or None), called only when `list` runs; cli's wiring.py provides it.
   - plan output: one `Reopened <Module>: unit <n>, …` line per reopened module, then `New modules:
     …` and `Contract changes: …` when non-empty, or `Nothing to reopen or add.` when all three are
     empty; last line `Skeleton needed: yes|no`.
@@ -2446,6 +2596,7 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, memo, status, features, gates
 - Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py
 - Changes (reopen-finished-units): fix.py
+- Changes (park-and-unpark): fix.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Outcome(Enum):
@@ -2603,6 +2754,15 @@ the `python_service` stack.)
     (bookkeeping paths, staging, clean → commit `Merge <trunk> into feature/<slug>/main`, other
     conflicts left in progress and listed). Returns `ResumeResult(slug, branch, track.stage,
     conflicts)`. `LiveMergeQueue.fix` and the resumer share the trunk-merge code in fix.py.
+  - Parking follows the trunk (feature park-and-unpark): when fix or resume merges the trunk into
+    a feature branch, the merged `.bull/status.json` takes `parked` from the trunk's (theirs')
+    file, not the branch's: the trunk's value when it has one, else `null` (a missing field or a
+    missing file counts as `null`). The rest of the bookkeeping merge is unchanged. So a feature
+    started while another was parked doesn't keep showing that one as parked after it was
+    unparked. `queue run` is unchanged (there ours is already the trunk).
+    (Coverage triage; auto-approved, defensive) A merged status text that isn't JSON (e.g. it
+    still holds conflict markers) or isn't a JSON object is written as merged, with no `parked`
+    change; when the merged `parked` already equals the trunk's, the merged text is kept as is.
 - Construction (internal; not contracts): queue.py `LiveMergeQueue(app: AppLayout, git: Git,
   files: Files, clock: Clock, refs: Refs, store: StatusStore, backlog: Backlog, cycle:
   FeatureCycle, gates: Gates, bookkeeping: Bookkeeping)` holds entries, move, remove, run and
@@ -2992,6 +3152,7 @@ the `python_service` stack.)
 - Changes (faster-gates-for-low-risk-changes): orchestrator.md, commands/build.md, commands/feature.md
 - Changes (merge-queue-and-night-run): orchestrator.md, commands/feature.md, commands/status.md
 - Changes (reopen-finished-units): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md
+- Changes (park-and-unpark): commands/feature.md, commands/resume.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -3126,6 +3287,18 @@ the `python_service` stack.)
       merged in (conflicts go to the owning modules, then commit the merge); continue at that
       stage. Step 2 (decide) mentions resume for an `abandoned` item whose branch exists.
     - Text-rule tests: `status reopen` and `feature resume` are known subcommands.
+  - Park and unpark (feature park-and-unpark):
+    - commands/feature.md: a new step **Park**, after **Abandon**: when the active feature must
+      wait exactly as it is (for example while queued branches are merged or fixed), `bull feature
+      park` stashes the uncommitted work, switches to the trunk and records the feature as parked;
+      the merge queue, `bull feature start` and `bull feature resume` then work as with no feature
+      active. `bull feature unpark` (on a clean trunk, once any feature started meanwhile is
+      accepted or abandoned) brings back its branch, stage and uncommitted work, without merging
+      the trunk in; continue at its stage. A missing stash: ask the human before `--no-stash`. A
+      stash that didn't apply: tell the human; it is kept.
+    - commands/resume.md: when `bull status next` says a feature is parked, tell the human, and
+      unpark it only when they say so.
+    - Text-rule tests: `feature park` and `feature unpark` are known subcommands.
   - Tweaks (feature tweak-flow):
     - commands/tweak.md (new, `/bull:tweak`): quick rounds of look-only changes (views and
       styles, the files the stack's `tweak_glob` names) with no gates between them. Start: inside
@@ -3422,6 +3595,7 @@ the `python_service` stack.)
 - Changes (merge-queue-and-night-run): wiring.py, help.py
 - Changes (help-lists-tmux): help.py
 - Changes (reopen-finished-units): wiring.py, help.py
+- Changes (park-and-unpark): wiring.py, help.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: no module depends on cli.
@@ -3452,6 +3626,8 @@ the `python_service` stack.)
     call site) and a `LiveFeatureResumer` for the app found, passed to the features cli as
     `resumer`. `bull help` lists `status reopen <M> <n> "<reason>"`, `ref … fix <M>` and `feature
     … resume <slug>`.
+  - Feature park-and-unpark: wiring builds a `LiveFeatureParker` for the app found, passed to the
+    features cli as `parker`. `bull help` lists `feature … park, unpark [--no-stash]`.
   - statusline (the `bull statusline` command): reads stdin through `Provider.parse_statusline`; in
     the app found from its `cwd` (`Layouts.find`; none outside an app) records the sample with
     `Usage.record` when there is one, and prints one line: `bull · stage N[ · feature <slug>] ·
@@ -4004,3 +4180,8 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-04: feature tweak-flow verify fix (tweak unit 3) — review found the stand-alone start's early branch check guessed the slug with a private copy of the slug rule, missing the `-2` suffix for a taken name (a re-started title after a discard was wrongly refused; a real clash wrote the queue commit before refusing). Human chose (1): `LiveTweaks` gains a last parameter `ideas: IdeaReader` (features contract) and computes the slug with `IdeaReader.slug(title, taken)` over every backlog item; the private copy goes; an empty slug is refused before any write; the rounds' start is the head when they open, on the feature branch. cli `wiring.py` passes its `IdeaReader` in the same fix (orchestrator: the build gate type-checks the whole app, so tweak can't pass with the old wiring, and a second module can't be reopened while tweak is in progress). Rejected: dropping the early branch check (went back on the 2026-12-03 decision). No contract change — approved by Nicholas Johnson
 - 2026-12-04: feature tweak-flow verify review — human decided (recommended options): (1) a tweak accepted at stage 6 (a feature's verify or the first build's) no longer moves the stage back to 5 and no longer sets done modules to pending: `StatusStore.reopen` at stage 6 sets the module `in_progress` (units holding the files → pending, attempts 1), and each module is rebuilt like a reopened finished unit (`refs.work_branch`: a fix branch once `<prefix>done/<M>` exists, `fixed/<M>/<k>` tag), several modules one after another in build order; a tweak accepted at stage 4 and the stand-alone flow are unchanged. Rejected: keeping "stage back to 5" with a special case in `next` (two ways to reopen a finished module); tweaks at stage 4 only (undoes the 2026-12-03 widening). (2) `open_tweak` is refused while any module is `in_progress` ("finish <M> first"), so tweak accept can't reset a module mid-fix. Also: tweak start uses the slug `Backlog.add` returns (review minor); `/bull:tweak` and the orchestrator's Tweaks paragraph point to **Fixing a finished module** for the rebuild at verify; journey 18 gains a stage-6 accept variant. No contract change (signatures unchanged). status, tweak, plugin_text, journeys — approved by Nicholas Johnson
 - 2026-12-07: feature tweak-flow hands-on (scratch fixture app; all three tweak scenarios worked as designed) — human decided (recommended options): (4) fix now: a round refused for non-look files gives the hint "commit memo or brief edits first; undo other changes, or make them in a feature (`bull feature add`)", matching `/bull:tweak`'s advice (tweak unit 3, tweaks.py; no contract change). Later (queued): the skeleton's api gate fails before the first snapshot, together with the fixture stack's "add no tests yet" contradicting skeleton-builder's placeholder tests (both on main before this feature); the outline template lacks the `## Features` section that `/bull:feature` and `/bull:tweak` refer to; `bull gates --journeys` reports "0 tests run" although it runs every journey (already queued as journey-gate-test-count). Dropped: `bull status next` naming `bull gates --all` after a recorded full pass (next follows the stage, and verify's `bull status stage 6` moves it on). The three auto-approved (defensive) tweak cases (2026-12-02) are kept. Approved by Nicholas Johnson
+- 2026-12-07: feature park-and-unpark (split off from night-run's discuss) — `bull feature park` sets the active feature aside exactly as it is: uncommitted work (untracked included) stashed as `bull park <slug>`, switch to the trunk, the feature's track (as its branch's status holds it) moved from `feature` to a new committed `parked` field with the branch and stash label, commit `chore: park feature <slug>`; the feature branches untouched. `bull feature unpark` (on a clean trunk, no feature active) moves it back, commits `chore: unpark feature <slug>`, switches to the recorded branch and pops the stash; never merges the trunk in; a missing stash is refused before any change (`--no-stash` brings the feature back without it), one that doesn't apply is kept and reported. One parked feature at a time; while parked, `queue run`/`queue fix`/`feature start`/`feature resume` work as with no feature active. `bull status`, `status next` and the session-start message show it. Settled at the outline: the trunk-with-uncommitted-changes refusal applies when parking from the trunk itself; `--no-stash` added so a lost stash can't trap a parked feature. New journey 19. Contract changes: gitrepo (`Git.operation_in_progress`, `stash_push`, `find_stash`, `stash_pop`), status (`Parked`, `Status.parked`, `park_feature`/`unpark_feature`), features (`ParkResult`, `FeatureParker`). gitrepo, status, features, plugin_text, cli — approved by Nicholas Johnson
+- 2026-12-07: feature park-and-unpark, gitrepo coverage triage — `operation_in_progress` raises `GitError` ("unexpected output") when `git rev-parse --git-path` returns a line count other than the markers asked for — auto-approved (defensive)
+- 2026-12-07: feature park-and-unpark verify review — human decided (as recommended): fix now: a feature branch's `.bull/status.json` keeps the trunk's `parked` record from when it was cut, and the trunk merge of `bull queue fix` / `bull feature resume` kept the branch's copy, so after an unpark a resumed or fixed feature still showed "feature X is parked"; that merge now takes `parked` from the trunk. mergequeue fix.py only; no contract change — approved by Nicholas Johnson
+- 2026-12-07: feature park-and-unpark, mergequeue coverage triage — the trunk-merge `parked` fix-up skips a merged `.bull/status.json` that isn't JSON or isn't a JSON object (written as merged) — auto-approved (defensive)
+- 2026-12-07: feature park-and-unpark hands-on (scratch fixture app; every park/unpark scenario worked as specified) — human decided: fix now: (1) `bull feature list` marks the parked feature `active (parked)` (`--json`: `parked`); (3a) unpark checks for an active feature on the trunk before the on-trunk check, so from another feature's branch it names that feature; (3b) `bull status next` with a feature parked and none active also offers `bull feature start`; (3c) park with no active feature but one parked says so. Dropped: (2) the parked branch's backlog is stale after unpark (the merge queue's bookkeeping merge settles it); (4) `bull feature abandon` leaves `.bull/` uncommitted (the plugin commits it). Kept both auto-approved (defensive) cases (gitrepo `operation_in_progress` line count; mergequeue parked fix-up skip). status next_step.py, features park.py and cli.py, cli wiring.py reopened; no contract change — approved by Nicholas Johnson

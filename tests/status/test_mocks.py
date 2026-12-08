@@ -7,9 +7,11 @@ import pytest
 from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.memo.mocks import sample_memo
 from bull.Modules.status.Contracts import (
+    ActiveFeature,
     Activity,
     Mode,
     ModuleState,
+    Parked,
     Progress,
     Refs,
     SessionState,
@@ -602,3 +604,57 @@ def test_refs_fix_and_work_branch_record_calls() -> None:
     refs.fix_branch("Store")
     refs.work_branch("Counter")
     assert refs.calls == [("fix_branch", ("Store",)), ("work_branch", ("Counter",))]
+
+
+def _feature() -> ActiveFeature:
+    return ActiveFeature("dark", Track(5, ("outline-approved",)), ("Counter",))
+
+
+def test_park_feature_moves_the_feature_to_parked() -> None:
+    store = MockStatusStore()
+    store.start_feature("dark")
+    feature = _feature()
+    status = store.park_feature(
+        feature, "feature/dark/module/Counter", "bull park dark"
+    )
+    assert status.feature is None
+    assert status.parked == Parked(
+        feature, "feature/dark/module/Counter", "bull park dark"
+    )
+    assert store.load() == status
+    assert (
+        "park_feature",
+        (feature, "feature/dark/module/Counter", "bull park dark"),
+    ) in store.calls
+
+
+def test_park_feature_accepts_no_stash() -> None:
+    parked = MockStatusStore().park_feature(_feature(), "b", None).parked
+    assert parked is not None and parked.stash is None
+
+
+def test_unpark_feature_brings_the_feature_back() -> None:
+    store = MockStatusStore()
+    feature = _feature()
+    store.park_feature(feature, "b", "s")
+    status = store.unpark_feature()
+    assert status.feature == feature
+    assert status.parked is None
+    assert ("unpark_feature", ()) in store.calls
+
+
+def test_unpark_feature_with_nothing_parked_raises() -> None:
+    store = MockStatusStore()
+    with pytest.raises(StatusError):
+        store.unpark_feature()
+    assert ("unpark_feature", ()) in store.calls
+
+
+def test_park_and_unpark_raise_the_mocks_error() -> None:
+    store = MockStatusStore()
+    store.error = StatusError("boom")
+    with pytest.raises(StatusError, match="boom"):
+        store.park_feature(_feature(), "b", None)
+    with pytest.raises(StatusError, match="boom"):
+        store.unpark_feature()
+    assert store.status.parked is None

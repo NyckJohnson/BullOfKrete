@@ -514,6 +514,19 @@ def test_resume_continues_a_stand_alone_tweak_or_open_tweak_rounds_with_tweak() 
     assert "round" in near
 
 
+def test_resume_tells_the_human_about_a_parked_feature_and_unparks_only_on_request() -> (
+    None
+):
+    norm = _norm(_body("resume"))
+    assert "parked" in norm, "resume: parked feature not mentioned"
+    assert "bull feature unpark" in norm, "resume: lacks bull feature unpark"
+    i = norm.find("parked")
+    window = norm[max(0, i - 300) : i + 600]
+    assert "bull status next" in window, "resume: parked not tied to bull status next"
+    assert "tell the human" in window or "tell them" in window
+    assert "only when" in window or "only if" in window or "only on" in window
+
+
 def test_resume_takes_a_contract_approval_wait_to_the_human_first() -> None:
     has_all("resume", "approval", "human first")
 

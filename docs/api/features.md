@@ -52,4 +52,12 @@ ResumeResult.stage: int
 ResumeResult.conflicts: tuple[str, ...]
 class FeatureResumer(Protocol)
 FeatureResumer.def resume(slug: str) -> ResumeResult
+@dataclass(frozen=True) class ParkResult
+ParkResult.slug: str
+ParkResult.branch: str
+ParkResult.stage: int
+ParkResult.stash: str | None
+class FeatureParker(Protocol)
+FeatureParker.def park() -> ParkResult
+FeatureParker.def unpark(without_stash: bool=False) -> ParkResult
 ```
