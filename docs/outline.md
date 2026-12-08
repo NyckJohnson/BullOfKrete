@@ -2580,6 +2580,7 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, memo, status, features, gates
 - Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py
 - Changes (reopen-finished-units): fix.py
+- Changes (park-and-unpark): fix.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Outcome(Enum):
@@ -2737,6 +2738,12 @@ the `python_service` stack.)
     (bookkeeping paths, staging, clean → commit `Merge <trunk> into feature/<slug>/main`, other
     conflicts left in progress and listed). Returns `ResumeResult(slug, branch, track.stage,
     conflicts)`. `LiveMergeQueue.fix` and the resumer share the trunk-merge code in fix.py.
+  - Parking follows the trunk (feature park-and-unpark): when fix or resume merges the trunk into
+    a feature branch, the merged `.bull/status.json` takes `parked` from the trunk's (theirs')
+    file, not the branch's: the trunk's value when it has one, else `null` (a missing field or a
+    missing file counts as `null`). The rest of the bookkeeping merge is unchanged. So a feature
+    started while another was parked doesn't keep showing that one as parked after it was
+    unparked. `queue run` is unchanged (there ours is already the trunk).
 - Construction (internal; not contracts): queue.py `LiveMergeQueue(app: AppLayout, git: Git,
   files: Files, clock: Clock, refs: Refs, store: StatusStore, backlog: Backlog, cycle:
   FeatureCycle, gates: Gates, bookkeeping: Bookkeeping)` holds entries, move, remove, run and
@@ -4156,3 +4163,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-07: feature tweak-flow hands-on (scratch fixture app; all three tweak scenarios worked as designed) — human decided (recommended options): (4) fix now: a round refused for non-look files gives the hint "commit memo or brief edits first; undo other changes, or make them in a feature (`bull feature add`)", matching `/bull:tweak`'s advice (tweak unit 3, tweaks.py; no contract change). Later (queued): the skeleton's api gate fails before the first snapshot, together with the fixture stack's "add no tests yet" contradicting skeleton-builder's placeholder tests (both on main before this feature); the outline template lacks the `## Features` section that `/bull:feature` and `/bull:tweak` refer to; `bull gates --journeys` reports "0 tests run" although it runs every journey (already queued as journey-gate-test-count). Dropped: `bull status next` naming `bull gates --all` after a recorded full pass (next follows the stage, and verify's `bull status stage 6` moves it on). The three auto-approved (defensive) tweak cases (2026-12-02) are kept. Approved by Nicholas Johnson
 - 2026-12-07: feature park-and-unpark (split off from night-run's discuss) — `bull feature park` sets the active feature aside exactly as it is: uncommitted work (untracked included) stashed as `bull park <slug>`, switch to the trunk, the feature's track (as its branch's status holds it) moved from `feature` to a new committed `parked` field with the branch and stash label, commit `chore: park feature <slug>`; the feature branches untouched. `bull feature unpark` (on a clean trunk, no feature active) moves it back, commits `chore: unpark feature <slug>`, switches to the recorded branch and pops the stash; never merges the trunk in; a missing stash is refused before any change (`--no-stash` brings the feature back without it), one that doesn't apply is kept and reported. One parked feature at a time; while parked, `queue run`/`queue fix`/`feature start`/`feature resume` work as with no feature active. `bull status`, `status next` and the session-start message show it. Settled at the outline: the trunk-with-uncommitted-changes refusal applies when parking from the trunk itself; `--no-stash` added so a lost stash can't trap a parked feature. New journey 19. Contract changes: gitrepo (`Git.operation_in_progress`, `stash_push`, `find_stash`, `stash_pop`), status (`Parked`, `Status.parked`, `park_feature`/`unpark_feature`), features (`ParkResult`, `FeatureParker`). gitrepo, status, features, plugin_text, cli — approved by Nicholas Johnson
 - 2026-12-07: feature park-and-unpark, gitrepo coverage triage — `operation_in_progress` raises `GitError` ("unexpected output") when `git rev-parse --git-path` returns a line count other than the markers asked for — auto-approved (defensive)
+- 2026-12-07: feature park-and-unpark verify review — human decided (as recommended): fix now: a feature branch's `.bull/status.json` keeps the trunk's `parked` record from when it was cut, and the trunk merge of `bull queue fix` / `bull feature resume` kept the branch's copy, so after an unpark a resumed or fixed feature still showed "feature X is parked"; that merge now takes `parked` from the trunk. mergequeue fix.py only; no contract change — approved by Nicholas Johnson
