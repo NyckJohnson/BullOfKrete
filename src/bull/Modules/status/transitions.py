@@ -606,6 +606,25 @@ def close_tweak(status: Status) -> Status:
     return replace(status, tweak=None)
 
 
+# --- park and unpark (feature park-and-unpark) ----------------------------------------------
+
+
+def park_feature(
+    status: Status, feature: ActiveFeature, branch: str, stash: str | None
+) -> Status:
+    """Move the active feature's track into `parked` (implemented in unit 3)."""
+    raise NotImplementedError(
+        "Not implemented: transitions.park_feature (feature park-and-unpark)"
+    )
+
+
+def unpark_feature(status: Status) -> Status:
+    """Move the parked feature back to `feature` (implemented in unit 3)."""
+    raise NotImplementedError(
+        "Not implemented: transitions.unpark_feature (feature park-and-unpark)"
+    )
+
+
 # --- adoption -----------------------------------------------------------------------------
 
 

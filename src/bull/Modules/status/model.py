@@ -19,6 +19,7 @@ from bull.Modules.status.Contracts import (
     Mode,
     ModuleState,
     ModuleStatus,
+    Parked,
     Pause,
     Plan,
     PlanItem,
@@ -133,6 +134,16 @@ def _tweak_to_json(tweak: Tweak | None) -> dict[str, object] | None:
     }
 
 
+def _parked_to_json(parked: Parked | None) -> dict[str, object] | None:
+    """The parked record: the feature's track fields, then its branch and stash label."""
+    if parked is None:
+        return None
+    data = _feature_to_json(parked.feature)
+    data["branch"] = parked.branch
+    data["stash"] = parked.stash
+    return data
+
+
 def status_to_json(status: Status) -> dict[str, object]:
     """The JSON object stored in `.bull/status.json` for `status`."""
     pause = status.pause
@@ -174,6 +185,7 @@ def status_to_json(status: Status) -> dict[str, object]:
         if status.adoption is None
         else _track_to_json(status.adoption),
         "tweak": _tweak_to_json(status.tweak),
+        "parked": _parked_to_json(status.parked),
     }
 
 
@@ -380,6 +392,14 @@ def _read_tweak(obj: _Obj) -> Tweak:
     )
 
 
+def _read_parked(obj: _Obj) -> Parked:
+    return Parked(
+        feature=_read_feature(obj),
+        branch=obj.str_("branch"),
+        stash=obj.opt_str("stash"),
+    )
+
+
 def status_from_json(data: object) -> Status:
     """Read a `Status` from the JSON in `.bull/status.json`.
 
@@ -403,4 +423,5 @@ def status_from_json(data: object) -> Status:
         feature=obj.opt_obj("feature", _read_feature),
         adoption=obj.opt_obj("adoption", _read_track),
         tweak=obj.opt_obj("tweak", _read_tweak) if obj.has("tweak") else None,
+        parked=obj.opt_obj("parked", _read_parked) if obj.has("parked") else None,
     )

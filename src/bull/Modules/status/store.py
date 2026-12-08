@@ -405,11 +405,26 @@ class LiveStatusStore(StatusStore):
     def park_feature(
         self, feature: ActiveFeature, branch: str, stash: str | None
     ) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.park_feature (feature park-and-unpark)"
+        """Park the active feature `feature` (from `branch`, stash label `stash` or None).
+
+        See `transitions.park_feature` for the refusals; a refusal writes and logs nothing.
+        """
+        return self._change(
+            "park_feature",
+            lambda s: transitions.park_feature(s, feature, branch, stash),
+            feature=feature.slug,
         )
 
     def unpark_feature(self) -> Status:
-        raise NotImplementedError(
-            f"{type(self).__name__}.unpark_feature (feature park-and-unpark)"
+        """Make the parked feature active again (see `transitions.unpark_feature`).
+
+        The event names the slug of the feature that was parked before the change.
+        """
+        parked = self.load().parked
+        # When nothing is parked the transition refuses before anything is written, so the
+        # `None` slug never reaches the event log.
+        return self._change(
+            "unpark_feature",
+            transitions.unpark_feature,
+            feature=None if parked is None else parked.feature.slug,
         )
