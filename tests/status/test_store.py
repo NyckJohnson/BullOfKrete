@@ -1436,3 +1436,20 @@ def test_unpark_feature_on_a_missing_file_is_refused(
     assert "not a bull app" in caught.value.message
     assert env.status_writes() == []
     assert env.events.events == []
+
+
+def test_park_then_unpark_round_trips_on_disk_with_the_real_transitions() -> None:
+    env = Env()
+    env.seed(accepted())
+    started = env.store.start_feature("dark-mode")
+    feature = started.feature
+    assert feature is not None
+    parked = env.store.park_feature(feature, BRANCH, STASH)
+    assert parked.feature is None
+    assert parked.parked == Parked(feature, BRANCH, STASH)
+    assert model.status_from_json(env.on_disk()) == parked
+    assert env.store.mode() == Mode.APP
+    restored = env.store.unpark_feature()
+    assert restored == started
+    assert model.status_from_json(env.on_disk()).parked is None
+    assert env.on_disk()["feature"]["slug"] == "dark-mode"
