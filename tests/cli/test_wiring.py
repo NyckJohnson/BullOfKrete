@@ -22,6 +22,7 @@ from bull.Modules.cli.main import main
 from bull.Modules.events.event_log import LiveEventLog
 from bull.Modules.features.backlog import LiveBacklog
 from bull.Modules.features.cycle import LiveFeatureCycle
+from bull.Modules.features.park import LiveFeatureParker
 from bull.Modules.foundation.Contracts import AppLayout, BullError
 from bull.Modules.gates.driver import LiveGates
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
@@ -801,6 +802,7 @@ def test_memo_parses_the_apps_outline_and_is_empty_when_missing(
         ("_adoption", LiveAdoption),
         ("_backlog", LiveBacklog),
         ("_cycle", LiveFeatureCycle),
+        ("_parker", LiveFeatureParker),
         ("_queue", LiveMergeQueue),
         ("_tweaks", LiveTweaks),
         ("_gates", LiveGates),
@@ -1342,5 +1344,27 @@ def test_feature_resume_reaches_the_live_resumer_for_the_app_found(
 
     captured = capsys.readouterr()
     assert code == 1  # a refusal from the real resumer is surfaced
+    assert captured.err != ""
+    assert "Traceback" not in captured.err
+
+
+def test_feature_park_reaches_the_live_parker_for_the_app_found(
+    progress_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["feature", "park"])
+
+    captured = capsys.readouterr()
+    assert code == 1  # the real parker refuses: no active feature / not a repo
+    assert captured.err != ""
+    assert "Traceback" not in captured.err
+
+
+def test_feature_unpark_reaches_the_live_parker_for_the_app_found(
+    progress_app: AppLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["feature", "unpark", "--no-stash"])
+
+    captured = capsys.readouterr()
+    assert code == 1  # the real parker refuses: nothing is parked
     assert captured.err != ""
     assert "Traceback" not in captured.err
