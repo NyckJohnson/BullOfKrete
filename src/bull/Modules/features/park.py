@@ -41,19 +41,24 @@ class LiveFeatureParker(FeatureParker):
     def _status_path(self) -> str:
         return self._app.status_file.relative_to(self._app.root).as_posix()
 
+    def _trunk_status(self, trunk: str) -> dict[str, object] | None:
+        """The trunk's committed status as a JSON object, or None if missing or unreadable."""
+        text = self._git.show_file(self._app.root, trunk, self._status_path())
+        if text is None:
+            return None
+        try:
+            data: object = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        return data if isinstance(data, dict) else None
+
     def _check_trunk_status(self, trunk: str, slug: str) -> None:
         """Refuses unless the trunk's committed status has `slug` active, nothing parked.
 
         An unreadable or missing file counts as not showing `slug` active.
         """
-        text = self._git.show_file(self._app.root, trunk, self._status_path())
-        data: object = None
-        if text is not None:
-            try:
-                data = json.loads(text)
-            except json.JSONDecodeError:
-                data = None
-        if isinstance(data, dict):
+        data = self._trunk_status(trunk)
+        if data is not None:
             parked = data.get("parked")
             if isinstance(parked, dict):
                 name = parked.get("slug")
@@ -83,7 +88,10 @@ class LiveFeatureParker(FeatureParker):
         status = self._store.load()
         feature = status.feature
         if feature is None:
-            raise BullError("no feature is active", "`bull feature start` starts one")
+            message = "no feature is active"
+            if status.parked is not None:
+                message += f" ({status.parked.feature.slug} is parked)"
+            raise BullError(message, "`bull feature start` starts one")
         branch = self._git.current_branch(root)
         if branch is None:
             raise BullError(
@@ -143,6 +151,18 @@ class LiveFeatureParker(FeatureParker):
         """
         root = self._app.root
         trunk = self._refs.trunk()
+        # The real blocker comes first: a feature active on the trunk, from any branch.
+        # An unreadable or missing trunk status skips this check.
+        trunk_status = self._trunk_status(trunk)
+        if trunk_status is not None:
+            on_trunk = trunk_status.get("feature")
+            if isinstance(on_trunk, dict):
+                active = on_trunk.get("slug")
+                if isinstance(active, str):
+                    raise BullError(
+                        f"feature {active} is active: accept or abandon {active} first",
+                        "`bull feature accept` or `bull feature abandon`",
+                    )
         if self._git.current_branch(root) != trunk:
             raise BullError(
                 f"unpark runs on the trunk: switch to {trunk}",

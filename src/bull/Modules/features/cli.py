@@ -1,8 +1,9 @@
 """`bull feature …` commands.
 
 Thin wiring over `Backlog`, `IdeaReader`, `FeatureCycle`, `FeatureResumer` and
-`FeatureParker`, plus the parked-feature lookup: each provider is called only when a command that needs it runs, and
-refusals (`BullError`s) are raised for `cli.main` to report, never printed here.
+`FeatureParker`, plus the parked-feature lookup: each provider is called only when a
+command that needs it runs, and refusals (`BullError`s) are raised for `cli.main` to
+report, never printed here.
 """
 
 from __future__ import annotations
