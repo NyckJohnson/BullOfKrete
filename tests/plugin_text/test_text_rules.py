@@ -95,6 +95,8 @@ SUBCOMMANDS = {
         "accept",
         "abandon",
         "resume",
+        "park",
+        "unpark",
     },
     "queue": {"move", "remove", "run", "fix"},
     "tweak": {"start", "round", "undo", "restart", "accept", "discard", "status"},

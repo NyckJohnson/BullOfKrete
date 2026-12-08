@@ -1039,6 +1039,59 @@ def test_feature_has_a_resume_a_set_aside_feature_step() -> None:
     has_all("feature", "resume a set-aside feature")
 
 
+def test_feature_has_a_park_step_after_abandon() -> None:
+    in_order("feature", "## abandon", "bull feature abandon", "## park")
+
+
+def test_feature_park_stashes_switches_to_trunk_and_records_parked() -> None:
+    in_order(
+        "feature",
+        "## park",
+        "bull feature park",
+        "stashes the uncommitted work",
+        "switches to the trunk",
+        "parked",
+    )
+
+
+def test_feature_park_says_queue_start_and_resume_then_work_as_with_no_feature() -> (
+    None
+):
+    in_order(
+        "feature",
+        "## park",
+        "merge queue",
+        "bull feature start",
+        "bull feature resume",
+        "no feature active",
+    )
+
+
+def test_feature_unpark_restores_branch_stage_and_uncommitted_work() -> None:
+    in_order(
+        "feature",
+        "## park",
+        "bull feature unpark",
+        "clean trunk",
+        "accepted or abandoned",
+        "branch",
+        "stage",
+        "uncommitted work",
+    )
+
+
+def test_feature_unpark_does_not_merge_the_trunk_in() -> None:
+    has_all("feature", "without merging the trunk in")
+
+
+def test_feature_park_missing_stash_asks_the_human_before_no_stash() -> None:
+    in_order("feature", "## park", "missing stash", "ask the human", "--no-stash")
+
+
+def test_feature_park_stash_that_did_not_apply_is_told_and_kept() -> None:
+    in_order("feature", "## park", "didn't apply", "tell the human", "kept")
+
+
 def test_feature_resume_runs_the_resume_command_with_the_slug() -> None:
     has_all("feature", "bull feature resume <slug>")
 
