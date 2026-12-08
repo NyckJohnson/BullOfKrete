@@ -1073,6 +1073,20 @@ def test_operation_in_progress_works_from_a_worktree(
     assert git.operation_in_progress(work) is None
 
 
+def test_operation_in_progress_reports_a_merge_in_a_worktree_only(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-merge"
+    sh(repo, "worktree", "add", "-b", "side", str(work))
+    write(work, "a.txt", "side\n")
+    sh(work, "commit", "-am", "side change")
+    write(repo, "a.txt", "main\n")
+    sh(repo, "commit", "-am", "main change")
+    subprocess.run(["git", "merge", "main"], cwd=work, capture_output=True, check=False)
+    assert git.operation_in_progress(work) == "merge"
+    assert git.operation_in_progress(repo) is None
+
+
 def test_operation_in_progress_outside_a_repo_raises_git_error(
     git: LiveGit, tmp_path: Path
 ) -> None:
