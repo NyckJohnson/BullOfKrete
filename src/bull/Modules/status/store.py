@@ -28,6 +28,7 @@ from bull.Modules.status.Contracts import (
     StatusError,
     StatusStore,
     Track,
+    TweakRound,
     Unit,
     UnitState,
 )
@@ -291,12 +292,23 @@ class LiveStatusStore(StatusStore):
     def clear_plan(self) -> Status:
         return self._change("clear_plan", transitions.clear_plan)
 
-    def start_feature(self, slug: str) -> Status:
+    def start_feature(self, slug: str, tweak: bool = False) -> Status:
+        """Start feature `slug`; with `tweak`, as a stand-alone tweak at stage 4."""
+        if not tweak:
+            return self._change(
+                "start_feature",
+                lambda s: transitions.start_feature(s, slug),
+                slug=slug,
+            )
         return self._change(
-            "start_feature", lambda s: transitions.start_feature(s, slug), slug=slug
+            "start_feature",
+            lambda s: transitions.start_feature(s, slug, tweak=True),
+            slug=slug,
+            tweak=True,
         )
 
     def end_feature(self) -> Status:
+        """Clear the active feature; refused while tweak rounds are open."""
         return self._change("end_feature", transitions.end_feature)
 
     def resume_feature(self, slug: str, track: Track | None = None) -> Status:
@@ -364,3 +376,26 @@ class LiveStatusStore(StatusStore):
 
     def abandon_adoption(self) -> Status:
         return self._change("abandon_adoption", transitions.abandon_adoption)
+
+    # feature tweak-flow:
+    def open_tweak(self, start: str, part: str) -> Status:
+        """Open tweak rounds from head `start` in `part` (see `transitions.open_tweak` for refusals)."""
+        return self._change(
+            "open_tweak",
+            lambda s: transitions.open_tweak(s, start, part),
+            start=start,
+            part=part,
+        )
+
+    def set_rounds(self, rounds: Sequence[TweakRound]) -> Status:
+        """Replace the open tweak's rounds; refused when no tweak is open."""
+        rounds = tuple(rounds)
+        return self._change(
+            "set_rounds",
+            lambda s: transitions.set_rounds(s, rounds),
+            rounds=len(rounds),
+        )
+
+    def close_tweak(self) -> Status:
+        """Clear the open tweak; refused when no tweak is open."""
+        return self._change("close_tweak", transitions.close_tweak)

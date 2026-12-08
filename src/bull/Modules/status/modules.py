@@ -19,7 +19,7 @@ from bull.Modules.status.Contracts import (
     UnitKind,
     UnitState,
 )
-from bull.Modules.status.transitions import find_module, put_module
+from bull.Modules.status.transitions import MAX_STAGE, find_module, put_module, track_of
 
 
 def _part_of(entry: ModuleEntry, known_parts: Sequence[str]) -> str:
@@ -178,7 +178,11 @@ def set_module(status: Status, name: str, state: ModuleState) -> Status:
 
 def reopen(status: Status, module: str, files: Sequence[str]) -> Status:
     """Reset the units holding any of `files` to pending (attempt 1) and the module to
-    pending; refused when no unit holds any of them."""
+    pending; refused when no unit holds any of them.
+
+    At stage 6 of the current track the module goes `in_progress` instead (its scan record
+    kept), so it is rebuilt the way a reopened finished unit is; the stage never moves.
+    """
     found = find_module(status, module)
     wanted = set(files)
     if not any(wanted.intersection(u.files) for u in found.units):
@@ -192,7 +196,9 @@ def reopen(status: Status, module: str, files: Sequence[str]) -> Status:
         else u
         for u in found.units
     )
-    return put_module(status, replace(found, state=ModuleState.PENDING, units=units))
+    at_verify = track_of(status).stage == MAX_STAGE
+    state = ModuleState.IN_PROGRESS if at_verify else ModuleState.PENDING
+    return put_module(status, replace(found, state=state, units=units))
 
 
 def add_modules(

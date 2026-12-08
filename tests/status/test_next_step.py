@@ -18,6 +18,8 @@ from bull.Modules.status.Contracts import (
     Status,
     StatusError,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitKind,
     UnitState,
@@ -524,6 +526,102 @@ def test_feature_mode_without_a_feature_is_refused() -> None:
         next_step_module.next_step(EMPTY, Mode.FEATURE, MockRefs(), None)
 
 
+# --- tweaks (feature tweak-flow) -----------------------------------------------------------
+
+
+def tweak_of(rounds: int) -> Tweak:
+    return Tweak(
+        "abc123", "app", tuple(TweakRound("abc123", f"r{i}") for i in range(rounds))
+    )
+
+
+def standalone_status(
+    stage: int, mods: tuple[ModuleStatus, ...] = (), cps: tuple[str, ...] = ()
+) -> Status:
+    feature = ActiveFeature("bolder", Track(stage, cps), (), standalone_tweak=True)
+    return app(6, mods, cps=(*APP_CPS, "app-accepted"), feature=feature)
+
+
+def standalone_step(status: Status) -> NextStep:
+    return next_step_module.next_step(
+        status, Mode.FEATURE, MockRefs("feature/bolder/"), None
+    )
+
+
+@pytest.mark.parametrize("rounds", [0, 1, 3])
+def test_open_tweak_with_no_feature_says_to_continue_the_tweak(rounds: int) -> None:
+    status = app(6, cps=(*APP_CPS, "app-accepted"), tweak=tweak_of(rounds))
+    assert step(status).text == (
+        f"tweak rounds open ({rounds} rounds): continue /bull:tweak "
+        "(accept or discard them to go on)"
+    )
+
+
+def test_open_tweak_in_feature_mode_has_the_feature_prefix() -> None:
+    status = replace(feature_status(4, cps=("outline-approved",)), tweak=tweak_of(2))
+    result = feature_step(status)
+    assert result.text == (
+        "feature dark-mode: tweak rounds open (2 rounds): continue /bull:tweak "
+        "(accept or discard them to go on)"
+    )
+    assert result.mode == Mode.FEATURE
+
+
+def test_open_tweak_wins_over_the_stage_step() -> None:
+    mods = (module("Counter", ModuleState.IN_PROGRESS, (unit(1),)),)
+    text = step(app(5, mods, tweak=tweak_of(1))).text
+    assert "tweak rounds open (1 rounds)" in text
+    assert "test-writer" not in text
+
+
+def test_paused_wins_over_an_open_tweak() -> None:
+    pause = Pause("usage", SAMPLE_TIME, None)
+    text = step(app(6, pause=pause, tweak=tweak_of(1))).text
+    assert "paused (usage)" in text
+    assert "tweak" not in text
+
+
+def test_waiting_wins_over_an_open_tweak() -> None:
+    waiting = Waiting("Counter", "contract", SAMPLE_TIME)
+    text = step(app(6, waiting=waiting, tweak=tweak_of(1))).text
+    assert "waiting for the human" in text
+    assert "tweak rounds" not in text
+
+
+def test_blocked_wins_over_an_open_tweak() -> None:
+    mods = (module("Counter", ModuleState.IN_PROGRESS, (unit(1, UnitState.BLOCKED),)),)
+    text = step(app(5, mods, tweak=tweak_of(1))).text
+    assert "Counter unit 1 is blocked" in text
+    assert "tweak rounds" not in text
+
+
+@pytest.mark.parametrize(
+    ("stage", "cps"),
+    [
+        (4, ("outline-approved", "setup", "skeleton")),
+        (6, ("outline-approved", "setup", "skeleton", "ui-approved")),
+    ],
+)
+def test_standalone_tweak_says_tweak_where_a_feature_says_feature(
+    stage: int, cps: tuple[str, ...]
+) -> None:
+    text = standalone_step(standalone_status(stage, cps=cps)).text
+    assert text.startswith("feature bolder:")
+    assert "/bull:tweak" in text
+    assert "/bull:feature" not in text
+
+
+def test_standalone_tweak_at_stage_5_with_every_module_done_says_tweak() -> None:
+    mods = (module("Counter", ModuleState.DONE, (unit(1, UnitState.DONE),)),)
+    text = standalone_step(standalone_status(5, mods)).text
+    assert "/bull:tweak" in text
+    assert "/bull:feature" not in text
+
+
+def test_ordinary_feature_still_says_feature() -> None:
+    assert "/bull:tweak" not in feature_step(feature_status(4)).text
+
+
 # --- a reopened unit and the fix branch (feature reopen-finished-units) ------------------
 
 
@@ -556,6 +654,32 @@ def test_a_module_in_progress_is_named_before_the_stage_text(
 ) -> None:
     text = step(reopened(state, stage)).text
     assert text == f"Store unit 1: {agent}"
+
+
+def test_two_modules_reopened_at_stage_6_name_the_first_in_build_order() -> None:
+    mods = (
+        module("Store", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+        module("Other", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+    )
+    text = step(app(6, mods), "fix/Store/1").text
+    assert text == "Store unit 1: test-writer"
+
+
+def test_second_reopened_module_is_named_once_the_first_is_done() -> None:
+    mods = (
+        module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+        module("Other", ModuleState.IN_PROGRESS, (unit(1), unit(2, UnitState.DONE))),
+    )
+    refs = MockRefs()
+    refs.done_modules.add("Other")
+    text = next_step_module.next_step(
+        app(6, mods),
+        Mode.APP,
+        refs,
+        "main",
+        work_branch_exists=False,
+    ).text
+    assert text == "create fix/Other/1 from main, then Other unit 1: test-writer"
 
 
 def test_stage_6_with_a_reopened_module_does_not_say_verify() -> None:

@@ -55,7 +55,7 @@
       "state": "done",
       "units": [
         {
-          "attempts": 3,
+          "attempts": 1,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py",
@@ -240,7 +240,13 @@
       "name": "stacks",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-12-03T04:32:23.436031Z"
+      },
       "state": "done",
       "units": [
         {
@@ -696,6 +702,54 @@
       "depends": [
         "foundation",
         "gitrepo",
+        "memo",
+        "stacks",
+        "parts",
+        "status",
+        "features"
+      ],
+      "name": "tweak",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "done",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py",
+            "mocks/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "look_files.py",
+            "memo_changes.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "tweaks.py",
+            "cli.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "foundation",
+        "gitrepo",
         "stacks"
       ],
       "name": "stacktest",
@@ -794,7 +848,8 @@
         "stacks",
         "parts",
         "status",
-        "gates"
+        "gates",
+        "tweak"
       ],
       "name": "hooks",
       "part": "app",
@@ -819,7 +874,7 @@
           "state": "done"
         },
         {
-          "attempts": 3,
+          "attempts": 1,
           "files": [
             "merge_guard.py",
             "protection.py"
@@ -853,7 +908,7 @@
         "covered": 0,
         "missed": 0,
         "not_in_spec": 0,
-        "time": "2026-11-23T21:43:12.502406Z"
+        "time": "2026-12-03T05:20:44.404199Z"
       },
       "state": "done",
       "units": [
@@ -878,7 +933,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "commands/discuss.md",
             "commands/outline.md",
@@ -890,7 +945,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "commands/prototype.md",
             "commands/build.md",
@@ -914,7 +969,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "agents/skeleton-builder.md",
             "agents/screen-builder.md",
@@ -944,6 +999,15 @@
           ],
           "kind": "code",
           "number": 8,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "commands/tweak.md"
+          ],
+          "kind": "code",
+          "number": 9,
           "state": "done"
         }
       ]
@@ -1072,6 +1136,7 @@
         "adoption",
         "gates",
         "mergequeue",
+        "tweak",
         "stacktest",
         "stackflow",
         "hooks",
@@ -1270,7 +1335,13 @@
       "name": "stack_ios",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-12-03T05:41:41.456881Z"
+      },
       "state": "done",
       "units": [
         {
@@ -1283,7 +1354,7 @@
           "state": "done"
         },
         {
-          "attempts": 3,
+          "attempts": 1,
           "files": [
             "ios/stack.toml",
             "ios/readers.py",
@@ -1359,7 +1430,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "react_web/stack.toml",
             "react_web/readers.py",

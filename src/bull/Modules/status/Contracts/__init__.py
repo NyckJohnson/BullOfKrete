@@ -114,6 +114,20 @@ class ActiveFeature:
     slug: str
     track: Track
     applied_contracts: tuple[str, ...]
+    standalone_tweak: bool = False  # feature tweak-flow
+
+
+@dataclass(frozen=True)
+class TweakRound:  # feature tweak-flow
+    before: str  # before: the head sha before the round
+    what: str
+
+
+@dataclass(frozen=True)
+class Tweak:  # feature tweak-flow: open tweak rounds
+    start: str
+    part: str
+    rounds: tuple[TweakRound, ...]
 
 
 @dataclass(frozen=True)
@@ -127,6 +141,7 @@ class Status:
     plan: Plan | None
     feature: ActiveFeature | None
     adoption: Track | None
+    tweak: Tweak | None = None  # feature tweak-flow
 
 
 @dataclass(frozen=True)
@@ -158,7 +173,7 @@ class StatusStore(Protocol):
     def tick(self, item: str) -> Status: ...
     def clear_plan(self) -> Status: ...
     # used by features and adoption:
-    def start_feature(self, slug: str) -> Status: ...
+    def start_feature(self, slug: str, tweak: bool = False) -> Status: ...
     def end_feature(self) -> Status: ...
     # merge-queue-and-night-run; track: reopen-finished-units
     def resume_feature(self, slug: str, track: Track | None = None) -> Status: ...
@@ -171,6 +186,10 @@ class StatusStore(Protocol):
     def start_adoption(self) -> Status: ...
     def finish_adoption(self) -> Status: ...
     def abandon_adoption(self) -> Status: ...
+    # feature tweak-flow, used by tweak:
+    def open_tweak(self, start: str, part: str) -> Status: ...
+    def set_rounds(self, rounds: Sequence[TweakRound]) -> Status: ...
+    def close_tweak(self) -> Status: ...
 
 
 class Refs(Protocol):

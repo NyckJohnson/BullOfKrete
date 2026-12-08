@@ -69,3 +69,10 @@
   legacy code to replace, and every `.test` file as a legacy test.
 - Note any `WARN` lines outside `Modules/`: they are tolerated while adopting and must be gone
   before the final switch.
+
+## screen-builder
+- Views are `Modules/<module>/Views/<screen>.fx` under `<source_dir>` (one file per screen); they
+  are the stack's look files (`tweak_glob`).
+- In `MODE: tweak`, change only those view files: never contracts, other `.fx` sources or `.test`
+  files.
+- Leave no `WARN` or `LINT` lines.

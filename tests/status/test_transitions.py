@@ -20,6 +20,8 @@ from bull.Modules.status.Contracts import (
     Status,
     StatusError,
     Track,
+    Tweak,
+    TweakRound,
     Unit,
     UnitKind,
     UnitState,
@@ -731,6 +733,182 @@ def test_abandon_adoption_leaves_the_app_track_as_it_was() -> None:
 def test_abandon_adoption_without_an_adoption_is_refused() -> None:
     with pytest.raises(StatusError):
         transitions.abandon_adoption(EMPTY)
+
+
+# --- tweaks (feature tweak-flow) -----------------------------------------------------------
+
+TWEAK_CPS = ("outline-approved", "setup", "skeleton")
+OPEN_TWEAK = Tweak("abc123", "app", ())
+
+
+def with_feature(stage: int, cps: tuple[str, ...] = ()) -> Status:
+    return replace(ACCEPTED, feature=ActiveFeature("one", Track(stage, cps), ()))
+
+
+def test_start_feature_tweak_starts_at_stage_4_with_three_checkpoints() -> None:
+    new = transitions.start_feature(ACCEPTED, "bolder", tweak=True)
+    assert new.feature == ActiveFeature(
+        "bolder", Track(4, TWEAK_CPS), (), standalone_tweak=True
+    )
+
+
+def test_start_feature_without_tweak_is_not_a_standalone_tweak() -> None:
+    new = transitions.start_feature(ACCEPTED, "dark-mode")
+    assert new.feature is not None
+    assert new.feature.standalone_tweak is False
+
+
+def test_start_feature_tweak_refused_before_app_accepted() -> None:
+    with pytest.raises(StatusError):
+        transitions.start_feature(at(6, APP_CPS), "bolder", tweak=True)
+
+
+def test_start_feature_tweak_refused_during_an_adoption() -> None:
+    with pytest.raises(StatusError):
+        transitions.start_feature(
+            replace(ACCEPTED, adoption=Track(1, ())), "bolder", tweak=True
+        )
+
+
+def test_start_feature_tweak_refused_while_another_is_active() -> None:
+    with pytest.raises(StatusError):
+        transitions.start_feature(with_feature(2), "bolder", tweak=True)
+
+
+@pytest.mark.parametrize("stage", [4, 6])
+def test_open_tweak_with_no_feature_before_app_accepted_sets_an_empty_tweak(
+    stage: int,
+) -> None:
+    new = transitions.open_tweak(at(stage, APP_CPS), "abc123", "app")
+    assert new.tweak == Tweak("abc123", "app", ())
+
+
+@pytest.mark.parametrize("stage", [1, 2, 3, 5])
+def test_open_tweak_with_no_feature_refused_at_other_app_stages(stage: int) -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(at(stage, ("outline-approved",)), "abc123", "app")
+    text = reason(error)
+    assert "tweaks run at the prototype stage (4) or verify (6)" in text
+    assert str(stage) in text
+
+
+def test_open_tweak_with_no_feature_after_app_accepted_needs_a_feature() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(ACCEPTED, "abc123", "app")
+    assert 'bull tweak start "<Title>"' in reason(error)
+
+
+@pytest.mark.parametrize(
+    ("stage", "cps"), [(4, ()), (6, ()), (6, ("outline-approved", "ui-approved"))]
+)
+def test_open_tweak_allowed_at_feature_stage_4_or_unaccepted_stage_6(
+    stage: int, cps: tuple[str, ...]
+) -> None:
+    new = transitions.open_tweak(with_feature(stage, cps), "abc123", "app")
+    assert new.tweak == Tweak("abc123", "app", ())
+
+
+@pytest.mark.parametrize("stage", [1, 2, 3, 5])
+def test_open_tweak_refused_at_other_feature_stages(stage: int) -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(with_feature(stage), "abc123", "app")
+    assert "tweaks run at a feature's prototype stage (4) or verify (6)" in reason(
+        error
+    )
+
+
+def test_open_tweak_refused_at_stage_6_once_the_feature_is_accepted() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(with_feature(6, ("accepted",)), "abc123", "app")
+    assert "tweaks run at a feature's prototype stage (4) or verify (6)" in reason(
+        error
+    )
+
+
+def test_open_tweak_refused_during_an_adoption() -> None:
+    with pytest.raises(StatusError):
+        transitions.open_tweak(
+            replace(ACCEPTED, adoption=Track(1, ())), "abc123", "app"
+        )
+
+
+@pytest.mark.parametrize("stage", [4, 6])
+def test_open_tweak_refused_while_a_module_is_in_progress(stage: int) -> None:
+    mods = (
+        module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+        module("Counter", ModuleState.IN_PROGRESS, (unit(1),)),
+    )
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(at(stage, APP_CPS, mods), "abc123", "app")
+    assert "finish Counter first" in reason(error)
+
+
+def test_open_tweak_refused_in_a_feature_while_a_module_is_in_progress() -> None:
+    mods = (module("Store", ModuleState.IN_PROGRESS, (unit(1),)),)
+    status = replace(with_feature(6, ("outline-approved",)), modules=mods)
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(status, "abc123", "app")
+    assert "finish Store first" in reason(error)
+
+
+def test_open_tweak_allowed_when_modules_are_pending_or_done() -> None:
+    mods = (
+        module("Store", ModuleState.DONE, (unit(1, UnitState.DONE),)),
+        module("Counter", ModuleState.PENDING, (unit(1),)),
+    )
+    new = transitions.open_tweak(at(6, APP_CPS, mods), "abc123", "app")
+    assert new.tweak == Tweak("abc123", "app", ())
+
+
+def test_open_tweak_refused_while_a_tweak_is_open() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.open_tweak(replace(ACCEPTED, tweak=OPEN_TWEAK), "def456", "app")
+    assert "tweak rounds are already open" in reason(error)
+
+
+def test_set_rounds_replaces_the_open_tweaks_rounds() -> None:
+    first = replace(ACCEPTED, tweak=OPEN_TWEAK)
+    rounds = (TweakRound("abc123", "bold title"), TweakRound("def456", "margins"))
+    second = transitions.set_rounds(first, rounds)
+    assert second.tweak == Tweak("abc123", "app", rounds)
+    third = transitions.set_rounds(second, rounds[:1])
+    assert third.tweak == Tweak("abc123", "app", rounds[:1])
+    assert transitions.set_rounds(third, ()).tweak == OPEN_TWEAK
+
+
+def test_set_rounds_refused_when_no_tweak_is_open() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.set_rounds(ACCEPTED, (TweakRound("abc123", "x"),))
+    assert "no tweak rounds are open" in reason(error)
+
+
+def test_close_tweak_clears_the_tweak() -> None:
+    assert transitions.close_tweak(replace(ACCEPTED, tweak=OPEN_TWEAK)).tweak is None
+
+
+def test_close_tweak_refused_when_no_tweak_is_open() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.close_tweak(ACCEPTED)
+    assert "no tweak rounds are open" in reason(error)
+
+
+def test_end_feature_refused_while_a_tweak_is_open() -> None:
+    active = replace(with_feature(4), tweak=OPEN_TWEAK)
+    with pytest.raises(StatusError) as error:
+        transitions.end_feature(active)
+    assert "accept or discard the tweak first" in reason(error)
+
+
+def test_end_feature_with_a_tweak_open_and_no_feature_names_the_tweak() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.end_feature(replace(ACCEPTED, tweak=OPEN_TWEAK))
+    assert "accept or discard the tweak first" in reason(error)
+
+
+def test_end_feature_allowed_after_the_tweak_is_closed() -> None:
+    active = replace(with_feature(4), tweak=OPEN_TWEAK)
+    closed = transitions.close_tweak(active)
+    assert transitions.end_feature(closed).feature is None
 
 
 # --- resume_feature with a track (feature reopen-finished-units) --------------------------

@@ -30,6 +30,7 @@ PROTOCOL_METHODS = [
     "is_ancestor",
     "merge_base",
     "stage",
+    "dirty_paths",
 ]
 
 

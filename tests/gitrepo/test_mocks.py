@@ -225,3 +225,23 @@ def test_mock_stage_records_the_call() -> None:
 
 def test_mock_stage_with_an_empty_list_does_not_raise() -> None:
     MockGit().stage(ROOT, [])
+
+
+def test_mock_dirty_paths_returns_the_sorted_dirty_list() -> None:
+    git = MockGit()
+    git.dirty = ["b/two.txt", "a/one.txt"]
+    assert git.dirty_paths(ROOT) == ["a/one.txt", "b/two.txt"]
+
+
+def test_mock_dirty_paths_can_be_empty() -> None:
+    git = MockGit()
+    git.dirty = []
+    assert git.dirty_paths(ROOT) == []
+
+
+def test_mock_dirty_paths_has_a_default_answer_and_records_the_call() -> None:
+    git = MockGit()
+    paths = git.dirty_paths(ROOT)
+    assert paths == sorted(paths)
+    assert [name for name, _ in git.calls] == ["dirty_paths"]
+    assert git.calls[0][1] == (ROOT,)

@@ -262,12 +262,52 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     - Failure path: a code file changed on both `main` and the branch → the merge is left in
       progress, the conflicting paths are listed with "resolve these through their modules, then
       commit the merge", exit 1.
+18. **A tweak** (feature tweak-flow) — after `app-accepted` on a fixture app whose `display` module
+    has the view `Views/board.fx` (its own unit in the app's memo), Dana runs `bull tweak start
+    "Bolder board"`: a backlog item marked as a tweak becomes the active feature at stage 4 on
+    `feature/bolder-board/main`, with `outline-approved`, `setup` and `skeleton` recorded, and `bull
+    tweak status --json` shows the rounds open with none yet. The test plays the screen-builder: it
+    changes `board.fx` and runs `bull tweak round "bold title"`, then changes it again and runs `bull
+    tweak round "wider margins"` (one commit each). `bull tweak undo` puts `board.fx` back as round 1
+    left it, in a new commit (the two round commits stay in the history). Fed an edit of
+    `src/Modules/counter/counter.fx`, `bull hook before-edit` blocks with "a tweak edits only view and
+    style files"; an edit of `board.fx` is allowed. `bull tweak accept` reopens the `display` unit
+    holding `Views/board.fx`, adds `- Changes (bolder-board): Views/board.fx` to the memo, records
+    `ui-approved` and moves to stage 5; `bull status next` names that unit. The test plays the Stage 5
+    steps for `display` (tests, code, `bull gates display`, merge, `done/display` tag), then stage 6
+    (`bull gates --journeys`, `bull status checkpoint accepted`, `bull feature accept`), and `bull
+    queue run` merges it. Ends when `main` has round 1's `board.fx` and `bull feature list` shows
+    `bolder-board` merged.
+    - Failure path: in an app on the `fixture_service` stack (no `tweak_glob`), `bull tweak start
+      "x"` is refused naming the stack, and nothing is written.
+    - Failure path: while a feature is active, `bull tweak start "x"` is refused ("a feature is
+      active"); so is `bull tweak start` without a title at that feature's stage 5.
+    - Failure path: a round that adds the new view `Views/legend.fx`; `bull tweak accept` is refused
+      naming it ("list it in a new unit of display in docs/outline.md"). After the memo gains `|
+      Views/legend.fx` and `bull feature plan` runs, accept reopens both units.
+    - Failure path: `bull tweak discard` in a stand-alone tweak puts every look file back as it was
+      at the start, ends the feature as abandoned, and leaves `main` untouched.
+    - Variant inside a feature: at the feature's stage 4, `bull tweak start` (no title) opens rounds
+      on `feature/<slug>/main`; accept reopens the units and leaves the feature at stage 4.
+    - Variant in the first build (widened 2026-12-03): a fixture app at stage 4 (before
+      `app-accepted`); `bull tweak start "x"` is refused ("a stand-alone tweak needs an accepted
+      app"); `bull tweak start` (no title) opens rounds on `main`; a round commits `tweak: <what>`;
+      accept writes no `Changes` line, leaves the stage at 4 and the units pending. Moved to stage 5,
+      `bull tweak start` is refused ("tweaks run at the prototype stage (4) or verify (6)").
+    - Variant at verify (verify review 2026-12-04): a fixture app at stage 6 of its first build,
+      `display` done and tagged `done/display`. `bull tweak start`, one round on `board.fx`, `bull
+      tweak accept`: the stage stays 6, `display` is `in_progress` with the unit holding `board.fx`
+      pending, and `bull status next` names `create fix/display/1 from main, then` its test-writer
+      step. The test plays the fix (unit loop, `bull gates display`, merge, `bull status module
+      display done`, tag `fixed/display/1`); `next` then names `/bull:verify` again.
+    - Failure path: while a module is `in_progress` (a reopened unit), `bull tweak start` is
+      refused ("finish <M> first") and nothing is written.
 
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
   `bull` command (see **Commands**) and the plugin's slash commands (`/bull:discuss`, `/bull:outline`,
   `/bull:setup`, `/bull:skeleton`, `/bull:prototype`, `/bull:build`, `/bull:verify`,
-  `/bull:adopt`, `/bull:feature`, `/bull:resume`, `/bull:status`, `/bull:stack`), whose text the
+  `/bull:adopt`, `/bull:feature`, `/bull:tweak`, `/bull:resume`, `/bull:status`, `/bull:stack`), whose text the
   `plugin_text` module holds. Stage 4 (prototype) is skipped for this tool (see decisions log); the
   command surface is first checked by the cli module's tests and the Stage 6 journey tests.
 
@@ -286,6 +326,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull status usage-check` *json* | OK / PAUSE / UNKNOWN | status (uses `usage`) |
 | `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features) | features |
 | `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>]` *json*, `queue fix <slug>` | The merge queue: accepted features waiting to merge | mergequeue |
+| `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
 | `bull stack detect [--apply [<stack>]]` *json* | Detection report for an existing project | adoption |
 | `bull gates <M> [--fast\|--coverage-report\|--skip-coverage]`, `--failed`, `--all [--skip-coverage]`, `--after-merge <branch>`, `--journeys` (all *json*) | Gates | gates |
@@ -422,6 +463,16 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   the trunk merged in. Plugin text (orchestrator, build, verify, feature) uses both. Contract
   changes in status (`reopen_unit`, fix refs) and features (`FeatureResumer`, `ResumeResult`).
   Journeys 16 and 17 (new); journey 13 pins `opentelemetry-api<1.46` until unpin-opentelemetry.
+- tweak-flow (accepted 2026-12-07): `/bull:tweak` and `bull tweak start|round|undo|restart|accept|
+  discard|status`: quick rounds of look-only changes (the stack's `tweak_glob` look files), one
+  commit per round, no gates between rounds; a `before-edit` hook blocks edits outside the look
+  files while rounds are open. Usable stand-alone (`bull tweak start "<Title>"`: a tweak feature at
+  stage 4, then the Stage 5 loop, a short verify and the merge queue), inside the active feature
+  (stage 4 or 6), or in the first build (stage 4 or 6). Accept reopens the units holding the touched
+  files; at verify the stage stays 6 and each module is rebuilt through **Fixing a finished
+  module**; no tweak starts while a module is `in_progress`. Contract changes in gitrepo
+  (`dirty_paths`), stacks (`tweak_glob`), status (`Tweak`, `TweakRound`, tweak transitions),
+  features (`BacklogItem.tweak`) and tweak (new module). Journey 18 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
@@ -462,8 +513,12 @@ Machine-local `.gitignore` lines bull adds: `.bull/usage.json`, `.bull/events.js
 | waiting | {module: str, what: str, since: time} \| null | contract change awaiting approval |
 | approvals | list[{module: str, note: str, time: time}] | unconsumed contract approvals |
 | plan | {label: str, items: list[{name: str, done: bool}]} \| null | progress gauge |
-| feature | {slug: str, stage: int, checkpoints: list[str], applied_contracts: list[str]} \| null | active feature |
+| feature | {slug: str, stage: int, checkpoints: list[str], applied_contracts: list[str], standalone_tweak: bool} \| null | active feature; `standalone_tweak` (feature tweak-flow) is written only when true |
 | adoption | {stage: int, checkpoints: list[str]} \| null | active adoption; checkpoints `outline-approved`, `setup`, `baseline`, `scaffold`, `adopted` |
+| tweak | {start: str, part: str, rounds: list[{before: str, what: str}]} \| null | feature tweak-flow: open tweak rounds; `start` = the head when they opened, each round's `before` = the head before it |
+
+Feature tweak-flow: a missing `tweak` reads as null and a missing `standalone_tweak` as false
+(format stays 1).
 
 Module: `{name: str, part: str, depends: list[str], state: "pending"|"in_progress"|"done"|"blocked",
 reference_tests: bool, scan: null | {time, covered: int, missed: int, contradicts: int,
@@ -486,6 +541,8 @@ missing `from` reads as null (format stays 1). The **merge queue** is the `accep
 order, that have no `feature/<slug>/accepted` tag (features accepted before the merge queue existed
 were merged and tagged by hand, so they are not in it). "The backlog" means ideas; "the merge queue"
 means accepted branches.
+Feature tweak-flow: an item may carry `tweak: true` (a stand-alone tweak, from `bull tweak start
+"<Title>"`); a missing `tweak` reads as false and it is written only when true (format stays 1).
 
 ### config.toml (all layers)
 Flat keys; dotted keys (`models.reviewer = "sonnet"`) or tables (`[models]`) both accepted.
@@ -561,6 +618,7 @@ kind = "tool"                  # app | service | tool
 maturity = "experimental"      # experimental | verified | test (test: hidden unless `stacks --all`)
 source_glob = "*.py"
 test_glob = ["test_*.py", "*_test.py"]
+# tweak_glob = ["Modules/*/Views/*.swift"]  # optional (feature tweak-flow; python_cli has none)
 comment = "#"                  # line-comment prefix for coverage-exempt markers
 scaffold = ["src", "tests"]    # folders `stack select` creates (relative to the part folder)
 gitignore = [".venv/", "__pycache__/"]
@@ -604,6 +662,10 @@ Placeholders: `{python}` (bull's interpreter), `{stack_dir}`, `{app_root}`, `{pa
 JSON), `BULL_URL_<PART>` (journeys only, one per running service part). A step passes on exit 0;
 a non-zero exit fails it; each stdout line `bull-fail: <label>` adds a failure label; exit 2 from
 `preflight` aborts the whole run.
+`tweak_glob` (feature tweak-flow): the stack's look files (views and styles), as patterns relative
+to the part's `source_dir`; `*` matches within one path segment, `**` any number of segments (none
+included). A stack without it can't be tweaked (`bull tweak start` refuses). A stack that sets it
+must list `screen-builder` in `agents`.
 
 A stack folder also holds `readers.py` (Python functions bull imports; may import sibling files
 relatively and `bull.Modules.stacks.Contracts`), `rules.md` (`## common`, one `## <agent>` per
@@ -652,17 +714,18 @@ when `readers.py` defines `detect`.
 15. adoption (depends on: foundation, gitrepo, settings, memo, stacks, parts, status, features)
 16. gates (depends on: foundation, gitrepo, events, settings, memo, stacks, parts, status, coverage, api, interfaces)
 17. mergequeue (depends on: foundation, gitrepo, memo, status, features, gates)
-18. stacktest (depends on: foundation, gitrepo, stacks)
-19. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
-20. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates)
-21. plugin_text (depends on: foundation)
-22. claude_code (depends on: foundation, settings, usage, stacks, hooks, plugin_text)
-23. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code)
-24. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, stacktest, stackflow, hooks, plugin_text, claude_code, appinit)
-25. stack_fixture (depends on: stacks)
-26. stack_python_cli (depends on: stacks)
-27. stack_ios (depends on: stacks)
-28. stack_react_web (depends on: stacks)
+18. tweak (depends on: foundation, gitrepo, memo, stacks, parts, status, features)
+19. stacktest (depends on: foundation, gitrepo, stacks)
+20. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
+21. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak)
+22. plugin_text (depends on: foundation)
+23. claude_code (depends on: foundation, settings, usage, stacks, hooks, plugin_text)
+24. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code)
+25. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, hooks, plugin_text, claude_code, appinit)
+26. stack_fixture (depends on: stacks)
+27. stack_python_cli (depends on: stacks)
+28. stack_ios (depends on: stacks)
+29. stack_react_web (depends on: stacks)
 
 (The four stack modules depend only on `stacks`; they come last because each one's self-test runs
 `bull stack test` end to end, which needs the whole command. stack_react_web comes after
@@ -763,6 +826,9 @@ the `python_service` stack.)
 - Depends on: foundation
 - Files: Contracts/__init__.py, mocks/__init__.py, git.py
 - Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, git.py
+- Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, git.py
+- Contract changes (tweak-flow): `Git` gains `dirty_paths`; `mocks` follows. Existing declarations
+  unchanged.
 - Contract changes (merge-queue-and-night-run): `Git` gains `merge`, `abort_merge`,
   `merge_text`, `fast_forward`, `is_ancestor` and `merge_base`; `mocks` follows. Existing
   declarations unchanged. (Verify) `Git` gains `stage`; `mocks` follows.
@@ -796,6 +862,7 @@ the `python_service` stack.)
       def is_ancestor(self, root: Path, a: str, b: str) -> bool: ...
       def merge_base(self, root: Path, a: str, b: str) -> str | None: ...
       def stage(self, root: Path, paths: Sequence[str]) -> None: ...  # verify
+      def dirty_paths(self, root: Path) -> list[str]: ...  # feature tweak-flow
   ```
 - Behavior spec:
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
@@ -827,6 +894,9 @@ the `python_service` stack.)
     merge_base(a, b): the merge base's sha; none → None.
   - (Verify) stage(paths): `git add -- <paths>`, which also marks a conflicted path resolved
     during a merge; an empty list → no-op.
+  - (Feature tweak-flow) dirty_paths: the paths `is_clean` looks at (staged, unstaged and untracked,
+    not ignored; `git status --porcelain=v1 -z --untracked-files=all`), relative to the root, POSIX,
+    sorted, without duplicates; a rename lists both paths. Clean → `[]`.
   - Any failing git command → `GitError` with git's stderr (first lines) and the command.
 - Reference tests: none.
 - Contract: see `docs/api/gitrepo.md` (generated; do not edit by hand)
@@ -1108,6 +1178,9 @@ the `python_service` stack.)
   per-app stack commands (select, rules, setup, check, run, install).
 - Depends on: foundation, settings
 - Files: Contracts/__init__.py, mocks/__init__.py | manifest.py, loader.py, registry.py | select.py, docs.py, cli.py
+- Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, manifest.py
+- Contract changes (tweak-flow): `StackManifest` gains a last field `tweak_glob: tuple[str, ...] =
+  ()`; `mocks` follows. Existing declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class StackKind(Enum): APP = "app"; SERVICE = "service"; TOOL = "tool"
@@ -1138,6 +1211,7 @@ the `python_service` stack.)
       requires: tuple[Requirement, ...]; settings: StackLayer; gates: GateCommands
       run: RunCommands | None; interface_formats: tuple[str, ...]
       commands: Mapping[str, tuple[str, ...]]
+      tweak_glob: tuple[str, ...] = ()   # feature tweak-flow: look files, relative to source_dir
 
   @dataclass(frozen=True)
   class CheckItem:
@@ -1198,6 +1272,10 @@ the `python_service` stack.)
     required agent (skeleton-builder, test-writer, code-writer, reviewer, coverage-analyst; plus
     journey-test-writer when `journeys` is set; surveyor when `detect` exists) → `StackError`
     listing every problem.
+  - (Feature tweak-flow) manifest: optional `tweak_glob`, a list of strings (missing → `()`). A
+    value that isn't a list of non-empty strings, a pattern that is absolute, has a `..` segment
+    or a backslash, or a non-empty `tweak_glob` without `screen-builder` in `agents` → a problem in
+    the same `StackError` list.
   - loader: imports the folder's `readers.py` as a package `bull_stack_<name>` so it can import
     siblings; missing a required function → `StackError` naming it; optional functions absent →
     None in `OptionalReaders`.
@@ -1287,6 +1365,12 @@ the `python_service` stack.)
   reason)`; `StatusStore.resume_feature` gains a last parameter `track: Track | None = None`;
   `Refs` gains `fix_branch(module)` and `work_branch(module)`. `mocks` follows. Existing
   declarations otherwise unchanged.
+- Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, model.py, store.py, transitions.py, next_step.py, modules.py
+- Contract changes (tweak-flow): new `TweakRound` and `Tweak` dataclasses; `Status` gains a last
+  field `tweak: Tweak | None = None`; `ActiveFeature` gains a last field `standalone_tweak: bool =
+  False`; `StatusStore.start_feature` gains a last parameter `tweak: bool = False`; `StatusStore`
+  gains `open_tweak`, `set_rounds` and `close_tweak`; `mocks` follows. Existing declarations
+  otherwise unchanged.
 - Contract changes (gui): new `Activity` enum, `Asking` and `SessionState` dataclasses and the
   `SessionStore` protocol (the session's open question and activity, in `.bull/run/session.json`);
   `mocks` gains a `MockSessionStore`. Existing declarations unchanged.
@@ -1338,12 +1422,22 @@ the `python_service` stack.)
   @dataclass(frozen=True)
   class ActiveFeature:
       slug: str; track: Track; applied_contracts: tuple[str, ...]
+      standalone_tweak: bool = False   # feature tweak-flow
+
+  @dataclass(frozen=True)
+  class TweakRound:                    # feature tweak-flow
+      before: str; what: str           # before: the head sha before the round
+
+  @dataclass(frozen=True)
+  class Tweak:                         # feature tweak-flow: open tweak rounds
+      start: str; part: str; rounds: tuple[TweakRound, ...]
 
   @dataclass(frozen=True)
   class Status:
       format: int; app: Track; modules: tuple[ModuleStatus, ...]; pause: Pause | None
       waiting: Waiting | None; approvals: tuple[Approval, ...]; plan: Plan | None
       feature: ActiveFeature | None; adoption: Track | None
+      tweak: Tweak | None = None       # feature tweak-flow
 
   @dataclass(frozen=True)
   class NextStep:
@@ -1370,7 +1464,7 @@ the `python_service` stack.)
       def tick(self, item: str) -> Status: ...
       def clear_plan(self) -> Status: ...
       # used by features and adoption:
-      def start_feature(self, slug: str) -> Status: ...
+      def start_feature(self, slug: str, tweak: bool = False) -> Status: ...
       def end_feature(self) -> Status: ...
       def resume_feature(self, slug: str, track: Track | None = None) -> Status: ...   # merge-queue-and-night-run; track: reopen-finished-units
       def reopen_unit(self, module: str, number: int, reason: str) -> Status: ...   # feature reopen-finished-units
@@ -1380,6 +1474,10 @@ the `python_service` stack.)
       def start_adoption(self) -> Status: ...
       def finish_adoption(self) -> Status: ...
       def abandon_adoption(self) -> Status: ...
+      # feature tweak-flow, used by tweak:
+      def open_tweak(self, start: str, part: str) -> Status: ...
+      def set_rounds(self, rounds: Sequence[TweakRound]) -> Status: ...
+      def close_tweak(self) -> Status: ...
 
   class Refs(Protocol):
       def trunk(self) -> str: ...
@@ -1459,7 +1557,11 @@ the `python_service` stack.)
     the same refusals as start_feature; the feature track starts at stage 6 with checkpoints
     `outline-approved`, `setup`, `skeleton`, `ui-approved` (not `accepted`) and no applied
     contracts, so a queued feature can be fixed as a verify fix (`bull queue fix`). reopen(M, files): units holding those files → pending,
-    attempts 1; module → pending. add_modules: appends new modules from memo entries.
+    attempts 1; module → pending, except at stage 6 (the current track's stage), where it is
+    rebuilt the way a reopened finished unit is (feature tweak-flow, verify review 2026-12-04):
+    module → `in_progress` (its scan record kept), the stage unchanged, so `next` names its work
+    branch (a fix branch once `<prefix>done/<M>` exists) and the fixed tag; several modules
+    reopened this way are worked one after another, in build order. add_modules: appends new modules from memo entries.
   - Reopen a finished unit (feature reopen-finished-units). It is the same backward step a failed
     attempt takes inside a unit, taken from `done`; the stage never moves.
     - reopen_unit(M, n, reason): `reason` trimmed. Refused (nothing written) when: `reason` is
@@ -1496,6 +1598,28 @@ the `python_service` stack.)
     - tags also lists `fixed/*` (with the mode prefix).
     - cli: `bull status reopen <M> <n> "<reason>"` prints "reopened <M> unit <n>: run `bull status
       next`"; `bull status ref fix <M>` prints fix_branch(M).
+  - Tweaks (feature tweak-flow):
+    - start_feature(slug, tweak=True): the same refusals; the feature track starts at stage 4 with
+      checkpoints `outline-approved`, `setup` and `skeleton`, and `standalone_tweak` true.
+    - open_tweak(start, part): refused during an adoption, while a tweak is open ("tweak rounds
+      are already open"), and while a module is `in_progress` ("finish <M> first"; verify review
+      2026-12-04); a feature, when active, must be at stage 4, or at stage 6 without
+      `accepted` ("tweaks run at a feature's prototype stage (4) or verify (6)"). With no feature
+      active: before `app-accepted` (the first build; widened 2026-12-03) the app track must be at
+      stage 4 or 6 ("tweaks run at the prototype stage (4) or verify (6)", naming the stage); after
+      `app-accepted` a tweak needs a feature (a stand-alone tweak starts one first; "start a
+      stand-alone tweak with `bull tweak start \"<Title>\"`"). Sets `tweak` to
+      `{start, part, rounds: []}`.
+    - set_rounds(rounds): replaces the open tweak's rounds; close_tweak: `tweak` → null. Both
+      refused when no tweak is open ("no tweak rounds are open").
+    - end_feature also refuses while a tweak is open ("accept or discard the tweak first").
+    - model.py reads a missing `tweak` as null and a missing `standalone_tweak` as false, writes
+      `standalone_tweak` only when true and `tweak` always; a malformed `tweak` (not an object,
+      a non-string `start`/`part`, `rounds` not a list of `{before, what}` strings) →
+      `FileFormatError` naming the field.
+    - next_step: after the paused, waiting and blocked checks, an open tweak → "<prefix>tweak rounds
+      open (<n> rounds): continue /bull:tweak (accept or discard them to go on)". A stand-alone
+      tweak's feature uses `/bull:tweak` wherever another feature uses `/bull:feature`.
   - start_adoption: refused if any module exists or the app track is past stage 0; adoption track
     stage 1. finish_adoption: needs adoption stage 6; adds `adopted` to the adoption track, records
     `app-accepted` on the app track with stage 6, and clears the adoption.
@@ -1615,6 +1739,10 @@ the `python_service` stack.)
   `BacklogItem` gains a last field `base: str | None = None` (JSON `from`); `Backlog` gains
   `set_state` and `place`; `FeatureCycle.start` gains a last parameter `base: str | None = None`;
   `FeatureCycle` gains `merge_queue`. `mocks` follows. Existing declarations otherwise unchanged.
+- Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, backlog.py, cycle.py, cli.py
+- Contract changes (tweak-flow): `BacklogItem` gains a last field `tweak: bool = False`;
+  `Backlog.add` gains a last parameter `tweak: bool = False`; `FeatureCycle.start` gains a last
+  parameter `tweak: bool = False`. `mocks` follows. Existing declarations otherwise unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class ItemState(Enum):
@@ -1625,6 +1753,7 @@ the `python_service` stack.)
   class BacklogItem:
       slug: str; title: str; description: str; state: ItemState; added: datetime; brief: str
       base: str | None = None   # feature merge-queue-and-night-run: the queued feature it started from
+      tweak: bool = False       # feature tweak-flow: a stand-alone tweak
 
   @dataclass(frozen=True)
   class Idea:
@@ -1637,7 +1766,7 @@ the `python_service` stack.)
 
   class Backlog(Protocol):
       def items(self) -> list[BacklogItem]: ...
-      def add(self, idea: Idea, top: bool = False) -> BacklogItem: ...
+      def add(self, idea: Idea, top: bool = False, tweak: bool = False) -> BacklogItem: ...
       def import_ideas(self, ideas: Sequence[Idea]) -> list[BacklogItem]: ...
       def move(self, slug: str, position: int) -> None: ...
       def drop(self, slug: str) -> None: ...
@@ -1650,7 +1779,7 @@ the `python_service` stack.)
       def slug(self, title: str, taken: Collection[str]) -> str: ...
 
   class FeatureCycle(Protocol):
-      def start(self, slug: str | None = None, base: str | None = None) -> BacklogItem: ...
+      def start(self, slug: str | None = None, base: str | None = None, tweak: bool = False) -> BacklogItem: ...
       def plan(self) -> FeaturePlan: ...
       def accept(self) -> BacklogItem: ...
       def abandon(self) -> BacklogItem: ...
@@ -1725,6 +1854,16 @@ the `python_service` stack.)
       `-` as their position; `list --json` objects add `from` (null when not set).
     - Guards: `place` that would leave the file unchanged writes nothing; `set_state` of `from` to
       the item's own slug → refused.
+  - Tweaks (feature tweak-flow):
+    - add(idea, tweak=True): the item carries `tweak: true` (written only when true; a missing
+      `tweak` reads as false).
+    - start(slug, tweak=True): refused unless the item is a tweak item ("<slug> is not a tweak");
+      `base` with `tweak` → refused. Otherwise as start, except that it calls
+      `status.start_feature(slug, tweak=True)`. A tweak item started without `tweak` is refused
+      ("<slug> is a tweak: start it with `bull tweak start`"); a plain `bull feature start` with no
+      slug skips queued tweak items (a stand-alone tweak's item never waits queued anyway).
+    - cli: `list` shows `tweak` after the state of a tweak item (`active tweak`); `list --json`
+      objects add `tweak` (bool).
   - abandon: run on the trunk; item abandoned, `status.end_feature`; items present in the feature
     branch's `backlog.json` (read with `git show`) but missing on the trunk are added (queued).
     The feature branch keeps its own files, so it can be resumed (`bull feature resume`).
@@ -2475,6 +2614,150 @@ the `python_service` stack.)
 - Reference tests: none.
 - Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
 
+### tweak
+- Purpose: tweak rounds (feature tweak-flow): quick, look-only changes (views and styles, the files
+  a stack's `tweak_glob` names) committed one round at a time with no gates between them; on accept
+  the touched files' units are reopened for the normal Stage 5 loop. Inside the active feature (its
+  stage 4, or stage 6 before acceptance), stand-alone as a short feature, or in the first build (its
+  stage 4, or stage 6 before `app-accepted`; widened 2026-12-03). Plain bull: no agents.
+- Depends on: foundation, gitrepo, memo, stacks, parts, status, features
+- Files: Contracts/__init__.py, mocks/__init__.py | look_files.py, memo_changes.py | tweaks.py, cli.py
+- Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, tweaks.py, cli.py
+- Contract changes (tweak-flow): `TweakInfo.slug` and `TweakAccepted.slug` become `str | None`, and
+  `Tweaks.discard` returns `str | None` (None in the first build, which has no feature slug).
+- Protocol (draft; lives in `Contracts/`):
+  ```python
+  @dataclass(frozen=True)
+  class TweakInfo:
+      slug: str | None; part: str; standalone: bool; start: str   # slug None: the first build
+      rounds: tuple[TweakRound, ...]          # status.Contracts.TweakRound
+      touched: tuple[str, ...]                # look files changed since start, app-relative POSIX
+
+  @dataclass(frozen=True)
+  class TweakAccepted:
+      slug: str | None; touched: tuple[str, ...]
+      reopened: Mapping[str, tuple[int, ...]] # module -> reopened unit numbers
+      outside_modules: tuple[str, ...]        # touched look files in no module folder (no unit)
+      stage: int                              # the feature's (first build: the app's) stage afterwards
+
+  class LookFiles(Protocol):
+      def patterns(self, app: AppLayout, part: str) -> tuple[str, ...]: ...
+      def is_look_file(self, app: AppLayout, path: Path, part: str) -> bool: ...
+
+  class Tweaks(Protocol):
+      def start(self, title: str | None = None, part: str | None = None) -> TweakInfo: ...
+      def round(self, what: str) -> TweakInfo: ...
+      def undo(self) -> TweakInfo: ...
+      def restart(self) -> TweakInfo: ...
+      def accept(self) -> TweakAccepted: ...
+      def discard(self) -> str | None: ...     # the slug (None in the first build)
+      def info(self) -> TweakInfo | None: ...
+  ```
+- Behavior spec:
+  - LookFiles.patterns(app, part): the part's stack manifest `tweak_glob` (one-part app: the app's
+    stack; unknown part → `BullError` naming the known parts). is_look_file(path): `path`
+    (absolute, or relative to the app root) is inside the part's `source_dir` and its path relative
+    to `source_dir` matches a pattern: `*` matches within one segment, `**` any number of segments
+    (none included), matched segment by segment, case-sensitive; paths with `..` are resolved
+    against the app root first; outside the app or outside `source_dir` → False; no patterns →
+    False.
+  - Every command except `info` runs in an app (`status.load()`), refuses during an adoption, and
+    commits what it changes (git `commit_all`). Every command except `start` needs open rounds ("no
+    tweak rounds are open", fix "`bull tweak start`") and the current branch: `feature/<slug>/main`
+    of the active feature, or in the first build the trunk ("switch to <branch> first").
+  - First build (no feature active, before `app-accepted`; widened 2026-12-03): commit messages
+    carry no slug (`chore: tweak rounds open`, `tweak: <what>`, `tweak: undo <what>`, `tweak: start
+    over`, `chore: tweak accepted`, `tweak: discard`); `slug` is None and `standalone` false.
+  - A repository with no commit (`git.head` → None) → refused ("the repository has no commit
+    yet", fix: commit once), nothing written (auto-approved, defensive).
+  - start(title, part): the part: `part`, or the only part; in an app with parts and no `part` →
+    refused ("say which part: `--part <name>`"); a `part` that isn't a part of the app → refused
+    ("no part named …", listing the known parts) (auto-approved, defensive). Its stack has no
+    `tweak_glob` → refused ("the <stack> stack declares no look files (`tweak_glob`), so it can't
+    be tweaked"). Tree not clean → refused ("commit first"). All refusals are checked before any write.
+    - A feature is active: `title` given → refused ("a feature is active (<slug>): run `bull
+      tweak start` without a title to tweak inside it"); else on `feature/<slug>/main`,
+      `status.open_tweak(head, part)` (its stage refusal applies) and commit `chore(<slug>): tweak
+      rounds open`.
+    - No feature active, before `app-accepted` (the first build): `title` given → refused ("a
+      stand-alone tweak needs an accepted app", fix: "run `bull tweak start` without a title at the
+      prototype stage (4) or verify (6)"); else on the trunk, `status.open_tweak(head, part)` (its
+      stage refusal applies) and commit `chore: tweak rounds open`.
+    - No feature active, after `app-accepted`: no `title` → refused ("give a title for a stand-alone
+      tweak"). Else on the trunk, all refusals checked before any write (a clean trunk, no branch
+      `feature/<slug>/main` for the slug the title will get, which is `IdeaReader.slug(title,
+      <every backlog item's slug>)`, the same rule `Backlog.add` uses, `-2` suffix included; a
+      title giving an empty slug → refused, "give the tweak a title with letters or digits"):
+      `Backlog.add(Idea(title, "Stand-alone
+      tweak."), tweak=True)`, commit `docs: queue feature <slug>` (the item and its brief, so the
+      tree is clean again; verify fix 2026-12-03), then `FeatureCycle.start(slug, tweak=True)` (it
+      commits on the trunk and switches to `feature/<slug>/main`); then `status.open_tweak(head,
+      part)` (head read then, on the feature branch) and commit `chore(<slug>): tweak rounds open`.
+    - Rounds already open → refused ("tweak rounds are already open: accept or discard them
+      first").
+  - round(what): `what` trimmed, empty → refused ("say what the round changed"). The changed
+    paths (`git.dirty_paths`) must all be look files of the tweak's part (else refused listing the
+    others: "a tweak round holds only view and style files: <paths>", with the hint "commit memo or
+    brief edits first; undo other changes, or make them in a feature (`bull feature add`)"); none →
+    refused ("nothing
+    changed since the last round"). Then `status.set_rounds(rounds + [TweakRound(head, what)])` and
+    commit `tweak(<slug>): <what>` (the look files and status.json in one commit).
+  - undo: no rounds → refused ("no round to undo"); tree not clean → refused ("commit the round
+    with `bull tweak round` first"). Puts every look file back as it was at the last round's
+    `before` (for each look file in `git.changed_paths(before, HEAD)`: its text at `before` from
+    `show_file`, or deleted when it didn't exist there), drops that round, commits `tweak(<slug>):
+    undo <what>`. No history is rewritten.
+  - restart: the same with `start` and every round; rounds → `[]`; commit `tweak(<slug>): start
+    over`. No rounds → refused ("nothing to start over").
+  - touched (in `info` and accept): the look files of the part in `git.changed_paths(start, HEAD)`.
+  - accept: tree not clean → refused (as undo); nothing touched → refused ("nothing changed since
+    the tweak started: run `bull tweak discard`"). Each touched file under `<source_dir>/Modules/<M>/`
+    maps to module `<M>` (exact name, from the status) and the unit whose `files` hold its
+    module-relative path. A file in a module folder that no unit holds, or in a folder that is not a
+    module in the status → refused, nothing written, listing each ("<path>: list it in a new unit
+    of <M> in docs/outline.md (`| <file>`), run `bull feature plan`, then accept again"; in the
+    first build "run `bull status init-modules --replace`" instead of `bull feature plan`). Touched
+    files outside every module folder (e.g. shared assets) need no unit: listed in
+    `outside_modules`. A part whose source folder resolves outside the app root → refused
+    (`BullError` "the <part> part's source folder is outside the app"), nothing written
+    (auto-approved, defensive). A memo file that can't be read → refused ("<memo> is missing",
+    fix: restore it from git), nothing written (auto-approved, defensive). Then, for each module:
+    `status.reopen(M, files)`; inside a feature the memo
+    (`memo_changes.py`) gets `- Changes (<slug>): <files>` in that module's block (after its last
+    `- Changes (` line, else after `- Files:`; an existing line for `<slug>` gains the new files,
+    sorted, without duplicates); in the first build the memo is not changed (no slug; the commit
+    and the status record it). `status.close_tweak()`. Stage: stand-alone → checkpoint
+    `ui-approved`, stage 5; at stage 6 (inside a feature, or the first build's verify) the stage
+    stays 6: the reopened modules are `in_progress` and each is rebuilt as **Fixing a finished
+    module** says (fix branch, the unit loop, merge, `fixed/<M>/<k>` tag), then verify continues
+    (verify review 2026-12-04; was "→ stage 5"); at stage 4 → unchanged.
+    Commit `docs(<slug>): tweak accepted` (first build: `chore: tweak accepted`). The cli prints the touched files, the reopened units (`<M>: unit <n>, …`) and the
+    files outside modules (`/bull:tweak` says what comes next).
+  - discard: tree not clean → refused (as undo). Puts every look file back as it was at `start` (as
+    restart does), `status.close_tweak()`, commits `tweak(<slug>): discard`. Stand-alone: then
+    switches to the trunk, runs `FeatureCycle.abandon()` and commits `chore: abandon feature
+    <slug>` there (the feature branch stays). Returns the slug (None in the first build).
+  - info: the open rounds as `TweakInfo` (`standalone` from the active feature's
+    `standalone_tweak`), or None when none are open (also outside a feature).
+  - cli: `bull tweak start ["<Title>"] [--part p]`, `round "<what>"`, `undo`, `restart`,
+    `accept`, `discard` print what they did (start: the slug, branch and part, or in the first
+    build "the first build" and the trunk in place of the slug and branch; round/undo: the
+    round count and touched files); `status` prints the slug, part, start sha (short), one line
+    per round (`<n>. <what>`) and the touched files, or "No tweak rounds are open."; `status
+    --json` → `{open: bool, slug, part, standalone, start, rounds: [{before, what}], touched}`
+    (null fields when not open; `slug` null in the first build). Refusals exit 1 with the reason and fix.
+- Construction (internal; not contracts): look_files.py `LiveLookFiles(registry: StackRegistry,
+  parts: Parts, settings: Settings)`; memo_changes.py pure `add_changes(memo_text: str, slug:
+  str, files: Mapping[str, Sequence[str]]) -> str` (a module block missing from the memo →
+  `BullError` naming it; a module mapped to an empty file list is skipped, no line added; a module
+  block with neither a `- Files:` nor a `- Changes (` line → `BullError` naming the module, fix:
+  add a `- Files:` line (auto-approved, defensive)); tweaks.py `LiveTweaks(app: AppLayout, git: Git, files: Files, store:
+  StatusStore, refs: Refs, backlog: Backlog, cycle: FeatureCycle, look: LookFiles, parts: Parts,
+  settings: Settings, ideas: IdeaReader)` (`ideas` added by the 2026-12-04 verify fix; the cli
+  wiring passes its `IdeaReader`); cli.py `register(commands, tweaks: Callable[[], Tweaks])`.
+- Reference tests: none.
+- Contract: see `docs/api/tweak.md` (generated; do not edit by hand)
+
 ### stacktest
 - Purpose: a stack's self-test: the static shape check and the real run of `cases.json` against its
   fixture.
@@ -2593,8 +2876,9 @@ the `python_service` stack.)
 ### hooks
 - Purpose: the safeguards as provider-neutral decisions: session start, usage guard, merge guard,
   test protection, reference protection, agent start/end events.
-- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates
+- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak
 - Files: Contracts/__init__.py, mocks/__init__.py | merge_guard.py, protection.py | usage_guard.py, session.py, dispatch.py
+- Changes (tweak-flow): protection.py
 - Changes (module-tag-and-branch-share-a-name): merge_guard.py
 - Changes (gui): Contracts/__init__.py, session.py, dispatch.py
 - Changes (faster-gates-for-low-risk-changes): merge_guard.py
@@ -2677,11 +2961,21 @@ the `python_service` stack.)
     only the ref, never fragments of the shell command (e.g. `2>&1`). Blocks append `hook_block`.
   - BEFORE_EDIT: agent `code-writer` editing a path that `parts.is_test_path` says is a test → block
     "code-writer may not edit tests".
+  - BEFORE_EDIT (feature tweak-flow): while tweak rounds are open (`status.tweak` set), an edit by
+    anyone (any agent or the orchestrator) of a path that is not a look file
+    (`LookFiles.is_look_file`, from the tweak module's contract) → block "a tweak edits only view
+    and style files: <path>" (the path relative to the app root when it is inside it), with the
+    fix "accept or discard the tweak first (`bull tweak accept` / `bull tweak discard`)". The
+    memo `docs/outline.md` and the briefs `docs/features/*.md` stay editable (the orchestrator
+    keeps notes during rounds). The code-writer test rule above still applies (and is checked
+    first). Like the other protection blocks, it appends no event.
   - BEFORE_READ: agent `test-writer` or `code-writer` reading a path inside the reference folder →
     block.
   - The reference rules apply only when the reference folder exists.
 - Construction (internal; not contracts; feature gui): `SessionStart` and `LiveHooks` each gain a
-  last argument `session: SessionStore`; `LiveHooks` routes HUMAN_REPLY and STOP to it. cli's
+  last argument `session: SessionStore`; `LiveHooks` routes HUMAN_REPLY and STOP to it.
+  (Feature tweak-flow) `Protection` gains the arguments `store: StatusStore` and `look_files:
+  LookFiles` (cli's wiring builds them for the hook's app, as it builds `Protection` today). cli's
   wiring builds it for the hook's app, as it builds the hooks' other collaborators.
 - Reference tests: v1-tests/test_merge_guard.py (all); v1-tests/test_parts.py::test_code_writer_kept_out_of_every_part_s_tests
 - Contract: see `docs/api/hooks.md` (generated; do not edit by hand)
@@ -2690,7 +2984,8 @@ the `python_service` stack.)
 - Purpose: the plugin's Markdown: orchestrator instructions, slash commands and agent definitions,
   stack-neutral and in `bull` terms.
 - Depends on: foundation
-- Files: Contracts/__init__.py, mocks/__init__.py, plugin_files.py | orchestrator.md | commands/discuss.md, commands/outline.md, commands/setup.md, commands/skeleton.md | commands/prototype.md, commands/build.md, commands/verify.md, commands/feature.md | commands/adopt.md, commands/resume.md, commands/status.md, commands/stack.md | agents/skeleton-builder.md, agents/screen-builder.md, agents/test-writer.md, agents/code-writer.md | agents/reviewer.md, agents/coverage-analyst.md, agents/journey-test-writer.md | agents/surveyor.md, agents/legacy-test-scanner.md
+- Files: Contracts/__init__.py, mocks/__init__.py, plugin_files.py | orchestrator.md | commands/discuss.md, commands/outline.md, commands/setup.md, commands/skeleton.md | commands/prototype.md, commands/build.md, commands/verify.md, commands/feature.md | commands/adopt.md, commands/resume.md, commands/status.md, commands/stack.md | agents/skeleton-builder.md, agents/screen-builder.md, agents/test-writer.md, agents/code-writer.md | agents/reviewer.md, agents/coverage-analyst.md, agents/journey-test-writer.md | agents/surveyor.md, agents/legacy-test-scanner.md | commands/tweak.md
+- Changes (tweak-flow): orchestrator.md, commands/prototype.md, commands/verify.md, commands/feature.md, commands/resume.md, agents/screen-builder.md, commands/tweak.md
 - Changes (accept-tests-for-defensive-error): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md, agents/reviewer.md, agents/coverage-analyst.md
 - Changes (module-tag-and-branch-share-a-name): orchestrator.md
 - Changes (gui): orchestrator.md
@@ -2831,6 +3126,51 @@ the `python_service` stack.)
       merged in (conflicts go to the owning modules, then commit the merge); continue at that
       stage. Step 2 (decide) mentions resume for an `abandoned` item whose branch exists.
     - Text-rule tests: `status reopen` and `feature resume` are known subcommands.
+  - Tweaks (feature tweak-flow):
+    - commands/tweak.md (new, `/bull:tweak`): quick rounds of look-only changes (views and
+      styles, the files the stack's `tweak_glob` names) with no gates between them. Start: inside
+      the active feature at its stage 4 or 6, `bull tweak start` (no title); in the first build at
+      the prototype stage (4) or verify (6), `bull tweak start` (no title, on the trunk); with no
+      feature active after `app-accepted`, `bull tweak start "<Title>"` (a stand-alone tweak, which becomes a short feature with
+      no discuss, outline or skeleton); `--part <name>` in an app with parts. Each round: the human
+      describes a change; the orchestrator briefs the screen-builder with `MODE: tweak` and that
+      change; then `bull tweak round "<what>"` commits it; the human tries the app the stack's way
+      (`bull stack setup` says how); no gates of any kind. "Undo that" → `bull tweak undo`; "start
+      over" → `bull tweak restart`; neither rewrites history. Logic changes are out of scope: say so
+      and offer to queue them as a feature (`bull feature add`). When the human accepts the look:
+      `bull tweak accept`. A refusal naming a new file → add it to the memo in a new unit of its
+      module (`| <file>`), run `bull feature plan`, then accept again. After accept, inside a
+      feature: continue `/bull:feature` at its stage (at verify, the stage stays 6 and each
+      reopened module is rebuilt as the orchestrator's **Fixing a finished module** says, one after
+      another, then verify continues; verify review 2026-12-04). In the first build: at the prototype stage continue
+      `/bull:prototype` (nothing is built yet); at verify rebuild each reopened module as **Fixing a
+      finished module** says (no `CHANGE:` line; the rounds' list as the agreed scope), then
+      continue `/bull:verify`; a new file goes in a new unit, then `bull status init-modules
+      --replace`. Stand-alone: the Stage 5 loop for the reopened units
+      (briefs add `CHANGE: <slug>` and the rounds' list as the agreed scope), then a short verify:
+      `bull status stage 6`, `bull gates --journeys` (every journey), the reviewer with `SCOPE:
+      feature <slug>`, no hands-on (the human already tried it), then `bull status checkpoint
+      accepted`, the memo's Features line, commit, `bull feature accept` (merge queue). When the
+      human drops the idea: `bull tweak discard` (stand-alone: the feature is abandoned).
+    - agents/screen-builder.md: `MODE: tweak` — change only the files the requested change needs,
+      only look files (a hook blocks the rest), no view models or logic, run no gates and no tests;
+      report the files changed; when the change needs logic, return `blocked` with a `QUESTION:`
+      saying so instead of working around it.
+    - commands/prototype.md (its feedback step) and commands/verify.md (hands-on): for feedback
+      that is only about the look, recommend `/bull:tweak` (quicker rounds, the tested loop after),
+      in the first build and inside a feature alike (widened 2026-12-03).
+    - commands/feature.md: 3.4 and 3.6 name `/bull:tweak` for look-only feedback; a stand-alone
+      tweak is continued with `/bull:tweak`, not here.
+    - commands/resume.md: a stand-alone tweak, or open tweak rounds, continue with `/bull:tweak`.
+    - orchestrator.md: the stages table gains `/bull:tweak`; the Feature cycle section a short
+      Tweaks paragraph (what a round is, the three ways to start (inside a feature, stand-alone, the
+      first build's stages 4 and 6), that accept reopens the touched
+      files' units, and that at verify each reopened module is rebuilt as **Fixing a finished
+      module** says, the Never rule below); Safeguards adds the look-file hook ("while tweak rounds
+      are open, edits outside the stack's look files are blocked, except the memo and the feature
+      briefs"); Never adds: never run a gate between tweak rounds, and never tweak logic.
+    - Text-rule tests: `tweak` is a top-level command, with subcommands `start`, `round`, `undo`,
+      `restart`, `accept`, `discard`, `status`.
 - Construction (internal; not contracts):
   - plugin_files.py: `LivePluginText(root: Path | None = None)`; `root` defaults to the module's own
     folder (`Path(__file__).parent`). files: `orchestrator.md`, `commands/*.md`, `agents/*.md` under
@@ -2850,9 +3190,9 @@ the `python_service` stack.)
   - Text-rule tests live in `tests/plugin_text/` and run over every real file (they pass on the
     skeleton placeholders and keep holding as units fill the files). Only code spans and fenced
     blocks are checked for commands: the first word after `bull ` is a top-level command of
-    **Commands** (`init open doctor apps status feature queue adopt stack stacks gates coverage api part config
+    **Commands** (`init open doctor apps status feature queue tweak adopt stack stacks gates coverage api part config
     migrate template hook statusline help`, or a flag such as `--version`); for `status`, `feature`,
-    `queue`, `adopt`, `stack`, `part`, `config`, `template`, `hook` and `apps` a following bare lowercase word is one
+    `queue`, `tweak`, `adopt`, `stack`, `part`, `config`, `template`, `hook` and `apps` a following bare lowercase word is one
     of that command's subcommands in the table (`status` may also be followed by a flag or nothing). A word starting with `<` (a placeholder such as `bull <command>` or `bull status <sub>`) is skipped, at either position.
 - Reference tests: v1-tests/test_cli_misc.py::test_every_agent_has_frontmatter_and_its_stack_rules_exist
 - Contract: see `docs/api/plugin_text.md` (generated; do not edit by hand)
@@ -3074,8 +3414,9 @@ the `python_service` stack.)
 
 ### cli
 - Purpose: the composition root, the argument parser and `main`.
-- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, stacktest, stackflow, hooks, plugin_text, claude_code, appinit
+- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, hooks, plugin_text, claude_code, appinit
 - Files: Contracts/__init__.py | wiring.py, main.py, help.py, statusline.py
+- Changes (tweak-flow): wiring.py, help.py
 - Changes (context-use-in-the-status-line): statusline.py
 - Changes (gui): wiring.py, main.py, help.py
 - Changes (merge-queue-and-night-run): wiring.py, help.py
@@ -3102,6 +3443,9 @@ the `python_service` stack.)
     broken app never hides the list. `bull help` lists `apps` with `init`, `open` and `doctor`.
   - Feature merge-queue-and-night-run: wiring builds `LiveMergeQueue` (and `LiveBookkeeping`) for
     the app found and registers `bull queue …`; `bull help` lists `queue` after `feature`.
+  - Feature tweak-flow: wiring builds `LiveTweaks` and `LiveLookFiles` for the app found, registers
+    `bull tweak …`, and gives the hooks' `Protection` the status store and the look files; `bull
+    help` lists `tweak` after `queue`.
   - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
     `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
   - Feature reopen-finished-units: wiring builds `LiveRefs` with the git and the app root (every
@@ -3132,6 +3476,7 @@ the `python_service` stack.)
   stop, never reported as a start failure. Maturity `test` (hidden from `bull stacks` without `--all`).
 - Depends on: stacks
 - Files: Contracts/__init__.py, tool.py | fixture/stack.toml, fixture/readers.py, fixture/rules.md, fixture/setup.md | fixture/cases.json, fixture/fixture/ | fixture_service/stack.toml, fixture_service/readers.py, fixture_service/serve.py | fixture_service/rules.md, fixture_service/setup.md, fixture_service/cases.json, fixture_service/fixture/
+- Changes (tweak-flow): fixture/stack.toml, fixture/rules.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: the stacks implement `stacks.Contracts.StackReaders`.
@@ -3167,6 +3512,11 @@ the `python_service` stack.)
     terminates it via its pid file in `{results}`.
   - Each stack's `cases.json` covers every required id for its capabilities and passes `bull stack
     test fixture` / `fixture_service` (tests run them end to end).
+  - (Feature tweak-flow) `fixture` declares `tweak_glob = ["Modules/*/Views/*.fx"]` and lists
+    `screen-builder` in `agents`; its rules.md gains a `## screen-builder` section (views are
+    `Modules/<module>/Views/<screen>.fx`; in `MODE: tweak` change only those). `fixture_service`
+    declares no `tweak_glob` (journey 18's refusal). The self-test's fixture app is unchanged:
+    journey 18 builds its own view.
 - Reference tests: none.
 - Contract: see `docs/api/stack_fixture.md` (generated; do not edit by hand)
 
@@ -3298,6 +3648,7 @@ the `python_service` stack.)
   adoption support and the run hygiene settled in `/discuss`.
 - Depends on: stacks
 - Files: Contracts/__init__.py | ios/stack.toml, ios/readers.py, ios/swift_scan.py, ios/pbxproj.py | ios/xcresults.py, ios/gates.py, ios/simulator.py | ios/detect.py, ios/inventory.py | ios/rules.md, ios/setup.md, ios/lint/swiftlint.yml, ios/lint/swift-format.json | ios/cases.json, ios/fixture/
+- Changes (tweak-flow): ios/stack.toml
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: the stack implements `stacks.Contracts.StackReaders`.
@@ -3333,6 +3684,8 @@ the `python_service` stack.)
     adopting), test targets include their folders, synchronized folders (groups fail), no nested git
     repos.
   - rules.md, setup.md, fixture SETUP.md: rewritten from the approved note `docs/process/stack_ios.md`.
+  - (Feature tweak-flow) stack.toml: `tweak_glob = ["Modules/*/Views/*.swift", "**/*.xcassets/**"]`
+    (view models sit outside `Views/`, so they stay out).
   - The fixture's Xcode project is made once by hand (SETUP.md, at the start of this module); `bull
     stack test ios` passes every case on a Mac with Xcode (the test skips elsewhere).
 - Reference tests: v1-tests/test_adopt_detect.py::test_parses_quotes_comments_and_settings, test_target_settings_fall_back_to_the_project, test_malformed_input_raises, test_no_project, test_synchronized_swift5_app, test_setup_fixes, test_unsupported_dependencies_block, test_types_and_references, test_finds_declarations_not_mentions; v1-tests/test_adopt_gates.py::test_only_module_and_module_test_warnings_count, test_swift5_is_allowed_only_while_adopting, test_test_targets_must_include_their_folders, test_groups_and_nested_repos_fail; v1-tests/test_gates_and_coverage.py::test_nested_repo_is_refused; v1-tests/test_gate_speed.py::test_failed_ids, test_count, test_a_runner_that_failed_to_launch_is_not_a_test, test_asks_xccov_for_the_path_the_bundle_recorded, test_other_modules_suites; v1-tests/test_cli_misc.py::test_selection, test_diagnostics_flag_only_when_set, test_busy_simulator_is_waited_for_and_retried, test_busy_retries_stop_after_three_attempts, test_xcode_launch_noise_is_hidden_but_logged; v1-tests/test_stack_test.py::test_the_real_ios_stack_passes
@@ -3345,6 +3698,7 @@ the `python_service` stack.)
   consumes `openapi` interfaces. Maturity `experimental`.
 - Depends on: stacks
 - Files: Contracts/__init__.py | react_web/stack.toml, react_web/readers.py, react_web/ts_scan.py | react_web/gates.py, react_web/results.py | react_web/openapi_check.py | react_web/rules.md, react_web/setup.md, react_web/DESIGN.md, react_web/lint/eslint.config.js | react_web/cases.json, react_web/fixture/
+- Changes (tweak-flow): react_web/stack.toml
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: the stack implements `stacks.Contracts.StackReaders`.
@@ -3449,6 +3803,9 @@ the `python_service` stack.)
     are skipped; a file path outside the part root is shown in full; rerun with no ids, and a step
     that takes no arguments given some → usage error (exit 2); `npx` not runnable for dev → exit
     2 with the Node fix.
+  - (Feature tweak-flow) stack.toml: `tweak_glob = ["Modules/*/Views/**/*.tsx",
+    "Modules/*/Views/**/*.css", "**/*.css"]` (the view-model hooks `use<Screen>.ts` sit outside
+    `Views/`, so they stay out).
 - Reference tests: none (new in stack-for-the-gui).
 - Contract: see `docs/api/stack_react_web.md` (generated; do not edit by hand)
 
@@ -3635,3 +3992,15 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-04: feature reopen-finished-units verify review findings — human decided: fix now (1) mergequeue unit 3: `bull feature resume` validates the branch's track (stage 1–6, feature checkpoints, not `accepted`) before any write, so a rejected track leaves the trunk untouched, as "refused before any change" says; (2) plugin_text: orchestrator.md's **Fixing a finished module** says the fixed tag must exist before that module is reopened again (k comes from the `fixed/<M>/<k>` tags). The installed pipeline has no `bull status reopen`, so both fixes run on the feature's existing module branches, as for earlier verify fixes; no contract change — approved by Nicholas Johnson
 - 2026-12-04: feature reopen-finished-units verify — journey 13's throwaway python service broke on today's `opentelemetry-api` 1.46.0 release (FastAPI 0.165.1's telemetry calls `get_logger` with arguments 1.46.0 no longer takes). Human decided: pin `opentelemetry-api<1.46` in journey 13's generated service dependencies only; queued unpin-opentelemetry to remove the pin once upstream is fixed — approved by Nicholas Johnson
 - 2026-12-04: feature reopen-finished-units hands-on — human decided: fix now (2) mergequeue: `bull feature resume` off the trunk names resume, not the merge queue, in its refusal; (3) status: reopen refused while another module is in progress hints "reopen it once <other> is done" (was "reopen this unit once it is done"). Dropped: (1) "did you mean" for typos (the spec gives it for a case-only difference; journey 16's wording is loose); (4) `bull feature list` column alignment. Both journeys otherwise passed by hand. Auto-approved (defensive) cases kept. No contract change — approved by Nicholas Johnson
+- 2026-12-02: feature tweak-flow (split off from faster-gates-for-low-risk-changes) — `/bull:tweak` and `bull tweak …`: quick rounds of look-only changes with no gates between them, one commit per round (`undo` and `restart` put the look files back in new commits; no history rewritten). Look files come from the stack: optional `tweak_glob` in stack.toml (ios views and asset catalogs, react_web views and CSS, the fixture stack's views; python stacks none), and a stack without it can't be tweaked. While rounds are open a `before-edit` hook blocks any edit outside the look files, except the memo and the feature briefs. Usable inside the active feature (stage 4, or stage 6 before acceptance) or stand-alone as a short feature (`bull tweak start "<Title>"`: a tweak backlog item started at stage 4 with `outline-approved`, `setup`, `skeleton` recorded; after accept, the Stage 5 loop for the reopened units, a short verify without hands-on, then the merge queue). Accept reopens the units holding the touched files and writes their `Changes (<slug>)` lines; a touched file in a module folder that no unit lists is refused until the memo lists it; touched files outside every module (shared assets) need no unit. Discard puts everything back (stand-alone: abandons the feature). Settled at the outline: rounds record the head *before* each round (`before`), so the round and its status change are one commit; round refuses any changed file that isn't a look file. New module tweak; new journey 16. Contract changes: gitrepo (`Git.dirty_paths`), stacks (`StackManifest.tweak_glob`), status (`TweakRound`, `Tweak`, `Status.tweak`, `ActiveFeature.standalone_tweak`, `start_feature(tweak=)`, `open_tweak`/`set_rounds`/`close_tweak`), features (`BacklogItem.tweak`, `Backlog.add(tweak=)`, `FeatureCycle.start(tweak=)`). gitrepo, stacks, status, features, tweak (new), hooks, plugin_text, cli, stack_fixture, stack_ios, stack_react_web — approved by Nicholas Johnson
+- 2026-12-02: feature tweak-flow, tweak unit 2 — auto-approved (defensive): `add_changes` skips a module mapped to an empty file list (no line added), and refuses a module block with neither a `- Files:` nor a `- Changes (` line (`BullError` naming the module; replaces an unspecified end-of-block fallback). Reviewer confirmed both against the five rules. tweak (memo_changes.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak unit 3 — the memo had `bull tweak accept` print the next step from `status next`, but the tweak cli's `register(commands, tweaks)` has no status access; the line is dropped (orchestrator, a spec inconsistency): `/bull:tweak` already says what follows accept. tweak (cli.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `bull tweak start --part <unknown>` is refused naming the known parts; `accept` refuses a part whose source folder resolves outside the app root. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, tweak coverage triage — auto-approved (defensive): `accept` refuses when the memo file can't be read; tweak commands refuse in a repository with no commit. Reviewer confirmed both against the five rules. tweak (tweaks.py) only; no contract change.
+- 2026-12-02: feature tweak-flow, hooks unit 2 — the tweak edit block appends no `hook_block` event, like the other protection blocks (`Protection` has no event log; only the merge guard logs blocks); the memo line that said otherwise was an outline slip, corrected by the orchestrator. Wiring passes `Protection` the status store and `LiveLookFiles` (minimal composition-root edit in cli wiring.py). hooks (protection.py), cli (wiring.py); no contract change.
+- 2026-12-03: feature tweak-flow widened by the human after stage 5: tweaks also run in the first build, at the prototype stage (4) and at verify (6) before `app-accepted`, with no title, on the trunk (status open_tweak; tweak start/accept/discard and cli; plugin_text tweak, prototype, verify, orchestrator; journey 16 variant). Accept there reopens the touched units without `Changes` lines; at verify the stage goes back to 5. The `/bull:tweak` recommendation in prototype and verify, limited to features during plugin_text unit 4 (a first build couldn't tweak), now applies to both. Contract change (tweak): the slug fields and `discard`'s return become `str | None`. Approved by Nicholas Johnson (the contract change and the re-plan reopening every tweak-flow unit included).
+- 2026-12-03: feature tweak-flow verify — journey 16 found that a stand-alone `bull tweak start "<Title>"` always failed: the memo had `Backlog.add` (which writes backlog.json and the brief) before `FeatureCycle.start`, whose clean-tree check then refused. Decided: check every refusal (clean trunk, no `feature/<slug>/main` branch) before any write, then add the item, commit it as `docs: queue feature <slug>`, then start the feature. tweak (tweaks.py, unit 3) only; no contract change. Approved by Nicholas Johnson.
+- 2026-12-04: feature tweak-flow resumed (`bull feature resume`, human) after reopen-finished-units merged. Merging `main` in: both features had added a journey 16; reopen-finished-units keeps 16 and 17, and the tweak journey becomes journey 18 (tests/journey/test_j18_tweak.py; earlier log entries saying "journey 16" for tweak-flow mean this one). The memo's status and plugin_text sections keep both features' text. The code and test conflicts go through their owning modules. No contract change.
+- 2026-12-04: feature tweak-flow verify fix (tweak unit 3) — review found the stand-alone start's early branch check guessed the slug with a private copy of the slug rule, missing the `-2` suffix for a taken name (a re-started title after a discard was wrongly refused; a real clash wrote the queue commit before refusing). Human chose (1): `LiveTweaks` gains a last parameter `ideas: IdeaReader` (features contract) and computes the slug with `IdeaReader.slug(title, taken)` over every backlog item; the private copy goes; an empty slug is refused before any write; the rounds' start is the head when they open, on the feature branch. cli `wiring.py` passes its `IdeaReader` in the same fix (orchestrator: the build gate type-checks the whole app, so tweak can't pass with the old wiring, and a second module can't be reopened while tweak is in progress). Rejected: dropping the early branch check (went back on the 2026-12-03 decision). No contract change — approved by Nicholas Johnson
+- 2026-12-04: feature tweak-flow verify review — human decided (recommended options): (1) a tweak accepted at stage 6 (a feature's verify or the first build's) no longer moves the stage back to 5 and no longer sets done modules to pending: `StatusStore.reopen` at stage 6 sets the module `in_progress` (units holding the files → pending, attempts 1), and each module is rebuilt like a reopened finished unit (`refs.work_branch`: a fix branch once `<prefix>done/<M>` exists, `fixed/<M>/<k>` tag), several modules one after another in build order; a tweak accepted at stage 4 and the stand-alone flow are unchanged. Rejected: keeping "stage back to 5" with a special case in `next` (two ways to reopen a finished module); tweaks at stage 4 only (undoes the 2026-12-03 widening). (2) `open_tweak` is refused while any module is `in_progress` ("finish <M> first"), so tweak accept can't reset a module mid-fix. Also: tweak start uses the slug `Backlog.add` returns (review minor); `/bull:tweak` and the orchestrator's Tweaks paragraph point to **Fixing a finished module** for the rebuild at verify; journey 18 gains a stage-6 accept variant. No contract change (signatures unchanged). status, tweak, plugin_text, journeys — approved by Nicholas Johnson
+- 2026-12-07: feature tweak-flow hands-on (scratch fixture app; all three tweak scenarios worked as designed) — human decided (recommended options): (4) fix now: a round refused for non-look files gives the hint "commit memo or brief edits first; undo other changes, or make them in a feature (`bull feature add`)", matching `/bull:tweak`'s advice (tweak unit 3, tweaks.py; no contract change). Later (queued): the skeleton's api gate fails before the first snapshot, together with the fixture stack's "add no tests yet" contradicting skeleton-builder's placeholder tests (both on main before this feature); the outline template lacks the `## Features` section that `/bull:feature` and `/bull:tweak` refer to; `bull gates --journeys` reports "0 tests run" although it runs every journey (already queued as journey-gate-test-count). Dropped: `bull status next` naming `bull gates --all` after a recorded full pass (next follows the stage, and verify's `bull status stage 6` moves it on). The three auto-approved (defensive) tweak cases (2026-12-02) are kept. Approved by Nicholas Johnson

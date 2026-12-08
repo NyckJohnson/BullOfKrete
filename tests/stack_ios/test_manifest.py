@@ -165,3 +165,10 @@ def test_optional_readers_offer_detect_inventory_and_legacy_declarations_only(
     assert stack.optional.inventory is not None
     assert stack.optional.legacy_declarations is not None
     assert stack.optional.interface_check is None
+
+
+def test_manifest_tweak_glob_names_the_look_files(stack: Stack) -> None:
+    assert stack.manifest.tweak_glob == (
+        "Modules/*/Views/*.swift",
+        "**/*.xcassets/**",
+    )

@@ -83,6 +83,8 @@ class StackManifest:
     run: RunCommands | None
     interface_formats: tuple[str, ...]
     commands: Mapping[str, tuple[str, ...]]
+    # feature tweak-flow: look files, relative to source_dir
+    tweak_glob: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

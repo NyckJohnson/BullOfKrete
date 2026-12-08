@@ -115,6 +115,10 @@ from bull.Modules.status.refs import LiveRefs
 from bull.Modules.status.session import LiveSessionStore
 from bull.Modules.status.store import LiveStatusStore
 from bull.Modules.status.summary import LiveProgress
+from bull.Modules.tweak import cli as tweak_cli
+from bull.Modules.tweak.Contracts import Tweaks
+from bull.Modules.tweak.look_files import LiveLookFiles
+from bull.Modules.tweak.tweaks import LiveTweaks
 from bull.Modules.usage.Contracts import Usage
 from bull.Modules.usage.usage import LiveUsage
 
@@ -289,6 +293,7 @@ class _LiveWiring:
             resumer=self._resumer,
         )
         mergequeue_cli.register(commands, queue=self._queue)
+        tweak_cli.register(commands, tweaks=self._tweaks)
         adoption_cli.register(commands, self._adoption, self.layouts)
         gates_cli.register(
             commands,
@@ -529,6 +534,23 @@ class _LiveWiring:
             LiveBookkeeping(self.git, app.root, self.memo_reader),
         )
 
+    def _tweaks(self) -> Tweaks:
+        app = self._app()
+        settings = self._settings(app)
+        return LiveTweaks(
+            app,
+            self.git,
+            self.files,
+            self._store(app),
+            self._refs(app),
+            self._backlog(),
+            self._cycle(),
+            LiveLookFiles(self.registry, self.parts, settings),
+            self.parts,
+            settings,
+            self.ideas,
+        )
+
     def _resumer(self) -> FeatureResumer:
         app = self._app()
         return LiveFeatureResumer(
@@ -612,7 +634,12 @@ class _LiveWiring:
             MergeGuard(
                 self.git, LivePassRecords(self.files, self.clock), refs, store, events
             ),
-            Protection(self.parts, settings),
+            Protection(
+                self.parts,
+                settings,
+                store,
+                LiveLookFiles(self.registry, self.parts, settings),
+            ),
             events,
             self.files,
             sessions,

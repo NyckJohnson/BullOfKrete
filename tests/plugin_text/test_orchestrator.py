@@ -319,7 +319,8 @@ def test_stages_table_names_each_stage_command(command: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "command", ["/bull:resume", "/bull:status", "/bull:adopt", "/bull:feature"]
+    "command",
+    ["/bull:resume", "/bull:status", "/bull:adopt", "/bull:feature", "/bull:tweak"],
 )
 def test_stages_section_names_the_other_commands(command: str) -> None:
     has_all(section(r"stages"), command)
@@ -958,6 +959,78 @@ def test_never_merge_a_feature_branch_into_the_trunk_by_hand() -> None:
         "never merge a feature branch into the trunk by hand",
         "bull queue run",
     )
+
+
+# --- tweaks (feature tweak-flow) ---------------------------------------------------------
+
+
+def test_stages_table_names_the_tweak_command() -> None:
+    table = [ln for ln in section(r"stages").split("\n") if ln.lstrip().startswith("|")]
+    assert any("/bull:tweak" in ln for ln in table)
+
+
+def test_feature_cycle_tweaks_describe_a_round_and_both_ways_to_start() -> None:
+    text = section(r"feature cycle")
+    has_all(
+        text,
+        "tweak",
+        "round",
+        "look",
+        "no gates",
+        "bull tweak start",
+        'bull tweak start "<title>"',
+        "stand-alone",
+        "inside",
+    )
+
+
+def test_feature_cycle_tweak_accept_reopens_the_touched_files_units() -> None:
+    has_all(
+        section(r"feature cycle"),
+        "bull tweak accept",
+        "reopens",
+        "units",
+        "stage 5 loop",
+    )
+
+
+def test_tweaks_paragraph_names_the_first_build_as_a_way_to_start() -> None:
+    text = section(r"feature cycle")
+    i = text.lower().find("**tweaks.**")
+    assert i >= 0, "no Tweaks paragraph"
+    para = text[i : i + 1500]
+    has_all(para, "first build", "stage 4", "stage 6", "bull tweak start")
+
+
+def test_tweaks_paragraph_says_at_verify_each_reopened_module_is_rebuilt_as_fixing_a_finished_module() -> (
+    None
+):
+    text = section(r"feature cycle")
+    i = text.lower().find("**tweaks.**")
+    assert i >= 0, "no Tweaks paragraph"
+    end = text.find("\n\n", i)
+    para = text[i : end if end >= 0 else len(text)]
+    has_all(para, "verify", "fixing a finished module")
+
+
+def test_safeguards_name_the_look_file_hook() -> None:
+    has_all(
+        section(r"safeguards"),
+        "look files",
+        "tweak",
+        "rounds are open",
+        "blocked",
+        "memo",
+        "feature briefs",
+    )
+
+
+def test_never_run_a_gate_between_tweak_rounds() -> None:
+    has_all(section(r"^never"), "never run a gate between tweak rounds")
+
+
+def test_never_tweak_logic() -> None:
+    has_all(section(r"^never"), "never tweak logic")
 
 
 # --- adopting ----------------------------------------------------------------------------

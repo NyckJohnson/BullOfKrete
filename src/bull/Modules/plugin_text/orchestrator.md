@@ -95,6 +95,8 @@ bull refuses some calls on its own. Knowing these tells you why a call was refus
 - **Test protection.** code-writer cannot edit test files.
 - **Reference protection.** test-writer and code-writer may not be given the reference folder, and
   may not read it.
+- **Look-file guard.** While tweak rounds are open, edits outside the stack's look files are
+  blocked, except the memo and the feature briefs.
 
 A safeguard that cannot run fails closed and says why. Fix the cause. Never work around it.
 
@@ -112,11 +114,12 @@ The human starts each stage with a command. Never start the next stage yourself.
 | 4. Prototype | `/bull:prototype` | **Checkpoint 2**: the human approves the flow → tag `ui-approved` |
 | 5. Modules | `/bull:build` | Each module merged → tag `done/<M>` (a fix to a finished module → tag `fixed/<M>/<k>`) |
 | 6. Verify | `/bull:verify` | **Checkpoint 4**: the human accepts the app → tag `app-accepted` |
+| (tweak) | `/bull:tweak` | Look-only rounds accepted → touched units reopened for Stage 5 |
 
 `/bull:resume` continues after a pause or in a fresh session. `/bull:status` reports progress. An
 app built outside the pipeline goes through `/bull:adopt` (see **Adopting an existing app**). After
-acceptance, `/bull:feature` adds features (see **Feature cycle**). Checkpoint 3 is any contract
-change, at any time.
+acceptance, `/bull:feature` adds features and `/bull:tweak` makes look-only changes (see
+**Feature cycle**). Checkpoint 3 is any contract change, at any time.
 
 ## Delegating to a subagent
 
@@ -349,6 +352,17 @@ merge queue instead of merging it, so a new feature can start while accepted bra
   stays queued and the trunk is untouched. `bull queue fix <slug>` reopens it as the active feature
   at verify. Its fix follows verify's rules; then accept it again.
 
+**Tweaks.** A tweak is a quick series of look-only changes: the views and styles the stack's
+`tweak_glob` names. Each round is one change and one commit, with no gates between rounds. Start
+rounds in one of three ways: inside the active feature (stage 4, or stage 6 before acceptance)
+with `bull tweak start`; stand-alone as a short feature of its own with
+`bull tweak start "<Title>"`; or in the first build at stage 4 (prototype) or stage 6 (verify,
+before `app-accepted`) with `bull tweak start` on the trunk, with no title. `bull tweak accept`
+reopens the units that hold the touched files. At stage 4 they run the normal Stage 5 loop (in the
+first build, when stage 5 comes). At verify the stage stays 6, and each reopened module is rebuilt
+as **Fixing a finished module** says, one after another. A stand-alone tweak runs the Stage 5 loop.
+The `/bull:tweak` command has the steps.
+
 ## Adopting an existing app
 
 An app built outside the pipeline is brought under it with `/bull:adopt`, which has the steps. The
@@ -404,3 +418,5 @@ a fresh session; run `/bull:resume` there." A new session rebuilds its picture f
 - Never mark anything `done` that has not passed its gates.
 - Never hand-edit `.bull/status.json` or `.bull/backlog.json`.
 - Never merge a feature branch into the trunk by hand. Use `bull queue run`.
+- Never run a gate between tweak rounds. The gates run after `bull tweak accept`.
+- Never tweak logic. A tweak changes only look files; anything else is a feature.

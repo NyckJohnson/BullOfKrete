@@ -518,3 +518,95 @@ def test_relative_dot_path_with_a_mismatched_name_still_raises(
     monkeypatch.chdir(folder)
     with pytest.raises(StackError):
         parse_manifest(Path("."))
+
+
+# ------------------------------------------------ feature tweak-flow: tweak_glob
+
+_AGENTS_LINE = (
+    'agents = ["skeleton-builder", "test-writer", "code-writer", "reviewer", '
+    '"coverage-analyst"]'
+)
+_AGENTS_WITH_SCREEN = _AGENTS_LINE.replace(
+    '"coverage-analyst"]', '"coverage-analyst", "screen-builder"]'
+)
+
+
+def _tweak_text(value: str, *, screen_builder: bool = True, extra: str = "") -> str:
+    """The base manifest with `tweak_glob = <value>` (and optionally screen-builder)."""
+    replace = {_AGENTS_LINE: _AGENTS_WITH_SCREEN} if screen_builder else {}
+    text = manifest_text("sample", replace=replace)
+    return text.replace("agents = ", f"tweak_glob = {value}\n{extra}agents = ", 1)
+
+
+def test_missing_tweak_glob_is_an_empty_tuple(tmp_path: Path) -> None:
+    m = _parse(tmp_path, "sample", manifest_text("sample"))
+    assert m.tweak_glob == ()
+
+
+def test_tweak_glob_parses_to_a_tuple_in_order(tmp_path: Path) -> None:
+    text = _tweak_text('["Modules/*/Views/*.sm", "**/*.css", "a/**/b"]')
+    m = _parse(tmp_path, "sample", text)
+    assert m.tweak_glob == ("Modules/*/Views/*.sm", "**/*.css", "a/**/b")
+
+
+def test_empty_tweak_glob_without_screen_builder_is_valid(tmp_path: Path) -> None:
+    text = _tweak_text("[]", screen_builder=False)
+    assert _parse(tmp_path, "sample", text).tweak_glob == ()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '"Views/*.sm"',
+        "5",
+        "true",
+        "[1]",
+        '["ok", 2]',
+        '[""]',
+        '["ok", ""]',
+        '["/abs/*.sm"]',
+        '["a/../b"]',
+        '[".."]',
+        '["../x"]',
+        '["a\\\\b"]',
+    ],
+)
+def test_a_malformed_look_pattern_list_is_reported(tmp_path: Path, value: str) -> None:
+    assert "tweak_glob" in _bad(tmp_path, _tweak_text(value))
+
+
+def test_a_non_empty_tweak_glob_without_screen_builder_is_reported(
+    tmp_path: Path,
+) -> None:
+    text = _tweak_text('["Views/*.sm"]', screen_builder=False)
+    assert "screen-builder" in _bad(tmp_path, text)
+
+
+def test_tweak_glob_with_screen_builder_listed_is_accepted(tmp_path: Path) -> None:
+    m = _parse(tmp_path, "sample", _tweak_text('["Views/*.sm"]'))
+    assert "screen-builder" in m.agents
+
+
+@pytest.mark.parametrize(
+    "value", ['"x"', '["/abs"]', '["a/../b"]', '["a\\\\b"]', "[1]", '[""]']
+)
+def test_look_pattern_problems_are_collected_with_others(
+    tmp_path: Path, value: str
+) -> None:
+    text = _tweak_text(value).replace(
+        'maturity = "experimental"', 'maturity = "stable"'
+    )
+    message = _bad(tmp_path, text)
+    assert "tweak_glob" in message
+    assert "maturity" in message
+
+
+def test_missing_screen_builder_is_collected_with_other_problems(
+    tmp_path: Path,
+) -> None:
+    text = _tweak_text('["Views/*.sm"]', screen_builder=False).replace(
+        'kind = "tool"', 'kind = "gadget"'
+    )
+    message = _bad(tmp_path, text)
+    assert "screen-builder" in message
+    assert "kind" in message

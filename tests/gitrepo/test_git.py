@@ -888,3 +888,97 @@ def test_stage_of_a_path_that_does_not_exist_raises_git_error(
 ) -> None:
     with pytest.raises(GitError):
         git.stage(repo, ["missing.txt"])
+
+
+# --- dirty_paths (feature tweak-flow)
+
+
+def test_dirty_paths_empty_for_a_clean_repo(git: LiveGit, repo: Path) -> None:
+    assert git.dirty_paths(repo) == []
+
+
+def test_dirty_paths_lists_a_staged_new_file(git: LiveGit, repo: Path) -> None:
+    write(repo, "new.txt")
+    sh(repo, "add", "new.txt")
+    assert git.dirty_paths(repo) == ["new.txt"]
+
+
+def test_dirty_paths_lists_an_unstaged_modification(git: LiveGit, repo: Path) -> None:
+    write(repo, "a.txt", "changed\n")
+    assert git.dirty_paths(repo) == ["a.txt"]
+
+
+def test_dirty_paths_lists_an_untracked_file(git: LiveGit, repo: Path) -> None:
+    write(repo, "loose.txt")
+    assert git.dirty_paths(repo) == ["loose.txt"]
+
+
+def test_dirty_paths_excludes_ignored_files(git: LiveGit, repo: Path) -> None:
+    write(repo, ".gitignore", "*.log\n")
+    sh(repo, "add", ".gitignore")
+    sh(repo, "commit", "-m", "ignore")
+    write(repo, "debug.log")
+    assert git.dirty_paths(repo) == []
+
+
+def test_dirty_paths_lists_files_in_untracked_folders_individually(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "newdir/deep/one.txt")
+    write(repo, "newdir/two.txt")
+    assert git.dirty_paths(repo) == ["newdir/deep/one.txt", "newdir/two.txt"]
+
+
+def test_dirty_paths_is_sorted(git: LiveGit, repo: Path) -> None:
+    write(repo, "z.txt")
+    write(repo, "m/x.txt")
+    write(repo, "a.txt", "changed\n")
+    assert git.dirty_paths(repo) == ["a.txt", "m/x.txt", "z.txt"]
+
+
+def test_dirty_paths_lists_a_file_both_staged_and_modified_once(
+    git: LiveGit, repo: Path
+) -> None:
+    write(repo, "a.txt", "staged\n")
+    sh(repo, "add", "a.txt")
+    write(repo, "a.txt", "modified again\n")
+    assert git.dirty_paths(repo) == ["a.txt"]
+
+
+def test_dirty_paths_lists_both_paths_of_a_rename(git: LiveGit, repo: Path) -> None:
+    sh(repo, "mv", "a.txt", "renamed.txt")
+    assert git.dirty_paths(repo) == ["a.txt", "renamed.txt"]
+
+
+def test_dirty_paths_lists_a_deleted_file(git: LiveGit, repo: Path) -> None:
+    (repo / "a.txt").unlink()
+    assert git.dirty_paths(repo) == ["a.txt"]
+
+
+def test_dirty_paths_keeps_unusual_file_names_intact(git: LiveGit, repo: Path) -> None:
+    write(repo, "my dir/café file.txt")
+    assert git.dirty_paths(repo) == ["my dir/café file.txt"]
+
+
+def test_dirty_paths_is_empty_exactly_when_is_clean(git: LiveGit, repo: Path) -> None:
+    assert (git.dirty_paths(repo) == []) is git.is_clean(repo)
+    write(repo, "x.txt")
+    assert (git.dirty_paths(repo) == []) is git.is_clean(repo)
+
+
+def test_dirty_paths_failure_raises_git_error_with_command_and_stderr(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(GitError) as info:
+        failing_git().dirty_paths(tmp_path)
+    assert "git scripted" in str(info.value)
+    assert "fatal: boom" in str(info.value)
+
+
+def test_dirty_paths_outside_a_repo_raises_git_error(
+    git: LiveGit, tmp_path: Path
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(GitError):
+        git.dirty_paths(plain)
