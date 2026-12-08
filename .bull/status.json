@@ -8,17 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [],
-    "checkpoints": [
-      "outline-approved",
-      "setup",
-      "skeleton",
-      "ui-approved"
-    ],
-    "slug": "park-and-unpark",
-    "stage": 6
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
@@ -1494,6 +1484,7 @@
       ]
     }
   ],
+  "parked": null,
   "pause": null,
   "plan": null,
   "stage": 6,
