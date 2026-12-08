@@ -568,3 +568,44 @@ def test_fix_takes_parked_from_the_trunk_while_other_conflicts_remain() -> None:
     written = rig.written(STATUS)
     assert written is not None
     assert json.loads(written)["parked"] is None
+
+
+def test_fix_keeps_the_record_when_branch_and_trunk_have_the_same_parked() -> None:
+    _rig, data = fix_parked(status_text(PARKED_X), status_text(PARKED_X))
+    assert data["parked"] == PARKED_X
+
+
+def test_fix_keeps_parked_null_when_branch_and_trunk_both_have_null() -> None:
+    _rig, data = fix_parked(status_text(None), status_text(None))
+    assert data["parked"] is None
+
+
+def test_fix_keeps_parked_absent_or_null_when_branch_lacks_it_and_trunk_is_null() -> (
+    None
+):
+    _rig, data = fix_parked(status_text(), status_text(None))
+    assert data.get("parked") is None
+
+
+def test_fix_writes_a_merged_status_that_is_not_json_exactly_as_merged() -> None:
+    merged = '<<<<<<< ours\n{"parked": 1}\n=======\n{"parked": 2}\n>>>>>>> theirs\n'
+    rig = Rig()
+    rig.git.base_sha = BASE_SHA
+    for ours in (BRANCH, "HEAD"):
+        rig.git.files_at[(ours, STATUS)] = status_text(PARKED_Y)
+    rig.git.files_at[("main", STATUS)] = status_text(PARKED_X)
+    rig.book.merged[STATUS] = MergedFile(merged, ())
+    result = rig.fix()
+    assert rig.written(STATUS) == merged
+    assert result.conflicts == ()
+
+
+def test_fix_writes_a_merged_status_that_is_not_an_object_exactly_as_merged() -> None:
+    rig = Rig()
+    rig.git.base_sha = BASE_SHA
+    for ours in (BRANCH, "HEAD"):
+        rig.git.files_at[(ours, STATUS)] = status_text(PARKED_Y)
+    rig.git.files_at[("main", STATUS)] = status_text(PARKED_X)
+    rig.book.merged[STATUS] = MergedFile("[]", ())
+    rig.fix()
+    assert rig.written(STATUS) == "[]"

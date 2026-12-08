@@ -557,3 +557,18 @@ def test_resume_keeps_the_other_status_fields_from_the_branch() -> None:
     data = resume_parked(PARKED_Y, trunk_status(PARKED_X))
     assert data["feature"] == json.loads(branch_status())["feature"]
     assert data["parked"] == PARKED_X
+
+
+def test_resume_keeps_the_record_when_branch_and_trunk_have_the_same_parked() -> None:
+    data = resume_parked(PARKED_X, trunk_status(PARKED_X))
+    assert data["parked"] == PARKED_X
+
+
+def test_resume_writes_a_merged_status_that_is_not_json_exactly_as_merged() -> None:
+    merged = "<<<<<<< ours\nnot json\n=======\nalso not\n>>>>>>> theirs\n"
+    rig = Rig()
+    rig.git.base_sha = "b" * 40
+    rig.git.files_at[("main", STATUS)] = trunk_status(PARKED_X)
+    rig.book.merged[STATUS] = MergedFile(merged, ())
+    rig.resume()
+    assert rig.files.texts.get(rig.app.root / STATUS) == merged
