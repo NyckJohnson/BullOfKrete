@@ -6,7 +6,7 @@
       "brief": "docs/features/tweak-flow.md",
       "description": "/bull:tweak, testless rounds on screens and styles, then the normal build steps for touched files",
       "slug": "tweak-flow",
-      "state": "accepted",
+      "state": "merged",
       "title": "Tweak flow"
     },
     {
@@ -309,8 +309,9 @@
       "added": "2026-11-30T05:59:18Z",
       "brief": "docs/features/night-run.md",
       "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
+      "from": "tweak-flow",
       "slug": "night-run",
-      "state": "queued",
+      "state": "abandoned",
       "title": "Night run"
     },
     {
@@ -382,7 +383,7 @@
       "brief": "docs/features/journey-gate-test-count-2.md",
       "description": "bull gates --journeys reports '0 tests run' although it runs every journey test",
       "slug": "journey-gate-test-count-2",
-      "state": "dropped",
+      "state": "queued",
       "title": "Journey gate test count"
     },
     {
