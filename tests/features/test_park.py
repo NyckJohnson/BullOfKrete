@@ -78,6 +78,9 @@ class Rig:
             LAYOUT, self.git, self.files, self.refs, self.store
         )
 
+    def writes(self) -> list[tuple[str, tuple[object, ...]]]:
+        return [c for c in self.store.calls if c[0] != "load"]
+
     def names(self) -> list[str]:
         return [c[0] for c in self.git.calls]
 
@@ -102,7 +105,7 @@ def _unpark_rig(stash: str | None = LABEL) -> Rig:
 
 def _assert_untouched(rig: Rig) -> None:
     assert rig.log == []
-    assert rig.store.calls == []
+    assert rig.writes() == []
 
 
 # ---- park refusals -------------------------------------------------------------------
@@ -201,7 +204,7 @@ def test_park_stashes_switches_records_and_commits_in_order() -> None:
         f"commit chore: park feature {SLUG}",
     ]
     assert ("stash_push", (ROOT, LABEL)) in rig.git.calls
-    assert rig.store.calls == [("park_feature", (FEATURE, BRANCH, LABEL))]
+    assert rig.writes() == [("park_feature", (FEATURE, BRANCH, LABEL))]
     assert rig.git.branch == "main"
     assert "merge" not in rig.names()
 
@@ -211,7 +214,7 @@ def test_park_records_no_stash_when_nothing_was_stashed() -> None:
     rig.git.stash_made = False
     result = rig.parker.park()
     assert result == ParkResult(SLUG, BRANCH, 5, None)
-    assert rig.store.calls == [("park_feature", (FEATURE, BRANCH, None))]
+    assert rig.writes() == [("park_feature", (FEATURE, BRANCH, None))]
 
 
 def test_park_does_not_switch_when_already_on_the_trunk() -> None:
@@ -230,7 +233,7 @@ def test_park_takes_the_feature_from_the_current_branch_status() -> None:
     rig.store.status = replace(rig.store.status, feature=other)
     result = rig.parker.park()
     assert result.stage == 6
-    assert rig.store.calls == [("park_feature", (other, BRANCH, LABEL))]
+    assert rig.writes() == [("park_feature", (other, BRANCH, LABEL))]
 
 
 def test_park_leaves_the_feature_branch_alone() -> None:
@@ -244,23 +247,49 @@ def test_park_leaves_the_feature_branch_alone() -> None:
 
 def test_park_error_after_the_stash_names_the_stash() -> None:
     rig = _park_rig()
-    rig.store.error = StatusError("a tweak is open")
+    rig.store.error = StatusError("a tweak is open", "do the fix")
     with pytest.raises(BullError) as e:
         rig.parker.park()
     assert f"your uncommitted work is in the stash `{LABEL}`" in e.value.message
     assert "a tweak is open" in e.value.message
+    assert e.value.fix == "do the fix"
 
 
 def test_park_commit_error_after_the_stash_names_the_stash() -> None:
     rig = _park_rig()
 
     def boom(root: Any, message: str) -> str | None:
-        raise GitError("commit failed")
+        raise GitError("commit failed", "the commit fix")
 
     rig.git.commit_all = boom  # type: ignore[method-assign]
     with pytest.raises(BullError) as e:
         rig.parker.park()
+    assert e.value.fix == "the commit fix"
     assert f"your uncommitted work is in the stash `{LABEL}`" in e.value.message
+
+
+def test_park_non_bull_error_after_the_stash_names_the_stash() -> None:
+    rig = _park_rig()
+
+    def boom(feature: Any, branch: str, stash: Any) -> Status:
+        raise OSError("disk full")
+
+    rig.store.park_feature = boom  # type: ignore[method-assign]
+    with pytest.raises(BullError) as e:
+        rig.parker.park()
+    assert f"your uncommitted work is in the stash `{LABEL}`" in e.value.message
+    assert "disk full" in e.value.message
+
+
+def test_park_error_with_nothing_stashed_is_reraised_unchanged() -> None:
+    rig = _park_rig()
+    rig.git.stash_made = False
+    error = StatusError("a tweak is open", "do the fix")
+    rig.store.error = error
+    with pytest.raises(BullError) as e:
+        rig.parker.park()
+    assert e.value is error
+    assert "stash" not in e.value.message
 
 
 # ---- unpark refusals -----------------------------------------------------------------

@@ -1985,7 +1985,9 @@ the `python_service` stack.)
       `git.stash_push(label)` (False → stash None); switch to the trunk (no switch when on it);
       `status.park_feature(feature, branch, stash)`; commit `chore: park feature <slug>`. The feature
       branches and the queue are not touched. An error after the stash was made → re-raised with
-      "your uncommitted work is in the stash `bull park <slug>`" added. The cli prints "parked
+      "your uncommitted work is in the stash `bull park <slug>`" added (a `BullError` keeps its fix;
+      any other error becomes a `BullError` with the fix "switch back to <branch> (`git switch
+      <branch>`), then `git stash pop` restores it"; unit 4 review). The cli prints "parked
       <slug> from <branch> (stash `bull park <slug>`|nothing to stash): `bull feature unpark`
       brings it back".
     - unpark(without_stash): refused before any change unless on the trunk with a clean tree
