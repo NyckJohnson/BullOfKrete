@@ -193,7 +193,13 @@ def _merge_trunk_into(
     except BullError:
         git.abort_merge(root)  # nothing written yet: leave no half-done merge behind
         raise
+    status_path = relative(app, app.status_file)
     for path, file in merged.items():
+        if path == status_path:
+            data = _with_trunk_parked(app, git, trunk, file.text)
+            if data is not None:
+                files.write_json(root / path, data)
+                continue
         files.write_atomic(root / path, file.text)
     others = [p for p in git_conflicts if p not in merged]
     conflicts = (*others, *(c for f in merged.values() for c in f.conflicts))
@@ -343,6 +349,32 @@ class LiveFeatureResumer(FeatureResumer):
             trunk=trunk,
         )
         return ResumeResult(slug, branch, track.stage, conflicts)
+
+
+def _with_trunk_parked(
+    app: AppLayout, git: Git, trunk: str, merged_text: str
+) -> dict[str, object] | None:
+    """The merged status with `parked` taken from `trunk`, or None to keep `merged_text`.
+
+    Parking follows the trunk: the branch's own `parked` is stale once the trunk has parked or
+    unparked since. A missing trunk file, an unreadable one or a missing field counts as null.
+    Returns None (keep the merged text as it is) when the merged text is not a JSON object, or
+    when its `parked` already equals the trunk's, so nothing is reformatted for no reason.
+    """
+    try:
+        data = json.loads(merged_text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    trunk_data = _load_json_at(app, git, trunk, app.status_file)
+    parked = trunk_data.get("parked") if isinstance(trunk_data, dict) else None
+    if "parked" in data and data["parked"] == parked:
+        return None
+    if "parked" not in data and parked is None:
+        return None
+    data["parked"] = parked
+    return data
 
 
 def _load_json_at(app: AppLayout, git: Git, ref: str, path: Path) -> object:
