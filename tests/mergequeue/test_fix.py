@@ -484,3 +484,87 @@ def test_an_abandoned_feature_with_an_unreadable_branch_backlog_stays_refused(
         rig.fix()
     assert f"{SLUG} is not in the merge queue" in refusal(e)
     assert not rig.wrote_anything()
+
+
+# --- parking follows the trunk (feature park-and-unpark) -------------------------------------
+
+PARKED_X = {
+    "slug": "big-font",
+    "stage": 5,
+    "checkpoints": ["outline-approved", "setup"],
+    "applied_contracts": [],
+    "standalone_tweak": False,
+    "branch": "feature/big-font/main",
+    "stash": None,
+}
+PARKED_Y = {**PARKED_X, "slug": "other", "branch": "feature/other/main", "stash": "s"}
+
+
+def status_text(parked: object = ..., **extra: object) -> str:
+    data: dict[str, object] = {"format": 1, "kind": "app", **extra}
+    if parked is not ...:
+        data["parked"] = parked
+    return json.dumps(data)
+
+
+def fix_parked(
+    branch_text: str, trunk_text: str | None
+) -> tuple[Rig, dict[str, object]]:
+    rig = Rig()
+    rig.git.base_sha = BASE_SHA
+    for ours in (BRANCH, "HEAD"):
+        rig.git.files_at[(ours, STATUS)] = branch_text
+    if trunk_text is not None:
+        rig.git.files_at[("main", STATUS)] = trunk_text
+    rig.fix()
+    written = rig.written(STATUS)
+    assert written is not None
+    return rig, json.loads(written)
+
+
+def test_fix_clears_the_branchs_stale_parked_when_the_trunk_has_none() -> None:
+    _rig, data = fix_parked(status_text(PARKED_Y), status_text(None))
+    assert data["parked"] is None
+
+
+def test_fix_takes_the_trunks_parked_record_over_the_branchs() -> None:
+    _rig, data = fix_parked(status_text(PARKED_Y), status_text(PARKED_X))
+    assert data["parked"] == PARKED_X
+
+
+def test_fix_takes_the_trunks_parked_record_when_the_branch_has_none() -> None:
+    _rig, data = fix_parked(status_text(None), status_text(PARKED_X))
+    assert data["parked"] == PARKED_X
+
+
+def test_fix_reads_a_trunk_status_without_a_parked_field_as_null() -> None:
+    _rig, data = fix_parked(status_text(PARKED_Y), status_text())
+    assert data["parked"] is None
+
+
+def test_fix_reads_a_missing_trunk_status_file_as_no_parked_feature() -> None:
+    _rig, data = fix_parked(status_text(PARKED_Y), None)
+    assert data["parked"] is None
+
+
+def test_fix_keeps_the_other_status_fields_from_the_branch() -> None:
+    branch = status_text(PARKED_Y, feature={"slug": SLUG, "stage": 4})
+    trunk = status_text(PARKED_X, feature=None, kind="other")
+    _rig, data = fix_parked(branch, trunk)
+    assert data["feature"] == {"slug": SLUG, "stage": 4}
+    assert data["kind"] == "app"
+    assert data["parked"] == PARKED_X
+
+
+def test_fix_takes_parked_from_the_trunk_while_other_conflicts_remain() -> None:
+    rig = Rig()
+    rig.git.base_sha = BASE_SHA
+    rig.git.files_at[(BRANCH, STATUS)] = status_text(PARKED_Y)
+    rig.git.files_at[("HEAD", STATUS)] = status_text(PARKED_Y)
+    rig.git.files_at[("main", STATUS)] = status_text(None)
+    rig.git.conflicts_for["main"] = ["src/x.py", STATUS]
+    result = rig.fix()
+    assert result.conflicts == ("src/x.py",)
+    written = rig.written(STATUS)
+    assert written is not None
+    assert json.loads(written)["parked"] is None
