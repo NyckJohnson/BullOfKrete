@@ -1096,6 +1096,14 @@ def test_operation_in_progress_outside_a_repo_raises_git_error(
         git.operation_in_progress(plain)
 
 
+def test_operation_in_progress_rejects_an_unexpected_line_count(
+    git: LiveGit, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(LiveGit, "_run", lambda self, cwd, *args: ".git/MERGE_HEAD\n")
+    with pytest.raises(GitError, match="unexpected output"):
+        git.operation_in_progress(repo)
+
+
 # --- feature park-and-unpark: stash_push
 
 
