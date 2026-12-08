@@ -28,6 +28,9 @@ In an app, follow these steps:
    - **A feature is active**: continue with `/bull:feature`, at the feature's stage, on its branch
      (switch branch first if `next` says so).
    - **An adoption is active**: continue with `/bull:adopt`, at the adoption's stage, on `adopt/main`.
+   - **A feature is parked** (`bull status next` says so, alone or as a note after the active
+     feature's text): tell the human. Run `bull feature unpark` only when they say so, and only
+     once no feature is active.
    - **Otherwise**: the stage's own command (`/bull:build` for stage 5, and so on).
 
    If `next` reports a contract change waiting for approval, take it to the human first, as golden
