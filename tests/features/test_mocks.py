@@ -8,11 +8,13 @@ from bull.Modules.features.Contracts import (
     FeaturePlan,
     Idea,
     ItemState,
+    ParkResult,
     ResumeResult,
 )
 from bull.Modules.features.mocks import (
     MockBacklog,
     MockFeatureCycle,
+    MockFeatureParker,
     MockFeatureResumer,
     MockIdeaReader,
     sample_item,
@@ -270,3 +272,34 @@ def test_resumer_raises_configured_error_and_records_call() -> None:
     with pytest.raises(RuntimeError, match="boom"):
         m.resume("a")
     assert m.calls == [("resume", ("a",))]
+
+
+def test_parker_park_records_call_and_returns_a_result() -> None:
+    m = MockFeatureParker()
+    r = m.park()
+    assert isinstance(r, ParkResult)
+    assert m.calls == [("park", ())]
+
+
+def test_parker_unpark_records_without_stash_argument() -> None:
+    m = MockFeatureParker()
+    m.unpark()
+    m.unpark(without_stash=True)
+    assert m.calls == [("unpark", (False,)), ("unpark", (True,))]
+
+
+def test_parker_returns_configured_result() -> None:
+    m = MockFeatureParker()
+    m.result = ParkResult("a", "br", 3, None)
+    assert m.park() is m.result
+    assert m.unpark() is m.result
+
+
+def test_parker_raises_configured_error_and_records_calls() -> None:
+    m = MockFeatureParker()
+    m.error = RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"):
+        m.park()
+    with pytest.raises(RuntimeError, match="boom"):
+        m.unpark(True)
+    assert m.calls == [("park", ()), ("unpark", (True,))]

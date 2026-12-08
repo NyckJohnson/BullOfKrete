@@ -416,8 +416,14 @@
       "name": "features",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
-      "state": "pending",
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-12-08T01:45:02.575979Z"
+      },
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -427,7 +433,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -448,7 +454,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -457,7 +463,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "pending"
+          "state": "done"
         }
       ]
     },
