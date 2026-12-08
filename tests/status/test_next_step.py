@@ -859,7 +859,8 @@ PARKED_BRANCH = "feature/dark-mode/module/Counter"
 PARKED = Parked(ActiveFeature("dark-mode", Track(5, ()), ()), PARKED_BRANCH, None)
 PARKED_TEXT = (
     "feature dark-mode is parked (on feature/dark-mode/module/Counter): "
-    "run `bull feature unpark` to bring it back"
+    "run `bull feature unpark` to bring it back, "
+    "or `bull feature start` to start another feature"
 )
 
 
