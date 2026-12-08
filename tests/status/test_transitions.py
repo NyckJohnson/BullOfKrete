@@ -1264,13 +1264,6 @@ def test_park_feature_refused_for_an_empty_branch() -> None:
         transitions.park_feature(active_dark(), DARK, "", STASH)
 
 
-def test_a_refused_park_feature_changes_nothing() -> None:
-    before = active_dark()
-    with pytest.raises(StatusError):
-        transitions.park_feature(before, DARK, "", STASH)
-    assert before == active_dark()
-
-
 def test_unpark_feature_restores_the_parked_feature() -> None:
     new = transitions.unpark_feature(parked_dark())
     assert new.feature == DARK

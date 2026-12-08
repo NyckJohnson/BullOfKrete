@@ -21,6 +21,7 @@ from bull.Modules.status.Contracts import (
     Mode,
     ModuleState,
     ModuleStatus,
+    Parked,
     Pause,
     Plan,
     PlanItem,
@@ -612,17 +613,55 @@ def close_tweak(status: Status) -> Status:
 def park_feature(
     status: Status, feature: ActiveFeature, branch: str, stash: str | None
 ) -> Status:
-    """Move the active feature's track into `parked` (implemented in unit 3)."""
-    raise NotImplementedError(
-        "Not implemented: transitions.park_feature (feature park-and-unpark)"
-    )
+    """Move the active feature into `parked` and clear `feature`.
+
+    `feature` is the track as the feature branch's own status had it (it replaces the trunk's
+    copy); `branch` is the branch it was parked from and `stash` the stash label, None when
+    nothing was stashed. Refused when no feature is active, the active feature is another
+    one, a feature is already parked, tweak rounds are open, or `branch` is empty.
+    """
+    active = status.feature
+    if active is None:
+        raise StatusError("no feature is active", "start one with `bull feature start`")
+    if active.slug != feature.slug:
+        raise StatusError(
+            f"the active feature is {active.slug}, not {feature.slug}",
+            f"park {active.slug} instead",
+        )
+    if status.parked is not None:
+        raise StatusError(
+            f"{status.parked.feature.slug} is already parked",
+            "unpark it with `bull feature unpark` once this feature is done",
+        )
+    if status.tweak is not None:
+        raise StatusError(
+            "tweak rounds are open: accept or discard the tweak first",
+            "run /bull:tweak to accept or discard them",
+        )
+    if not branch:
+        raise StatusError("a parked feature needs the branch it was parked from")
+    return replace(status, feature=None, parked=Parked(feature, branch, stash))
 
 
 def unpark_feature(status: Status) -> Status:
-    """Move the parked feature back to `feature` (implemented in unit 3)."""
-    raise NotImplementedError(
-        "Not implemented: transitions.unpark_feature (feature park-and-unpark)"
-    )
+    """Make the parked feature active again, with its track and applied contracts as
+    recorded, and clear `parked`. Refused when nothing is parked, a feature is active, or
+    an adoption is active."""
+    parked = status.parked
+    if parked is None:
+        raise StatusError("no feature is parked")
+    if status.feature is not None:
+        raise StatusError(
+            f"feature {status.feature.slug} is active: "
+            f"accept or abandon {status.feature.slug} first",
+            f"then run `bull feature unpark` to bring back {parked.feature.slug}",
+        )
+    if status.adoption is not None:
+        raise StatusError(
+            "a feature cannot be unparked during an adoption",
+            "finish the adoption first",
+        )
+    return replace(status, feature=parked.feature, parked=None)
 
 
 # --- adoption -----------------------------------------------------------------------------
