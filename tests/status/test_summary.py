@@ -19,6 +19,7 @@ from bull.Modules.status.Contracts import (
     Asking,
     Mode,
     ModuleState,
+    Parked,
     Plan,
     PlanItem,
     SessionState,
@@ -510,3 +511,60 @@ def test_next_step_with_no_module_in_progress_never_asks_for_a_branch(
     assert not text.startswith("create")
     assert "/bull:verify" in text
     assert not any(name == "branch_exists" for name, _ in rig.git.calls)
+
+
+# --- feature park-and-unpark -------------------------------------------------------------
+
+
+def _parked_rig(stash: str | None) -> Rig:
+    rig = Rig()
+    feature = ActiveFeature("dark-mode", Track(5, ("outline-approved",)), ())
+    parked = Parked(feature, "feature/dark-mode/module/Counter", stash)
+    rig.store.status = replace(rig.store.status, parked=parked)
+    return rig
+
+
+def test_summary_shows_the_parked_feature_with_its_stash() -> None:
+    rig = _parked_rig("bull park dark-mode")
+    lines = [x for x in rig.progress.summary().splitlines() if x.startswith("Parked:")]
+    head = "Parked: feature dark-mode at stage 5 on feature/dark-mode/module/Counter, "
+    assert lines == [
+        head + "stash `bull park dark-mode`: `bull feature unpark` brings it back"
+    ]
+
+
+def test_summary_shows_nothing_stashed_when_the_parked_feature_has_no_stash() -> None:
+    rig = _parked_rig(None)
+    lines = [x for x in rig.progress.summary().splitlines() if x.startswith("Parked:")]
+    head = "Parked: feature dark-mode at stage 5 on feature/dark-mode/module/Counter, "
+    assert lines == [head + "nothing stashed: `bull feature unpark` brings it back"]
+
+
+def test_summary_has_no_parked_line_when_nothing_is_parked(rig: Rig) -> None:
+    assert "Parked:" not in rig.progress.summary()
+
+
+def test_as_json_parked_is_null_when_nothing_is_parked(rig: Rig) -> None:
+    data = rig.progress.as_json()
+    assert "parked" in data
+    assert data["parked"] is None
+    assert data["schema_version"] == 1
+
+
+def test_as_json_carries_the_parked_record_with_branch_and_stash() -> None:
+    rig = _parked_rig("bull park dark-mode")
+    data = rig.progress.as_json()
+    parked = data["parked"]
+    assert isinstance(parked, dict)
+    assert parked["slug"] == "dark-mode"
+    assert parked["stage"] == 5
+    assert parked["branch"] == "feature/dark-mode/module/Counter"
+    assert parked["stash"] == "bull park dark-mode"
+    assert parked == status_to_json(rig.store.status)["parked"]
+    assert data["schema_version"] == 1
+
+
+def test_as_json_parked_stash_is_null_when_nothing_was_stashed() -> None:
+    parked = _parked_rig(None).progress.as_json()["parked"]
+    assert isinstance(parked, dict)
+    assert parked["stash"] is None
