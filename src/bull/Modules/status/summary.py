@@ -11,6 +11,7 @@ from bull.Modules.status.Contracts import (
     Mode,
     ModuleState,
     NextStep,
+    Parked,
     Progress,
     Refs,
     SessionState,
@@ -95,6 +96,17 @@ def _mode_label(status: Status, mode: Mode) -> str:
     return mode.value
 
 
+def _parked_line(parked: Parked) -> str:
+    """The summary's line for a parked feature: where it stopped, what was stashed, and
+    how to bring it back."""
+    feature = parked.feature
+    stash = "nothing stashed" if parked.stash is None else f"stash `{parked.stash}`"
+    return (
+        f"Parked: feature {feature.slug} at stage {feature.track.stage} on "
+        f"{parked.branch}, {stash}: `bull feature unpark` brings it back"
+    )
+
+
 class LiveProgress(Progress):
     """Reads the status through `store`, the current branch and tags through `git`, the
     latest usage sample through `usage` and the open question through `session`."""
@@ -163,6 +175,8 @@ class LiveProgress(Progress):
         asking = self._session.load().asking
         if asking is not None:
             lines.append(f"Asking: {asking.what} (since {time_to_text(asking.since)})")
+        if status.parked is not None:
+            lines.append(_parked_line(status.parked))
         if status.modules:
             width = max(len(m.name) for m in status.modules)
             state_width = max(len(m.state.value) for m in status.modules)
