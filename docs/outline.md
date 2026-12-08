@@ -1698,7 +1698,8 @@ the `python_service` stack.)
       `standalone_tweak` only when true); a malformed one (not an object, a non-string `slug` or
       `branch`, a `stash` neither string nor null, a bad track) → `FileFormatError` naming the field.
     - next_step: after the paused, waiting and blocked checks, with `parked` set: no feature active
-      → "feature <p> is parked (on <branch>): run `bull feature unpark` to bring it back"; a feature
+      → "feature <p> is parked (on <branch>): run `bull feature unpark` to bring it back, or `bull
+      feature start` to start another feature" (hands-on: start is as valid); a feature
       active → that feature's text, then " (feature <p> is parked: `bull feature unpark` brings it
       back once <slug> is accepted or abandoned)".
     - summary: a line "Parked: feature <p> at stage <n> on <branch>, stash `<label>` (or "nothing
@@ -1974,7 +1975,8 @@ the `python_service` stack.)
   - Park and unpark (feature park-and-unpark): park.py's `LiveFeatureParker` implements
     `FeatureParker`. The stash label is `bull park <slug>`.
     - park(): refused before any change (no stash, no switch, nothing written) when: no feature is
-      active in the current branch's status ("no feature is active"); HEAD is detached ("check out
+      active in the current branch's status ("no feature is active", plus " (<p> is parked)" when
+      that status has a parked feature; hands-on); HEAD is detached ("check out
       a branch first"); `git.operation_in_progress` names one ("a <merge> is in progress: finish or
       abort it first"); tweak rounds are open ("accept or discard the tweak first"); the current
       branch is the trunk and the tree isn't clean ("commit first"); the trunk's own status (`git
@@ -1990,9 +1992,11 @@ the `python_service` stack.)
       <branch>`), then `git stash pop` restores it"; unit 4 review). The cli prints "parked
       <slug> from <branch> (stash `bull park <slug>`|nothing to stash): `bull feature unpark`
       brings it back".
-    - unpark(without_stash): refused before any change unless on the trunk with a clean tree
-      ("switch to <trunk>" / "commit first"); nothing parked → "no feature is parked"; a feature
-      active → "accept or abandon <slug> first"; the recorded branch missing → "branch <branch> is
+    - unpark(without_stash): refused before any change, checked in this order: a feature active in
+      the trunk's own status (`git show <trunk>:.bull/status.json`) → "accept or abandon <slug>
+      first", from any branch (hands-on: the real blocker comes first); unless on the trunk with a
+      clean tree ("switch to <trunk>" / "commit first"); nothing parked → "no feature is parked"
+      (an unreadable trunk status file → the trunk checks decide, as before); the recorded branch missing → "branch <branch> is
       missing"; a recorded stash that `git.find_stash` doesn't find → "the stash `bull park <slug>`
       is missing" with the fix "`bull feature unpark --no-stash` brings the feature back without
       it" (with `without_stash` the stash is neither looked up nor popped). Then:
@@ -2009,6 +2013,10 @@ the `python_service` stack.)
   - cli: `bull feature …` per **Commands**; `list` shows position, slug, state, title in file
     order; position is the 1-based queued position (the number `move` takes), `-` for items not
     queued; `list --json` objects carry `position` (null when not queued), `slug`, `state`, `title`.
+    (Feature park-and-unpark, hands-on) The parked feature's item (its slug = the status's
+    `parked.slug`) shows its state as `active (parked)`; `list --json` objects add `parked` (bool).
+    `cli.register` gains a keyword argument `parked: Callable[[], str | None]` (the parked slug from
+    the current status, or None), called only when `list` runs; cli's wiring.py provides it.
   - plan output: one `Reopened <Module>: unit <n>, …` line per reopened module, then `New modules:
     …` and `Contract changes: …` when non-empty, or `Nothing to reopen or add.` when all three are
     empty; last line `Skeleton needed: yes|no`.
@@ -4168,3 +4176,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-07: feature park-and-unpark, gitrepo coverage triage — `operation_in_progress` raises `GitError` ("unexpected output") when `git rev-parse --git-path` returns a line count other than the markers asked for — auto-approved (defensive)
 - 2026-12-07: feature park-and-unpark verify review — human decided (as recommended): fix now: a feature branch's `.bull/status.json` keeps the trunk's `parked` record from when it was cut, and the trunk merge of `bull queue fix` / `bull feature resume` kept the branch's copy, so after an unpark a resumed or fixed feature still showed "feature X is parked"; that merge now takes `parked` from the trunk. mergequeue fix.py only; no contract change — approved by Nicholas Johnson
 - 2026-12-07: feature park-and-unpark, mergequeue coverage triage — the trunk-merge `parked` fix-up skips a merged `.bull/status.json` that isn't JSON or isn't a JSON object (written as merged) — auto-approved (defensive)
+- 2026-12-07: feature park-and-unpark hands-on (scratch fixture app; every park/unpark scenario worked as specified) — human decided: fix now: (1) `bull feature list` marks the parked feature `active (parked)` (`--json`: `parked`); (3a) unpark checks for an active feature on the trunk before the on-trunk check, so from another feature's branch it names that feature; (3b) `bull status next` with a feature parked and none active also offers `bull feature start`; (3c) park with no active feature but one parked says so. Dropped: (2) the parked branch's backlog is stale after unpark (the merge queue's bookkeeping merge settles it); (4) `bull feature abandon` leaves `.bull/` uncommitted (the plugin commits it). Kept both auto-approved (defensive) cases (gitrepo `operation_in_progress` line count; mergequeue parked fix-up skip). status next_step.py, features park.py and cli.py, cli wiring.py reopened; no contract change — approved by Nicholas Johnson
