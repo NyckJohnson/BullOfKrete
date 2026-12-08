@@ -18,7 +18,8 @@
       "outline-approved",
       "setup",
       "skeleton",
-      "ui-approved"
+      "ui-approved",
+      "accepted"
     ],
     "slug": "park-and-unpark",
     "stage": 6
@@ -1528,7 +1529,7 @@
         "name": "fixes"
       },
       {
-        "done": false,
+        "done": true,
         "name": "hands-on"
       }
     ],

@@ -502,6 +502,14 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   module**; no tweak starts while a module is `in_progress`. Contract changes in gitrepo
   (`dirty_paths`), stacks (`tweak_glob`), status (`Tweak`, `TweakRound`, tweak transitions),
   features (`BacklogItem.tweak`) and tweak (new module). Journey 18 (new).
+- park-and-unpark (accepted 2026-12-08): `bull feature park` sets the active feature aside as it
+  is (uncommitted and untracked work stashed as `bull park <slug>`, switch to the trunk, the track
+  moved to a committed `parked` record with its branch and stash); another feature can start
+  meanwhile. `bull feature unpark [--no-stash]` brings it back on its branch without merging the
+  trunk in, once no feature is active. `bull status`, `next` and `feature list` show the parked
+  feature; `queue fix` and `feature resume` take `parked` from the trunk. Contract changes in
+  gitrepo (`operation_in_progress`, stash calls), status (`Parked`, park/unpark transitions) and
+  features (`FeatureParker`). Journey 19 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
