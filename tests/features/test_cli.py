@@ -57,6 +57,8 @@ class Rig:
         self.resumer = MockFeatureResumer()
         self.parker = MockFeatureParker()
         self.provided: list[str] = []
+        self.parked_slug: str | None = None
+        self.parked_error: Exception | None = None
         # imported here so the file collects while `cli.py` is still a stub
         from bull.Modules.features.cli import register
 
@@ -71,7 +73,15 @@ class Rig:
             resumer=lambda: self._note("resumer", self.resumer),
             # new keyword argument (feature park-and-unpark)
             parker=lambda: self._note("parker", self.parker),
+            # new keyword argument (feature park-and-unpark, hands-on)
+            parked=self._parked,
         )
+
+    def _parked(self) -> str | None:
+        self.provided.append("parked")
+        if self.parked_error is not None:
+            raise self.parked_error
+        return self.parked_slug
 
     def _note(self, name: str, value: Any) -> Any:
         self.provided.append(name)
@@ -656,3 +666,77 @@ def test_other_commands_never_call_the_parker(rig: Rig) -> None:
     rig.run("plan")
     assert "parker" not in rig.provided
     assert rig.parker.calls == []
+
+
+# --- list: the parked feature (feature park-and-unpark, hands-on) -------------------------
+
+
+def _with_parked(rig: Rig, slug: str = "reset-button") -> None:
+    rig.backlog.backlog = [
+        replace(sample_item("reset-button", "Reset button"), state=ItemState.ACTIVE),
+        sample_item("dark-mode", "Dark mode"),
+    ]
+    rig.parked_slug = slug
+
+
+def test_list_marks_the_parked_feature_as_active_parked(rig: Rig) -> None:
+    _with_parked(rig)
+    _, text = rig.run("list")
+    line = next(line for line in text.splitlines() if "reset-button" in line)
+    assert "active (parked)" in line
+
+
+def test_list_leaves_other_items_unchanged_when_one_is_parked(rig: Rig) -> None:
+    _with_parked(rig)
+    _, text = rig.run("list")
+    other = next(line for line in text.splitlines() if "dark-mode" in line)
+    assert "queued" in other
+    assert "parked" not in other
+
+
+def test_list_with_no_parked_feature_changes_nothing(rig: Rig) -> None:
+    _with_parked(rig)
+    rig.parked_slug = None
+    _, text = rig.run("list")
+    assert "parked" not in text
+    assert "active" in next(
+        line for line in text.splitlines() if "reset-button" in line
+    )
+
+
+def test_list_json_carries_parked_true_for_the_parked_item_only(rig: Rig) -> None:
+    _with_parked(rig)
+    data = json.loads(rig.run("list", "--json")[1])
+    assert {d["slug"]: d["parked"] for d in data} == {
+        "reset-button": True,
+        "dark-mode": False,
+    }
+    assert all(isinstance(d["parked"], bool) for d in data)
+
+
+def test_list_json_parked_is_false_for_all_when_nothing_is_parked(rig: Rig) -> None:
+    _with_parked(rig)
+    rig.parked_slug = None
+    data = json.loads(rig.run("list", "--json")[1])
+    assert [d["parked"] for d in data] == [False, False]
+
+
+def test_list_json_state_stays_the_plain_state_value_for_the_parked_item(
+    rig: Rig,
+) -> None:
+    _with_parked(rig)
+    data = json.loads(rig.run("list", "--json")[1])
+    assert next(d for d in data if d["slug"] == "reset-button")["state"] == "active"
+
+
+def test_the_parked_provider_is_called_when_list_runs(rig: Rig) -> None:
+    rig.run("list")
+    assert "parked" in rig.provided
+
+
+def test_other_commands_never_call_the_parked_provider(rig: Rig) -> None:
+    rig.parked_error = RuntimeError("no status here")
+    rig.run("add", "A thing: with text")
+    rig.run("plan")
+    rig.run("abandon")
+    assert "parked" not in rig.provided
