@@ -1,7 +1,7 @@
 """`bull feature …` commands.
 
 Thin wiring over `Backlog`, `IdeaReader`, `FeatureCycle`, `FeatureResumer` and
-`FeatureParker`: each provider is called only when a command that needs it runs, and
+`FeatureParker`, plus the parked-feature lookup: each provider is called only when a command that needs it runs, and
 refusals (`BullError`s) are raised for `cli.main` to report, never printed here.
 """
 
@@ -38,11 +38,13 @@ def register(
     *,
     resumer: Callable[[], FeatureResumer],
     parker: Callable[[], FeatureParker],
+    parked: Callable[[], str | None],
 ) -> None:
     """Add `feature` and its subcommands; providers are called only when one runs.
 
     `resumer` is called only by `feature resume`; `parker` only by `feature park` and
-    `feature unpark`.
+    `feature unpark`; `parked` (the parked feature's slug, or None) only by
+    `feature list`, which shows that item's state as `active (parked)`.
     """
     feature = commands.add_parser("feature", help="Backlog and feature cycle")
     leaves = feature.add_subparsers(dest="feature_command", required=True)
@@ -84,6 +86,7 @@ def register(
     def run_list(args: argparse.Namespace, out: TextIO) -> int:
         items = backlog().items()
         positions = _queued_positions(items)
+        parked_slug = parked()
         if args.json:
             data = [
                 {
@@ -93,6 +96,7 @@ def register(
                     "title": i.title,
                     "from": i.base,
                     "tweak": i.tweak,
+                    "parked": i.slug == parked_slug,
                 }
                 for i in items
             ]
@@ -101,6 +105,7 @@ def register(
         else:
             out.writelines(
                 f"{positions.get(i.slug, '-')!s:>3}  {i.slug}  {i.state.value}"
+                f"{' (parked)' if i.slug == parked_slug else ''}"
                 f"{' tweak' if i.tweak else ''}  {i.title}\n"
                 for i in items
             )
