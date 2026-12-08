@@ -23,6 +23,7 @@ from bull.Modules.status.Contracts import (
     Approval,
     Mode,
     ModuleState,
+    Parked,
     Pause,
     Status,
     StatusError,
@@ -1285,5 +1286,153 @@ def test_a_refused_resume_feature_with_a_track_writes_nothing(
     with pytest.raises(StatusError, match="accepted"):
         env.store.resume_feature("dark-mode", Track(6, ("accepted",)))
     assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+# --- park_feature and unpark_feature (feature park-and-unpark) ----------------------------
+# The transitions are replaced here: their rules are tested with transitions.py.
+
+PARKED_FEATURE = ActiveFeature("dark-mode", Track(5, ("outline-approved",)), ("Store",))
+BRANCH = "feature/dark-mode/module/Counter"
+STASH = "bull park dark-mode"
+
+
+def active_status() -> Status:
+    return replace(accepted(), feature=PARKED_FEATURE)
+
+
+def parked_status() -> Status:
+    return replace(
+        accepted(), feature=None, parked=Parked(PARKED_FEATURE, BRANCH, STASH)
+    )
+
+
+def test_park_feature_delegates_writes_the_result_and_logs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(active_status())
+    new = parked_status()
+    seen: list[tuple[Status, tuple[Any, ...], dict[str, Any]]] = []
+
+    def fake(status: Status, *a: Any, **k: Any) -> Status:
+        seen.append((status, a, k))
+        return new
+
+    patch(monkeypatch, "park_feature", fake)
+    result = env.store.park_feature(PARKED_FEATURE, BRANCH, STASH)
+    assert result == new
+    assert model.status_from_json(env.on_disk()) == new
+    assert len(seen) == 1
+    assert seen[0][0] == active_status()
+    passed = list(seen[0][1]) + list(seen[0][2].values())
+    assert PARKED_FEATURE in passed and BRANCH in passed and STASH in passed
+    assert len(env.status_writes()) == 1
+    assert whats(env) == ["park_feature"]
+    assert len(env.events.events) == 1
+    assert env.events.events[0].data["feature"] == "dark-mode"
+
+
+def test_park_feature_passes_a_null_stash_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(active_status())
+    seen: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def fake(status: Status, *a: Any, **k: Any) -> Status:
+        seen.append((a, k))
+        return replace(
+            status, feature=None, parked=Parked(PARKED_FEATURE, BRANCH, None)
+        )
+
+    patch(monkeypatch, "park_feature", fake)
+    result = env.store.park_feature(PARKED_FEATURE, BRANCH, None)
+    assert result.parked == Parked(PARKED_FEATURE, BRANCH, None)
+    assert env.on_disk()["parked"]["stash"] is None
+    passed = list(seen[0][0]) + list(seen[0][1].values())
+    assert None in passed
+
+
+def test_a_refused_park_feature_writes_and_logs_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(active_status())
+    before = env.files.texts[LAYOUT.status_file]
+
+    def refuse(status: Status, *a: Any, **k: Any) -> Status:
+        raise StatusError("no feature is active")
+
+    patch(monkeypatch, "park_feature", refuse)
+    with pytest.raises(StatusError, match="no feature is active"):
+        env.store.park_feature(PARKED_FEATURE, BRANCH, STASH)
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_park_feature_on_a_missing_file_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    patch(monkeypatch, "park_feature", lambda status, *a, **k: status)
+    with pytest.raises(StatusError) as caught:
+        env.store.park_feature(PARKED_FEATURE, BRANCH, STASH)
+    assert "not a bull app" in caught.value.message
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_unpark_feature_delegates_writes_the_result_and_logs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(parked_status())
+    new = active_status()
+    seen: list[Status] = []
+
+    def fake(status: Status, *a: Any, **k: Any) -> Status:
+        seen.append(status)
+        return new
+
+    patch(monkeypatch, "unpark_feature", fake)
+    result = env.store.unpark_feature()
+    assert result == new
+    assert model.status_from_json(env.on_disk()) == new
+    assert seen == [parked_status()]
+    assert len(env.status_writes()) == 1
+    assert whats(env) == ["unpark_feature"]
+    assert len(env.events.events) == 1
+    assert env.events.events[0].data["feature"] == "dark-mode"
+
+
+def test_a_refused_unpark_feature_writes_and_logs_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    env.seed(parked_status())
+    before = env.files.texts[LAYOUT.status_file]
+
+    def refuse(status: Status, *a: Any, **k: Any) -> Status:
+        raise StatusError("accept or abandon dark-mode first")
+
+    patch(monkeypatch, "unpark_feature", refuse)
+    with pytest.raises(StatusError, match="accept or abandon"):
+        env.store.unpark_feature()
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_unpark_feature_on_a_missing_file_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = Env()
+    patch(monkeypatch, "unpark_feature", lambda status, *a, **k: status)
+    with pytest.raises(StatusError) as caught:
+        env.store.unpark_feature()
+    assert "not a bull app" in caught.value.message
     assert env.status_writes() == []
     assert env.events.events == []
