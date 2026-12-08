@@ -202,6 +202,26 @@ The trunk is left untouched and the feature branch stays, so the feature can be 
 **Resume a set-aside feature**). Ideas queued on the feature branch are carried over to the trunk's
 backlog.
 
+## Park
+
+Park the active feature when it must wait exactly as it is, for example while queued branches are
+merged or fixed:
+
+1. Run `bull feature park`. It stashes the uncommitted work (untracked files included), switches to
+   the trunk and records the feature as parked, with its branch and stage. The feature branches
+   stay as they are.
+2. While it is parked, the merge queue, `bull feature start` and `bull feature resume` work as with
+   no feature active.
+
+To bring it back, run `bull feature unpark` on a clean trunk, once any feature started meanwhile is
+accepted or abandoned. It brings back the feature's branch, its stage and its uncommitted work,
+without merging the trunk in. Continue at that stage's section in step 3 (3.1 to 3.6).
+
+- A missing stash makes `bull feature unpark` refuse before any change. Ask the human before
+  running `bull feature unpark --no-stash`, which brings the feature back without that work.
+- A stash that didn't apply leaves the feature back on its branch: tell the human what git
+  reported; the stash is kept, so nothing is lost.
+
 ## Resume a set-aside feature
 
 To pause a feature (for example to build a fix to bull or to the app first), abandon it as above;

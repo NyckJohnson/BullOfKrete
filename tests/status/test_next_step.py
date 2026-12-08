@@ -13,6 +13,7 @@ from bull.Modules.status.Contracts import (
     ModuleState,
     ModuleStatus,
     NextStep,
+    Parked,
     Pause,
     ScanRecord,
     Status,
@@ -850,3 +851,65 @@ def test_another_branch_says_switch_to_when_the_work_branch_exists() -> None:
 def test_no_create_prefix_on_the_work_branch_itself() -> None:
     text = step_missing_branch(reopened(UnitState.PENDING), "fix/Store/1")
     assert text == "Store unit 1: test-writer"
+
+
+# --- a parked feature (feature park-and-unpark) --------------------------------------------
+
+PARKED_BRANCH = "feature/dark-mode/module/Counter"
+PARKED = Parked(ActiveFeature("dark-mode", Track(5, ()), ()), PARKED_BRANCH, None)
+PARKED_TEXT = (
+    "feature dark-mode is parked (on feature/dark-mode/module/Counter): "
+    "run `bull feature unpark` to bring it back, "
+    "or `bull feature start` to start another feature"
+)
+
+
+def test_parked_with_no_active_feature_says_unpark() -> None:
+    status = app(6, cps=(*APP_CPS, "app-accepted"), parked=PARKED)
+    result = step(status)
+    assert result.text == PARKED_TEXT
+    assert result.mode == Mode.APP
+
+
+def test_parked_with_another_feature_active_appends_the_parked_note() -> None:
+    big = ActiveFeature("big-font", Track(1, ()), ())
+    status = app(6, cps=(*APP_CPS, "app-accepted"), feature=big, parked=PARKED)
+    refs = MockRefs("feature/big-font/")
+    plain = next_step_module.next_step(
+        replace(status, parked=None), Mode.FEATURE, refs, None
+    )
+    result = next_step_module.next_step(status, Mode.FEATURE, refs, None)
+    assert result.text == (
+        plain.text + " (feature dark-mode is parked: `bull feature unpark` brings "
+        "it back once big-font is accepted or abandoned)"
+    )
+    assert result.mode == Mode.FEATURE
+
+
+def test_paused_wins_over_a_parked_feature() -> None:
+    status = app(
+        6,
+        cps=(*APP_CPS, "app-accepted"),
+        parked=PARKED,
+        pause=Pause("usage", SAMPLE_TIME, None),
+    )
+    text = step(status).text
+    assert text.startswith("paused (usage)")
+    assert "is parked" not in text
+
+
+def test_waiting_wins_over_a_parked_feature() -> None:
+    status = app(
+        6,
+        cps=(*APP_CPS, "app-accepted"),
+        parked=PARKED,
+        waiting=Waiting("Counter", "contract change", SAMPLE_TIME),
+    )
+    text = step(status).text
+    assert "Counter" in text
+    assert "is parked (on" not in text
+
+
+def test_no_parked_note_without_a_parked_feature() -> None:
+    text = step(app(6, cps=(*APP_CPS, "app-accepted"))).text
+    assert "parked" not in text

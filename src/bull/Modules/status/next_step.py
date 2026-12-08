@@ -1,7 +1,9 @@
 """The next step, by priority and stage.
 
-Priority: paused, then waiting for a contract approval, then a blocked unit, then open
-tweak rounds, then the step for the current track's stage. FEATURE and ADOPT texts start
+Priority: paused, then waiting for a contract approval, then a blocked unit, then a parked
+feature with none active (feature park-and-unpark), then open tweak rounds, then the step
+for the current track's stage. While a feature is parked and another is active, the active
+feature's text ends with a note naming the parked one. FEATURE and ADOPT texts start
 "feature <slug>:" / "adoption:" and use `/bull:feature` / `/bull:adopt` for every stage
 command; a stand-alone tweak's feature uses `/bull:tweak` instead of `/bull:feature`. When the
 current git branch is known and is neither the base nor the work branch of the module in
@@ -185,6 +187,35 @@ def next_step(
             f"{label}{stuck.name} unit {unit.number} is blocked: ask the human", mode
         )
 
+    parked = status.parked
+    if parked is not None and status.feature is None:
+        return NextStep(
+            f"feature {parked.feature.slug} is parked (on {parked.branch}): "
+            "run `bull feature unpark` to bring it back, "
+            "or `bull feature start` to start another feature",
+            mode,
+        )
+    step = _track_step(status, mode, refs, branch, work_branch_exists, label)
+    if parked is not None and status.feature is not None:
+        step = NextStep(
+            f"{step.text} (feature {parked.feature.slug} is parked: "
+            f"`bull feature unpark` brings it back once {status.feature.slug} "
+            "is accepted or abandoned)",
+            step.mode,
+        )
+    return step
+
+
+def _track_step(
+    status: Status,
+    mode: Mode,
+    refs: Refs,
+    branch: str | None,
+    work_branch_exists: bool,
+    label: str,
+) -> NextStep:
+    """The step after the paused, waiting, blocked and parked checks: open tweak rounds,
+    else the step for the current track's stage."""
     if status.tweak is not None:
         rounds = len(status.tweak.rounds)
         return NextStep(

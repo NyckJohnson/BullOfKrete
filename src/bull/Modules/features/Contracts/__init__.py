@@ -86,3 +86,17 @@ class ResumeResult:
 
 class FeatureResumer(Protocol):
     def resume(self, slug: str) -> ResumeResult: ...
+
+
+# feature park-and-unpark
+@dataclass(frozen=True)
+class ParkResult:
+    slug: str
+    branch: str
+    stage: int
+    stash: str | None  # stash: the label, None when nothing was stashed
+
+
+class FeatureParker(Protocol):
+    def park(self) -> ParkResult: ...
+    def unpark(self, without_stash: bool = False) -> ParkResult: ...

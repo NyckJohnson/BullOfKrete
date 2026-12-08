@@ -43,6 +43,11 @@ class MockGit(Git):
             "src/app/Modules/display/Views/board.fx",
             "src/app/Modules/display/Views/legend.fx",
         ]
+        # feature park-and-unpark: what the stash methods answer.
+        self.operation: str | None = None
+        self.stashes: list[str] = ["bull park dark-mode", "WIP on main: 3f9c2a1 docs"]
+        self.stash_made = True
+        self.stash_pop_error: GitError | None = None
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def is_repo(self, path: Path) -> bool:
@@ -177,3 +182,25 @@ class MockGit(Git):
     def dirty_paths(self, root: Path) -> list[str]:
         self.calls.append(("dirty_paths", (root,)))
         return sorted(self.dirty)
+
+    # feature park-and-unpark:
+    def operation_in_progress(self, root: Path) -> str | None:
+        self.calls.append(("operation_in_progress", (root,)))
+        return self.operation
+
+    def stash_push(self, root: Path, message: str) -> bool:
+        self.calls.append(("stash_push", (root, message)))
+        if self.stash_made:
+            self.stashes.insert(0, message)
+        return self.stash_made
+
+    def find_stash(self, root: Path, message: str) -> str | None:
+        self.calls.append(("find_stash", (root, message)))
+        if message in self.stashes:
+            return f"stash@{{{self.stashes.index(message)}}}"
+        return None
+
+    def stash_pop(self, root: Path, ref: str) -> None:
+        self.calls.append(("stash_pop", (root, ref)))
+        if self.stash_pop_error is not None:
+            raise self.stash_pop_error

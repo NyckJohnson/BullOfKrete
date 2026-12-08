@@ -17,6 +17,7 @@ from bull.Modules.status.Contracts import (
     Approval,
     ModuleState,
     ModuleStatus,
+    Parked,
     Pause,
     Plan,
     PlanItem,
@@ -500,3 +501,101 @@ def test_from_json_rejects_a_malformed_tweak_naming_the_field(
     with pytest.raises(FileFormatError) as caught:
         model.status_from_json(base)
     assert "tweak" in caught.value.message or str(path[-1]) in caught.value.message
+
+
+# --- feature park-and-unpark ---
+
+
+def with_parked(parked: Parked | None) -> Status:
+    return replace(sample_status(), feature=None, parked=parked)
+
+
+def a_parked(stash: str | None = "bull park dark-mode", tweak: bool = False) -> Parked:
+    feature = ActiveFeature(
+        "dark-mode", Track(5, ("outline-approved", "setup")), ("Store",), tweak
+    )
+    return Parked(feature, "feature/dark-mode/module/Counter", stash)
+
+
+def test_a_missing_parked_reads_as_none() -> None:
+    data: Any = copy.deepcopy(model.status_to_json(with_parked(None)))
+    del data["parked"]
+    assert model.status_from_json(data).parked is None
+
+
+def test_to_json_writes_parked_null_when_none() -> None:
+    data = model.status_to_json(with_parked(None))
+    assert "parked" in data
+    assert data["parked"] is None
+
+
+def test_a_parked_record_round_trips_with_its_json_shape() -> None:
+    status = with_parked(a_parked())
+    data: Any = model.status_to_json(status)
+    assert data["parked"] == {
+        "slug": "dark-mode",
+        "stage": 5,
+        "checkpoints": ["outline-approved", "setup"],
+        "applied_contracts": ["Store"],
+        "branch": "feature/dark-mode/module/Counter",
+        "stash": "bull park dark-mode",
+    }
+    assert model.status_from_json(data) == status
+
+
+def test_a_parked_record_with_no_stash_writes_null_and_round_trips() -> None:
+    status = with_parked(a_parked(stash=None))
+    data: Any = model.status_to_json(status)
+    assert data["parked"]["stash"] is None
+    assert model.status_from_json(data) == status
+
+
+def test_parked_standalone_tweak_is_written_only_when_true() -> None:
+    off: Any = model.status_to_json(with_parked(a_parked(tweak=False)))
+    on: Any = model.status_to_json(with_parked(a_parked(tweak=True)))
+    assert "standalone_tweak" not in off["parked"]
+    assert on["parked"]["standalone_tweak"] is True
+
+
+def test_a_parked_standalone_tweak_round_trips() -> None:
+    status = with_parked(a_parked(tweak=True))
+    assert model.status_from_json(model.status_to_json(status)) == status
+
+
+def test_a_missing_parked_standalone_tweak_reads_as_false() -> None:
+    data: Any = copy.deepcopy(model.status_to_json(with_parked(a_parked())))
+    data["parked"].pop("standalone_tweak", None)
+    parked = model.status_from_json(data).parked
+    assert parked is not None
+    assert parked.feature.standalone_tweak is False
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        pytest.param(["parked"], "text", id="not-an-object"),
+        pytest.param(["parked"], [], id="list"),
+        pytest.param(["parked", "slug"], 3, id="slug-number"),
+        pytest.param(["parked", "slug"], None, id="slug-null"),
+        pytest.param(["parked", "branch"], 3, id="branch-number"),
+        pytest.param(["parked", "branch"], None, id="branch-null"),
+        pytest.param(["parked", "stash"], 3, id="stash-number"),
+        pytest.param(["parked", "stash"], ["x"], id="stash-list"),
+        pytest.param(["parked", "stage"], "5", id="stage-string"),
+        pytest.param(["parked", "stage"], 7, id="stage-too-high"),
+        pytest.param(["parked", "stage"], -1, id="stage-negative"),
+        pytest.param(["parked", "checkpoints"], "setup", id="checkpoints-string"),
+        pytest.param(["parked", "checkpoints"], [1], id="checkpoints-numbers"),
+    ],
+)
+def test_from_json_rejects_a_malformed_parked_naming_the_field(
+    path: list[str], value: object
+) -> None:
+    base: Any = copy.deepcopy(model.status_to_json(with_parked(a_parked())))
+    target = base
+    for step in path[:-1]:
+        target = target[step]
+    target[path[-1]] = value
+    with pytest.raises(FileFormatError) as caught:
+        model.status_from_json(base)
+    assert "parked" in caught.value.message or path[-1] in caught.value.message

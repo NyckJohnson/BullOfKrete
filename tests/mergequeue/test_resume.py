@@ -490,3 +490,85 @@ def test_refuses_an_invalid_or_accepted_feature_track_before_any_change(
     assert not [c for c in rig.backlog.calls if c[0] == "set_state"]
     assert not [c for c in rig.store.calls if c[0] == "resume_feature"]
     assert not rig.wrote_anything()
+
+
+# --- parking follows the trunk (feature park-and-unpark) -------------------------------------
+
+PARKED_X = {
+    "slug": "big-font",
+    "stage": 5,
+    "checkpoints": ["outline-approved", "setup"],
+    "applied_contracts": [],
+    "standalone_tweak": False,
+    "branch": "feature/big-font/main",
+    "stash": None,
+}
+PARKED_Y = {**PARKED_X, "slug": "other", "branch": "feature/other/main", "stash": "s"}
+
+
+def resume_parked(branch_parked: object, trunk_text: str | None) -> dict[str, object]:
+    rig = Rig()
+    rig.git.base_sha = "b" * 40
+    feature = json.loads(branch_status())["feature"]
+    rig.git.files_at[(BRANCH, STATUS)] = json.dumps(
+        {"format": 1, "kind": "app", "feature": feature, "parked": branch_parked}
+    )
+    if trunk_text is not None:
+        rig.git.files_at[("main", STATUS)] = trunk_text
+    rig.resume()
+    written = rig.files.texts.get(rig.app.root / STATUS)
+    assert written is not None
+    return json.loads(written)  # type: ignore[no-any-return]  # test helper
+
+
+def trunk_status(*parked: object) -> str:
+    data: dict[str, object] = {"format": 1, "kind": "app", "feature": None}
+    if parked:
+        data["parked"] = parked[0]
+    return json.dumps(data)
+
+
+def test_resume_clears_the_branchs_stale_parked_when_the_trunk_has_none() -> None:
+    data = resume_parked(PARKED_Y, trunk_status(None))
+    assert data["parked"] is None
+
+
+def test_resume_takes_the_trunks_parked_record_over_the_branchs() -> None:
+    data = resume_parked(PARKED_Y, trunk_status(PARKED_X))
+    assert data["parked"] == PARKED_X
+
+
+def test_resume_takes_the_trunks_parked_record_when_the_branch_has_none() -> None:
+    data = resume_parked(None, trunk_status(PARKED_X))
+    assert data["parked"] == PARKED_X
+
+
+def test_resume_reads_a_trunk_status_without_a_parked_field_as_null() -> None:
+    data = resume_parked(PARKED_Y, trunk_status())
+    assert data["parked"] is None
+
+
+def test_resume_reads_a_missing_trunk_status_file_as_no_parked_feature() -> None:
+    data = resume_parked(PARKED_Y, None)
+    assert data["parked"] is None
+
+
+def test_resume_keeps_the_other_status_fields_from_the_branch() -> None:
+    data = resume_parked(PARKED_Y, trunk_status(PARKED_X))
+    assert data["feature"] == json.loads(branch_status())["feature"]
+    assert data["parked"] == PARKED_X
+
+
+def test_resume_keeps_the_record_when_branch_and_trunk_have_the_same_parked() -> None:
+    data = resume_parked(PARKED_X, trunk_status(PARKED_X))
+    assert data["parked"] == PARKED_X
+
+
+def test_resume_writes_a_merged_status_that_is_not_json_exactly_as_merged() -> None:
+    merged = "<<<<<<< ours\nnot json\n=======\nalso not\n>>>>>>> theirs\n"
+    rig = Rig()
+    rig.git.base_sha = "b" * 40
+    rig.git.files_at[("main", STATUS)] = trunk_status(PARKED_X)
+    rig.book.merged[STATUS] = MergedFile(merged, ())
+    rig.resume()
+    assert rig.files.texts.get(rig.app.root / STATUS) == merged

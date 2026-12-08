@@ -13,6 +13,7 @@ from bull.Modules.status.Contracts import (
     Approval,
     ModuleState,
     ModuleStatus,
+    Parked,
     Pause,
     Plan,
     PlanItem,
@@ -1181,3 +1182,141 @@ def test_a_refused_reopen_unit_changes_nothing(
     with pytest.raises(StatusError):
         transitions.reopen_unit(before, name, number, why)
     assert before == finished()
+
+
+# --- park_feature and unpark_feature (feature park-and-unpark) ----------------------------
+
+BRANCH = "feature/dark-mode/module/Counter"
+STASH = "bull park dark-mode"
+DARK = ActiveFeature("dark-mode", Track(5, ("outline-approved", "setup")), ("Store",))
+
+
+def active_dark() -> Status:
+    return replace(ACCEPTED, feature=DARK)
+
+
+def parked_dark(**extra: object) -> Status:
+    return replace(ACCEPTED, parked=Parked(DARK, BRANCH, STASH), **extra)  # type: ignore[arg-type]
+
+
+def test_park_feature_moves_the_feature_into_parked() -> None:
+    new = transitions.park_feature(active_dark(), DARK, BRANCH, STASH)
+    assert new.parked == Parked(DARK, BRANCH, STASH)
+    assert new.feature is None
+
+
+def test_park_feature_records_the_given_track_not_the_statuss() -> None:
+    branch_track = ActiveFeature("dark-mode", Track(3, ("outline-approved",)), ())
+    new = transitions.park_feature(active_dark(), branch_track, BRANCH, STASH)
+    assert new.parked == Parked(branch_track, BRANCH, STASH)
+
+
+def test_park_feature_allows_a_null_stash() -> None:
+    new = transitions.park_feature(active_dark(), DARK, BRANCH, None)
+    assert new.parked == Parked(DARK, BRANCH, None)
+
+
+def test_park_feature_keeps_a_standalone_tweak_flag() -> None:
+    tweaker = replace(DARK, standalone_tweak=True)
+    new = transitions.park_feature(
+        replace(ACCEPTED, feature=tweaker), tweaker, BRANCH, STASH
+    )
+    assert new.parked is not None
+    assert new.parked.feature.standalone_tweak is True
+
+
+def test_park_feature_leaves_the_rest_of_the_status_alone() -> None:
+    before = active_dark()
+    new = transitions.park_feature(before, DARK, BRANCH, STASH)
+    assert replace(new, parked=None, feature=DARK) == before
+
+
+def test_park_feature_refused_without_an_active_feature() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.park_feature(ACCEPTED, DARK, BRANCH, STASH)
+    assert "no feature is active" in reason(error)
+
+
+def test_park_feature_refused_for_another_slug() -> None:
+    other = ActiveFeature("big-font", Track(5, ()), ())
+    with pytest.raises(StatusError) as error:
+        transitions.park_feature(active_dark(), other, BRANCH, STASH)
+    assert "the active feature is dark-mode" in reason(error)
+
+
+def test_park_feature_refused_while_another_is_parked() -> None:
+    other = ActiveFeature("big-font", Track(5, ()), ())
+    status = replace(parked_dark(), feature=other)
+    with pytest.raises(StatusError) as error:
+        transitions.park_feature(status, other, "feature/big-font/main", None)
+    assert "dark-mode is already parked" in reason(error)
+
+
+def test_park_feature_refused_while_a_tweak_is_open() -> None:
+    status = replace(active_dark(), tweak=OPEN_TWEAK)
+    with pytest.raises(StatusError) as error:
+        transitions.park_feature(status, DARK, BRANCH, STASH)
+    assert "accept or discard the tweak first" in reason(error)
+
+
+def test_park_feature_refused_for_an_empty_branch() -> None:
+    with pytest.raises(StatusError):
+        transitions.park_feature(active_dark(), DARK, "", STASH)
+
+
+def test_unpark_feature_restores_the_parked_feature() -> None:
+    new = transitions.unpark_feature(parked_dark())
+    assert new.feature == DARK
+    assert new.parked is None
+
+
+def test_unpark_feature_restores_a_standalone_tweak_flag() -> None:
+    tweaker = replace(DARK, standalone_tweak=True)
+    status = replace(ACCEPTED, parked=Parked(tweaker, BRANCH, None))
+    new = transitions.unpark_feature(status)
+    assert new.feature == tweaker
+
+
+def test_park_then_unpark_round_trips() -> None:
+    before = active_dark()
+    parked = transitions.park_feature(before, DARK, BRANCH, STASH)
+    assert transitions.unpark_feature(parked) == before
+
+
+def test_unpark_feature_refused_when_nothing_is_parked() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.unpark_feature(ACCEPTED)
+    assert "no feature is parked" in reason(error)
+
+
+def test_unpark_feature_refused_while_a_feature_is_active() -> None:
+    other = ActiveFeature("big-font", Track(5, ()), ())
+    with pytest.raises(StatusError) as error:
+        transitions.unpark_feature(replace(parked_dark(), feature=other))
+    assert "accept or abandon big-font first" in reason(error)
+
+
+def test_unpark_feature_refused_during_an_adoption() -> None:
+    with pytest.raises(StatusError):
+        transitions.unpark_feature(replace(parked_dark(), adoption=Track(2, ())))
+
+
+def test_start_feature_works_while_one_is_parked() -> None:
+    new = transitions.start_feature(parked_dark(), "big-font")
+    assert new.feature is not None
+    assert new.feature.slug == "big-font"
+    assert new.parked == Parked(DARK, BRANCH, STASH)
+
+
+def test_resume_feature_works_while_one_is_parked() -> None:
+    new = transitions.resume_feature(parked_dark(), "big-font", Track(5, ()))
+    assert new.feature is not None
+    assert new.feature.slug == "big-font"
+    assert new.parked == Parked(DARK, BRANCH, STASH)
+
+
+def test_end_feature_works_while_another_is_parked() -> None:
+    status = replace(parked_dark(), feature=ActiveFeature("big-font", Track(6, ()), ()))
+    new = transitions.end_feature(status)
+    assert new.feature is None
+    assert new.parked == Parked(DARK, BRANCH, STASH)

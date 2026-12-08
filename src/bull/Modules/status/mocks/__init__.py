@@ -17,6 +17,7 @@ from bull.Modules.status.Contracts import (
     ModuleState,
     ModuleStatus,
     NextStep,
+    Parked,
     Pause,
     Plan,
     PlanItem,
@@ -362,6 +363,27 @@ class MockStatusStore(StatusStore):
         if self.status.tweak is None:
             raise StatusError("no tweak rounds are open")
         self.status = replace(self.status, tweak=None)
+        return self.status
+
+    # feature park-and-unpark:
+    def park_feature(
+        self, feature: ActiveFeature, branch: str, stash: str | None
+    ) -> Status:
+        self.calls.append(("park_feature", (feature, branch, stash)))
+        if self.error is not None:
+            raise self.error
+        parked = Parked(feature, branch, stash)
+        self.status = replace(self.status, feature=None, parked=parked)
+        return self.status
+
+    def unpark_feature(self) -> Status:
+        self.calls.append(("unpark_feature", ()))
+        if self.error is not None:
+            raise self.error
+        parked = self.status.parked
+        if parked is None:
+            raise StatusError("no feature is parked")
+        self.status = replace(self.status, feature=parked.feature, parked=None)
         return self.status
 
 

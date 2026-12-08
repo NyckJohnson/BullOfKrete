@@ -10,11 +10,13 @@ from bull.Modules.features.Contracts import (
     Backlog,
     BacklogItem,
     FeatureCycle,
+    FeatureParker,
     FeaturePlan,
     FeatureResumer,
     Idea,
     IdeaReader,
     ItemState,
+    ParkResult,
     ResumeResult,
 )
 
@@ -204,3 +206,32 @@ class MockFeatureResumer(FeatureResumer):
         return ResumeResult(
             slug=slug, branch=f"feature/{slug}/main", stage=6, conflicts=()
         )
+
+
+class MockFeatureParker(FeatureParker):
+    """Parks `dark-mode` from its Counter module branch at stage 5; set `result` or `error`."""
+
+    def __init__(self) -> None:
+        self.result: ParkResult | None = None
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def _answer(self, stash: str | None) -> ParkResult:
+        if self.error is not None:
+            raise self.error
+        if self.result is not None:
+            return self.result
+        return ParkResult(
+            slug="dark-mode",
+            branch="feature/dark-mode/module/Counter",
+            stage=5,
+            stash=stash,
+        )
+
+    def park(self) -> ParkResult:
+        self.calls.append(("park", ()))
+        return self._answer("bull park dark-mode")
+
+    def unpark(self, without_stash: bool = False) -> ParkResult:
+        self.calls.append(("unpark", (without_stash,)))
+        return self._answer(None if without_stash else "bull park dark-mode")

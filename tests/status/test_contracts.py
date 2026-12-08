@@ -19,6 +19,7 @@ from bull.Modules.status.Contracts import (
     ModuleState,
     ModuleStatus,
     NextStep,
+    Parked,
     Pause,
     Plan,
     PlanItem,
@@ -122,11 +123,13 @@ def test_status_error_is_a_bull_error_with_message_and_fix() -> None:
                 "feature",
                 "adoption",
                 "tweak",
+                "parked",
             ],
         ),
         (NextStep, ["text", "mode"]),
         (TweakRound, ["before", "what"]),
         (Tweak, ["start", "part", "rounds"]),
+        (Parked, ["feature", "branch", "stash"]),
     ],
 )
 def test_model_fields_are_in_the_documented_order(cls: type, fields: list[str]) -> None:
@@ -148,6 +151,7 @@ def test_model_fields_are_in_the_documented_order(cls: type, fields: list[str]) 
         ActiveFeature("f", Track(1, ()), ()),
         TweakRound("abc", "bold"),
         Tweak("abc", "app", ()),
+        Parked(ActiveFeature("f", Track(1, ()), ()), "b", None),
         NextStep("go", Mode.APP),
     ],
 )
@@ -321,3 +325,35 @@ def test_resume_feature_takes_an_optional_track_defaulting_to_none() -> None:
 def test_refs_branch_methods_take_a_module(name: str) -> None:
     params = list(inspect.signature(getattr(Refs, name)).parameters)
     assert params == ["self", "module"]
+
+
+def test_status_parked_defaults_to_none() -> None:
+    status = Status(1, Track(0, ()), (), None, None, (), None, None, None)
+    assert status.parked is None
+    parked = Parked(
+        ActiveFeature("f", Track(5, ()), ()), "feature/f/main", "bull park f"
+    )
+    with_parked = Status(
+        1, Track(0, ()), (), None, None, (), None, None, None, None, parked
+    )
+    assert with_parked.parked == parked
+
+
+def test_parked_holds_its_values_and_allows_no_stash() -> None:
+    feature = ActiveFeature("f", Track(5, ()), ())
+    parked = Parked(feature, "feature/f/main", None)
+    assert (parked.feature, parked.branch, parked.stash) == (
+        feature,
+        "feature/f/main",
+        None,
+    )
+
+
+def test_park_store_methods_take_their_documented_parameters() -> None:
+    assert list(inspect.signature(StatusStore.park_feature).parameters) == [
+        "self",
+        "feature",
+        "branch",
+        "stash",
+    ]
+    assert list(inspect.signature(StatusStore.unpark_feature).parameters) == ["self"]

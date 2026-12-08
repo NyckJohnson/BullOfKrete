@@ -131,6 +131,13 @@ class Tweak:  # feature tweak-flow: open tweak rounds
 
 
 @dataclass(frozen=True)
+class Parked:  # feature park-and-unpark
+    feature: ActiveFeature
+    branch: str
+    stash: str | None  # stash: its label, None when nothing was stashed
+
+
+@dataclass(frozen=True)
 class Status:
     format: int
     app: Track
@@ -142,6 +149,7 @@ class Status:
     feature: ActiveFeature | None
     adoption: Track | None
     tweak: Tweak | None = None  # feature tweak-flow
+    parked: Parked | None = None  # feature park-and-unpark
 
 
 @dataclass(frozen=True)
@@ -190,6 +198,11 @@ class StatusStore(Protocol):
     def open_tweak(self, start: str, part: str) -> Status: ...
     def set_rounds(self, rounds: Sequence[TweakRound]) -> Status: ...
     def close_tweak(self) -> Status: ...
+    # feature park-and-unpark, used by features:
+    def park_feature(
+        self, feature: ActiveFeature, branch: str, stash: str | None
+    ) -> Status: ...
+    def unpark_feature(self) -> Status: ...
 
 
 class Refs(Protocol):

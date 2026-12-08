@@ -12,10 +12,12 @@ from bull.Modules.features.Contracts import (
     Backlog,
     BacklogItem,
     FeatureCycle,
+    FeatureParker,
     FeaturePlan,
     FeatureResumer,
     Idea,
     ItemState,
+    ParkResult,
     ResumeResult,
 )
 
@@ -166,3 +168,36 @@ def test_resume_result_is_frozen() -> None:
 def test_feature_resumer_declares_resume_of_slug() -> None:
     params = list(inspect.signature(FeatureResumer.resume).parameters)
     assert params == ["self", "slug"]
+
+
+def test_park_result_holds_fields_in_order() -> None:
+    r = ParkResult(slug="a", branch="feature/a/main", stage=5, stash="bull park a")
+    assert [f.name for f in dataclasses.fields(ParkResult)] == [
+        "slug",
+        "branch",
+        "stage",
+        "stash",
+    ]
+    assert (r.slug, r.branch, r.stage, r.stash) == (
+        "a",
+        "feature/a/main",
+        5,
+        "bull park a",
+    )
+
+
+def test_park_result_stash_may_be_none() -> None:
+    assert ParkResult("a", "b", 1, None).stash is None
+
+
+def test_park_result_is_frozen() -> None:
+    r = ParkResult("a", "b", 1, None)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        r.slug = "z"  # type: ignore[misc]
+
+
+def test_feature_parker_declares_park_and_unpark() -> None:
+    assert list(inspect.signature(FeatureParker.park).parameters) == ["self"]
+    params = inspect.signature(FeatureParker.unpark).parameters
+    assert list(params) == ["self", "without_stash"]
+    assert params["without_stash"].default is False
