@@ -2014,7 +2014,7 @@ the `python_service` stack.)
     order; position is the 1-based queued position (the number `move` takes), `-` for items not
     queued; `list --json` objects carry `position` (null when not queued), `slug`, `state`, `title`.
     (Feature park-and-unpark, hands-on) The parked feature's item (its slug = the status's
-    `parked.slug`) shows its state as `active (parked)`; `list --json` objects add `parked` (bool).
+    `parked.feature.slug`) shows its state as `active (parked)`; `list --json` objects add `parked` (bool).
     `cli.register` gains a keyword argument `parked: Callable[[], str | None]` (the parked slug from
     the current status, or None), called only when `list` runs; cli's wiring.py provides it.
   - plan output: one `Reopened <Module>: unit <n>, …` line per reopened module, then `New modules:
