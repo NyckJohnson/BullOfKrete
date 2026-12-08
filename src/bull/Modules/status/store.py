@@ -21,6 +21,7 @@ from bull.Modules.parts.Contracts import Parts
 from bull.Modules.settings.Contracts import Settings
 from bull.Modules.status import model, modules, transitions
 from bull.Modules.status.Contracts import (
+    ActiveFeature,
     Approval,
     Mode,
     ModuleState,
@@ -399,3 +400,16 @@ class LiveStatusStore(StatusStore):
     def close_tweak(self) -> Status:
         """Clear the open tweak; refused when no tweak is open."""
         return self._change("close_tweak", transitions.close_tweak)
+
+    # feature park-and-unpark:
+    def park_feature(
+        self, feature: ActiveFeature, branch: str, stash: str | None
+    ) -> Status:
+        raise NotImplementedError(
+            f"{type(self).__name__}.park_feature (feature park-and-unpark)"
+        )
+
+    def unpark_feature(self) -> Status:
+        raise NotImplementedError(
+            f"{type(self).__name__}.unpark_feature (feature park-and-unpark)"
+        )

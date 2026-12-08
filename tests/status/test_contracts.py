@@ -122,6 +122,7 @@ def test_status_error_is_a_bull_error_with_message_and_fix() -> None:
                 "feature",
                 "adoption",
                 "tweak",
+                "parked",  # signature updated (feature park-and-unpark)
             ],
         ),
         (NextStep, ["text", "mode"]),

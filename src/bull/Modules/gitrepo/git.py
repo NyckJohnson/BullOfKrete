@@ -320,3 +320,24 @@ class LiveGit(Git):
                     paths.add(fields[index])
                 index += 1
         return sorted(paths)
+
+    # feature park-and-unpark:
+    def operation_in_progress(self, root: Path) -> str | None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.operation_in_progress (feature park-and-unpark)"
+        )
+
+    def stash_push(self, root: Path, message: str) -> bool:
+        raise NotImplementedError(
+            f"{type(self).__name__}.stash_push (feature park-and-unpark)"
+        )
+
+    def find_stash(self, root: Path, message: str) -> str | None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.find_stash (feature park-and-unpark)"
+        )
+
+    def stash_pop(self, root: Path, ref: str) -> None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.stash_pop (feature park-and-unpark)"
+        )

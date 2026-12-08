@@ -31,4 +31,8 @@ Git.def is_ancestor(root: Path, a: str, b: str) -> bool
 Git.def merge_base(root: Path, a: str, b: str) -> str | None
 Git.def stage(root: Path, paths: Sequence[str]) -> None
 Git.def dirty_paths(root: Path) -> list[str]
+Git.def operation_in_progress(root: Path) -> str | None
+Git.def stash_push(root: Path, message: str) -> bool
+Git.def find_stash(root: Path, message: str) -> str | None
+Git.def stash_pop(root: Path, ref: str) -> None
 ```
