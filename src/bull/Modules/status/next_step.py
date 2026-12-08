@@ -191,7 +191,8 @@ def next_step(
     if parked is not None and status.feature is None:
         return NextStep(
             f"feature {parked.feature.slug} is parked (on {parked.branch}): "
-            "run `bull feature unpark` to bring it back",
+            "run `bull feature unpark` to bring it back, "
+            "or `bull feature start` to start another feature",
             mode,
         )
     step = _track_step(status, mode, refs, branch, work_branch_exists, label)
