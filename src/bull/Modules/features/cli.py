@@ -1,8 +1,8 @@
 """`bull feature …` commands.
 
-Thin wiring over `Backlog`, `IdeaReader`, `FeatureCycle` and `FeatureResumer`: each provider is called only
-when a command that needs it runs, and refusals (`BullError`s) are raised for `cli.main`
-to report, never printed here.
+Thin wiring over `Backlog`, `IdeaReader`, `FeatureCycle`, `FeatureResumer` and
+`FeatureParker`: each provider is called only when a command that needs it runs, and
+refusals (`BullError`s) are raised for `cli.main` to report, never printed here.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from bull.Modules.features.Contracts import (
     Backlog,
     BacklogItem,
     FeatureCycle,
+    FeatureParker,
     FeaturePlan,
     FeatureResumer,
     Idea,
@@ -36,10 +37,12 @@ def register(
     cycle: Callable[[], FeatureCycle],
     *,
     resumer: Callable[[], FeatureResumer],
+    parker: Callable[[], FeatureParker],
 ) -> None:
     """Add `feature` and its subcommands; providers are called only when one runs.
 
-    `resumer` is called only by `feature resume`.
+    `resumer` is called only by `feature resume`; `parker` only by `feature park` and
+    `feature unpark`.
     """
     feature = commands.add_parser("feature", help="Backlog and feature cycle")
     leaves = feature.add_subparsers(dest="feature_command", required=True)
@@ -180,6 +183,32 @@ def register(
 
     leaf("resume", "Make a set-aside feature active again", run_resume).add_argument(
         "slug"
+    )
+
+    def run_park(args: argparse.Namespace, out: TextIO) -> int:
+        result = parker().park()
+        stash = (
+            "nothing to stash" if result.stash is None else f"stash `{result.stash}`"
+        )
+        out.write(
+            f"parked {result.slug} from {result.branch} ({stash}): "
+            "`bull feature unpark` brings it back\n"
+        )
+        return 0
+
+    leaf("park", "Set the active feature aside", run_park)
+
+    def run_unpark(args: argparse.Namespace, out: TextIO) -> int:
+        result = parker().unpark(args.no_stash)
+        out.write(
+            f"unparked {result.slug}: on {result.branch} at stage {result.stage}\n"
+        )
+        return 0
+
+    leaf("unpark", "Bring the parked feature back", run_unpark).add_argument(
+        "--no-stash",
+        action="store_true",
+        help="Bring it back without its stash (when the stash is gone)",
     )
 
 
