@@ -1508,7 +1508,31 @@
     }
   ],
   "pause": null,
-  "plan": null,
+  "plan": {
+    "items": [
+      {
+        "done": true,
+        "name": "mocks-check"
+      },
+      {
+        "done": false,
+        "name": "j19"
+      },
+      {
+        "done": false,
+        "name": "app-review"
+      },
+      {
+        "done": false,
+        "name": "fixes"
+      },
+      {
+        "done": false,
+        "name": "hands-on"
+      }
+    ],
+    "label": "verify"
+  },
   "stage": 6,
   "tweak": null,
   "waiting": null
