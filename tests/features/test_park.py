@@ -119,6 +119,26 @@ def test_park_refuses_when_no_feature_is_active() -> None:
     _assert_untouched(rig)
 
 
+def test_park_no_feature_message_names_the_parked_feature() -> None:
+    rig = _park_rig()
+    rig.store.status = replace(sample_status(), parked=Parked(FEATURE, BRANCH, LABEL))
+    with pytest.raises(
+        BullError, match=r"no feature is active \(dark-mode is parked\)"
+    ):
+        rig.parker.park()
+    _assert_untouched(rig)
+
+
+def test_park_no_feature_message_is_plain_when_nothing_is_parked() -> None:
+    rig = _park_rig()
+    rig.store.status = sample_status()
+    with pytest.raises(BullError) as e:
+        rig.parker.park()
+    assert "no feature is active" in e.value.message
+    assert "parked" not in e.value.message
+    _assert_untouched(rig)
+
+
 def test_park_refuses_on_a_detached_head() -> None:
     rig = _park_rig()
     rig.git.branch = None
@@ -299,6 +319,53 @@ def test_unpark_refuses_off_the_trunk() -> None:
     rig = _unpark_rig()
     rig.git.branch = BRANCH
     with pytest.raises(BullError, match="switch to main"):
+        rig.parker.unpark()
+    _assert_untouched(rig)
+
+
+def _trunk_status(rig: Rig, text: str) -> None:
+    rig.git.files_at[("main", STATUS_PATH)] = text
+
+
+def _trunk_active(slug: str = "big-font") -> str:
+    return json.dumps({"feature": {"slug": slug}, "parked": {"slug": SLUG}})
+
+
+def test_unpark_off_the_trunk_with_a_feature_active_on_the_trunk_says_accept() -> None:
+    rig = _unpark_rig()
+    rig.git.branch = BRANCH
+    _trunk_status(rig, _trunk_active())
+    with pytest.raises(BullError) as e:
+        rig.parker.unpark()
+    assert "accept or abandon big-font first" in e.value.message
+    assert "switch to" not in e.value.message
+    assert ("show_file", (ROOT, "main", STATUS_PATH)) in rig.git.calls
+    _assert_untouched(rig)
+
+
+def test_unpark_off_the_trunk_with_no_feature_on_the_trunk_says_switch() -> None:
+    rig = _unpark_rig()
+    rig.git.branch = BRANCH
+    _trunk_status(rig, json.dumps({"feature": None, "parked": {"slug": SLUG}}))
+    with pytest.raises(BullError, match="switch to main"):
+        rig.parker.unpark()
+    _assert_untouched(rig)
+
+
+def test_unpark_off_the_trunk_with_unreadable_trunk_status_says_switch() -> None:
+    rig = _unpark_rig()
+    rig.git.branch = BRANCH
+    _trunk_status(rig, "not json")
+    with pytest.raises(BullError, match="switch to main"):
+        rig.parker.unpark()
+    _assert_untouched(rig)
+
+
+def test_unpark_dirty_trunk_with_a_feature_active_says_accept_first() -> None:
+    rig = _unpark_rig()
+    rig.git.clean = False
+    _trunk_status(rig, _trunk_active())
+    with pytest.raises(BullError, match="accept or abandon big-font first"):
         rig.parker.unpark()
     _assert_untouched(rig)
 
