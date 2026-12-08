@@ -328,7 +328,7 @@
       "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
       "from": "tweak-flow",
       "slug": "night-run",
-      "state": "abandoned",
+      "state": "active",
       "title": "Night run"
     },
     {
