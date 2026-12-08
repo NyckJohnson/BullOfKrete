@@ -1368,3 +1368,58 @@ def test_feature_unpark_reaches_the_live_parker_for_the_app_found(
     assert code == 1  # the real parker refuses: nothing is parked
     assert captured.err != ""
     assert "Traceback" not in captured.err
+
+
+def _list_app(isolated: Path, monkeypatch: pytest.MonkeyPatch, parked: object) -> Path:
+    app = _folder(isolated / "app", {**_PROGRESS_STATUS, "parked": parked})
+    item = {
+        "slug": "dark-mode",
+        "title": "Dark mode",
+        "description": "d",
+        "state": "active",
+        "added": "2026-11-07T12:00:00Z",
+        "brief": "docs/features/dark-mode.md",
+    }
+    (app / ".bull" / "backlog.json").write_text(
+        json.dumps({"format": 1, "items": [item]}), encoding="utf-8"
+    )
+    monkeypatch.chdir(app)
+    return app
+
+
+_PARKED = {
+    "slug": "dark-mode",
+    "stage": 5,
+    "checkpoints": [],
+    "applied_contracts": [],
+    "standalone_tweak": False,
+    "branch": "main",
+    "stash": None,
+}
+
+
+def test_feature_list_marks_the_parked_feature_from_the_status(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _list_app(isolated, monkeypatch, _PARKED)
+
+    assert main(["feature", "list"]) == 0
+    assert "active (parked)" in capsys.readouterr().out
+
+    assert main(["feature", "list", "--json"]) == 0
+    items = json.loads(capsys.readouterr().out)
+    assert items[0]["slug"] == "dark-mode"
+    assert items[0]["parked"] is True
+
+
+def test_feature_list_marks_nothing_parked_when_the_status_has_no_parked_feature(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _list_app(isolated, monkeypatch, None)
+
+    assert main(["feature", "list"]) == 0
+    assert "(parked)" not in capsys.readouterr().out
+
+    assert main(["feature", "list", "--json"]) == 0
+    items = json.loads(capsys.readouterr().out)
+    assert items[0]["parked"] is False
