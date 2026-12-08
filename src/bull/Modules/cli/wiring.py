@@ -294,6 +294,7 @@ class _LiveWiring:
             cycle=self._cycle,
             resumer=self._resumer,
             parker=self._parker,
+            parked=self._parked_slug,
         )
         mergequeue_cli.register(commands, queue=self._queue)
         tweak_cli.register(commands, tweaks=self._tweaks)
@@ -571,6 +572,11 @@ class _LiveWiring:
         return LiveFeatureParker(
             app, self.git, self.files, self._refs(app), self._store(app)
         )
+
+    def _parked_slug(self) -> str | None:
+        """The parked feature's slug, or None when nothing is parked."""
+        parked = self._store(self._app()).load().parked
+        return None if parked is None else parked.feature.slug
 
     def _gates(self) -> Gates:
         events = self._events(self._app())
