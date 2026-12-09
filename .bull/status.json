@@ -288,7 +288,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "select.py",
             "docs.py",
