@@ -3403,7 +3403,8 @@ the `python_service` stack.)
   - Reports (record.py, report.py; `NightReports`): records are read and written as Data models
     fixes them (a record that doesn't parse → `FileFormatError` naming it). The report
     (`<name>.md`): a title with the app and the night's name; the outcome and reason; "Merged"
-    (slug, short sha, tag or "not tagged: <trunk> not moved"); "Fixed"; whether the trunk moved and
+    (slug, short sha (7 characters), tag or "not tagged: the trunk not moved"; empty sections left
+    out); "Fixed"; whether the trunk moved and
     why not; "Waiting" (each entry with its detail and what to run: `bull queue fix <slug>`);
     "Questions" (each question as written); the session's outcome ("stopped: usage limit", "cut
     off at the stop hour"); a kept worktree (its path and "remove it with `git worktree remove

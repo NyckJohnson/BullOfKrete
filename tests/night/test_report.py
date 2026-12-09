@@ -7,13 +7,25 @@ list lives); records are written as JSON by hand, as Data models fixes them.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from bull.Modules.foundation.Contracts import AppLayout, FileFormatError, Files
 from bull.Modules.foundation.mocks import MockLayouts, sample_layout
-from bull.Modules.night.report import LiveNightReports
+from bull.Modules.night.Contracts import (
+    AfterMerge,
+    Merged,
+    NightOutcome,
+    NightRecord,
+    Question,
+    SessionOutcome,
+    SessionRun,
+    Waiting,
+)
+from bull.Modules.night.report import LiveNightReports, render_report
 
 TAIL = " — `.bull/run/night/{name}.md`; `bull night seen` when read"
 
@@ -331,3 +343,123 @@ def test_machine_summary_leaves_out_apps_not_in_the_list(rig: Rig) -> None:
     rig.set_list([a])
     lines = rig.reports.machine_summary()
     assert [ln.split(":")[0] for ln in lines] == ["a"]
+
+
+# render_report
+
+
+def rec(**over: object) -> NightRecord:
+    base = NightRecord(
+        name="2026-12-08",
+        app=Path("/Users/sam/apps/pomodoro"),
+        started=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
+        finished=None,
+        outcome=NightOutcome.RAN,
+        reason="",
+        night_branch="night/2026-12-08",
+        main_moved=True,
+        main_reason="",
+        merged=(),
+        fixed=(),
+        fixes_used=0,
+        waiting=(),
+        questions=(),
+        session=None,
+        worktree_kept=None,
+        after_merge=None,
+        set_aside=None,
+    )
+    return replace(base, **over)  # type: ignore[arg-type]
+
+
+def test_report_title_has_the_app_and_the_night(rig: Rig) -> None:
+    text = render_report(rec())
+    first = text.splitlines()[0]
+    assert first.startswith("#")
+    assert "pomodoro" in first and "2026-12-08" in first
+
+
+def test_report_gives_the_outcome_and_reason() -> None:
+    text = render_report(
+        rec(outcome=NightOutcome.SKIPPED, reason="a session is running")
+    )
+    assert "skipped" in text
+    assert "a session is running" in text
+
+
+def test_report_merged_lists_slug_short_sha_and_tag() -> None:
+    m = Merged("dark-mode", "9a2b4c6d8e0f1a3b5c7d", "feature/dark-mode/accepted")
+    text = render_report(rec(merged=(m,)))
+    assert "Merged" in text
+    assert "dark-mode" in text
+    assert "9a2b4c6" in text
+    assert "9a2b4c6d8e0f1a3b5c7d" not in text
+    assert "feature/dark-mode/accepted" in text
+
+
+def test_report_merged_says_not_tagged_when_the_trunk_did_not_move() -> None:
+    m = Merged("dark-mode", "9a2b4c6d8e0f", "")
+    text = render_report(rec(merged=(m,), main_moved=False, main_reason="main moved"))
+    assert "not tagged: main not moved" in text
+
+
+def test_report_fixed_lists_the_slugs() -> None:
+    text = render_report(rec(fixed=("dark-mode", "reset")))
+    assert "Fixed" in text
+    assert "dark-mode" in text and "reset" in text
+
+
+def test_report_says_why_the_trunk_did_not_move() -> None:
+    text = render_report(
+        rec(main_moved=False, main_reason="the trunk moved during the night")
+    )
+    assert "the trunk moved during the night" in text
+
+
+def test_report_waiting_has_detail_and_the_queue_fix_command() -> None:
+    w = Waiting("export-csv", "failed", ("gates failed", "tests: 2 failed"))
+    text = render_report(rec(waiting=(w,)))
+    assert "Waiting" in text
+    assert "export-csv" in text
+    assert "gates failed" in text and "tests: 2 failed" in text
+    assert "bull queue fix export-csv" in text
+
+
+def test_report_questions_are_written_as_given() -> None:
+    q = Question("export-csv", "Where we are: night run\nRecommendation: 1.")
+    text = render_report(rec(questions=(q,)))
+    assert "Questions" in text
+    assert "export-csv" in text
+    assert "Where we are: night run\nRecommendation: 1." in text
+
+
+def test_report_session_usage_limit() -> None:
+    text = render_report(rec(session=SessionRun(SessionOutcome.USAGE_LIMIT, "d")))
+    assert "stopped: usage limit" in text
+
+
+def test_report_session_cut_off() -> None:
+    text = render_report(rec(session=SessionRun(SessionOutcome.CUT_OFF, "d")))
+    assert "cut off at the stop hour" in text
+
+
+def test_report_kept_worktree_has_path_and_remove_advice() -> None:
+    text = render_report(rec(worktree_kept=Path("/data/night/pomodoro-5e1a9c")))
+    assert "/data/night/pomodoro-5e1a9c" in text
+    assert "git worktree remove /data/night/pomodoro-5e1a9c" in text
+    assert "once you have kept what you need" in text
+
+
+def test_report_after_merge_result() -> None:
+    text = render_report(
+        rec(after_merge=AfterMerge(("make", "deploy"), 3, "deploy exploded"))
+    )
+    assert "make deploy" in text
+    assert "3" in text
+    assert "deploy exploded" in text
+
+
+def test_report_leaves_out_empty_sections() -> None:
+    text = render_report(rec())
+    for word in ("Waiting", "Questions", "worktree remove"):
+        assert word not in text

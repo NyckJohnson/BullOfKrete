@@ -7,7 +7,8 @@ record.py names no public functions, so the record format (Data models) is check
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,15 @@ from bull.Modules.night.Contracts import (
     SessionRun,
     Waiting,
 )
-from bull.Modules.night.report import LiveNightReports
+from bull.Modules.night.record import (
+    read_record,
+    record_name,
+)
+from bull.Modules.night.record import (
+    write_record as write_night,
+)
+from bull.Modules.night.report import LiveNightReports, render_report
+from bull.Modules.status.Contracts import ActiveFeature, Track
 
 
 class DiskFiles(Files):
@@ -252,3 +261,106 @@ def test_a_record_that_is_not_an_object_raises(
     path.write_text("[1, 2]")
     with pytest.raises(FileFormatError):
         reports.latest(app)
+
+
+# read_record / write_record / record_name
+
+
+def full_record(app: Path) -> NightRecord:
+    return NightRecord(
+        name="2026-12-08",
+        app=app,
+        started=datetime(2026, 12, 8, 9, 0, 4, tzinfo=UTC),
+        finished=datetime(2026, 12, 8, 11, 42, 37, tzinfo=UTC),
+        outcome=NightOutcome.RAN,
+        reason="r",
+        night_branch="night/2026-12-08",
+        main_moved=False,
+        main_reason="main moved",
+        merged=(Merged("a", "abc123def456", "feature/a/accepted"),),
+        fixed=("a",),
+        fixes_used=2,
+        waiting=(Waiting("b", "conflict", ("one", "two")),),
+        questions=(Question("b", "Where we are: x\nOptions: 1"),),
+        session=SessionRun(SessionOutcome.CUT_OFF, "late"),
+        worktree_kept=Path("/tmp/wt"),
+        after_merge=AfterMerge(("make", "t"), 1, "out"),
+        set_aside=ActiveFeature("other", Track(4, ("setup",)), ("night",), True),
+    )
+
+
+def test_write_then_read_gives_an_equal_record(tmp_path: Path) -> None:
+    rec = full_record(tmp_path)
+    path = write_night(DiskFiles(), tmp_path / "night", rec)
+    assert path == tmp_path / "night" / "2026-12-08.json"
+    assert read_record(DiskFiles(), path) == rec
+
+
+def test_round_trip_with_nulls_and_empty_lists(tmp_path: Path) -> None:
+    rec = NightRecord(
+        "2026-12-09",
+        tmp_path,
+        datetime(2026, 12, 9, 1, 0, tzinfo=UTC),
+        None,
+        NightOutcome.NOTHING,
+        "",
+        None,
+        False,
+        "",
+        (),
+        (),
+        0,
+        (),
+        (),
+        None,
+        None,
+        None,
+        None,
+    )
+    path = write_night(DiskFiles(), tmp_path / "night", rec)
+    assert read_record(DiskFiles(), path) == rec
+
+
+def test_write_record_writes_the_markdown_beside_the_json(tmp_path: Path) -> None:
+    rec = full_record(tmp_path)
+    folder = tmp_path / "night"
+    write_night(DiskFiles(), folder, rec)
+    md = folder / "2026-12-08.md"
+    assert md.exists()
+    assert md.read_text() == render_report(rec)
+
+
+def test_write_record_overwrites_the_same_name(tmp_path: Path) -> None:
+    rec = full_record(tmp_path)
+    folder = tmp_path / "night"
+    write_night(DiskFiles(), folder, rec)
+    path = write_night(DiskFiles(), folder, replace(rec, fixes_used=5))
+    assert read_record(DiskFiles(), path).fixes_used == 5
+
+
+def test_read_record_raises_naming_a_malformed_file(tmp_path: Path) -> None:
+    path = tmp_path / "2026-12-08.json"
+    path.write_text("{oops")
+    with pytest.raises(FileFormatError) as e:
+        read_record(DiskFiles(), path)
+    assert "2026-12-08.json" in str(e.value)
+
+
+def test_record_name_is_the_date_when_free(tmp_path: Path) -> None:
+    assert record_name(tmp_path / "night", date(2026, 12, 8)) == "2026-12-08"
+
+
+def test_record_name_adds_2_then_3_when_taken(tmp_path: Path) -> None:
+    folder = tmp_path / "night"
+    folder.mkdir()
+    (folder / "2026-12-08.json").write_text("{}")
+    assert record_name(folder, date(2026, 12, 8)) == "2026-12-08-2"
+    (folder / "2026-12-08-2.json").write_text("{}")
+    assert record_name(folder, date(2026, 12, 8)) == "2026-12-08-3"
+
+
+def test_record_name_ignores_other_days(tmp_path: Path) -> None:
+    folder = tmp_path / "night"
+    folder.mkdir()
+    (folder / "2026-12-07.json").write_text("{}")
+    assert record_name(folder, date(2026, 12, 8)) == "2026-12-08"
