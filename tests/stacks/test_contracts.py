@@ -244,6 +244,26 @@ def test_stack_ops_protocol_declares_its_operations() -> None:
     }
 
 
+def test_gate_commands_prepare_is_last_field_and_defaults_to_none() -> None:
+    fields = dataclasses.fields(GateCommands)
+    assert fields[-1].name == "prepare"
+    assert fields[-1].default is None
+    gates = GateCommands(("a",), ("b",), ("c",), ("d",), ("e",), ("f",), None)
+    assert gates.prepare is None
+    with_prepare = GateCommands(
+        ("a",), ("b",), ("c",), ("d",), ("e",), ("f",), None, ("p", "1")
+    )
+    assert with_prepare.prepare == ("p", "1")
+
+
+def test_prepare_checkout_part_defaults_to_none() -> None:
+    import inspect
+
+    sig = inspect.signature(C.StackOps.prepare_checkout)
+    assert list(sig.parameters)[1:] == ["app", "part"]
+    assert sig.parameters["part"].default is None
+
+
 def test_registry_all_defaults_include_test_to_false() -> None:
     import inspect
 

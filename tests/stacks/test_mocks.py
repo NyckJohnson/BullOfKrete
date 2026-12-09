@@ -168,3 +168,19 @@ def test_ops_record_calls(tmp_path: Path) -> None:
     ops.select(app, "fixture")
     ops.check(app, "app")
     assert [name for name, _ in ops.calls] == ["select", "check"]
+
+
+def test_ops_prepare_checkout_records_the_call_and_returns_a_copy(
+    tmp_path: Path,
+) -> None:
+    ops = MockStackOps()
+    app = _app(tmp_path)
+    ops.prepared = [CheckItem(True, "prepare app (x)", ""), CheckItem(False, "b", "f")]
+    first = ops.prepare_checkout(app, "app")
+    assert first == ops.prepared
+    first.clear()
+    assert len(ops.prepare_checkout(app)) == 2
+    assert ops.calls == [
+        ("prepare_checkout", (app, "app")),
+        ("prepare_checkout", (app, None)),
+    ]
