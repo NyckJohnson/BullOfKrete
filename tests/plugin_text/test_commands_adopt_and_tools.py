@@ -979,7 +979,7 @@ def test_resume_marks_the_night_report_seen_once_read() -> None:
 
 
 def test_resume_handles_the_night_report_before_continuing_the_stage() -> None:
-    norm = _norm(_body("resume"))
+    norm = _norm(_body("resume")).replace("*", "")
     cont = norm.find("continue. run bull status next")
     assert cont >= 0, "continue step missing"
     for term in ("unseen night report", "bull night seen"):
