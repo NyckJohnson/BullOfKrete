@@ -371,6 +371,10 @@ class LiveNight(Night):
                     "BULL_NIGHT_RECORD": str(folder / f"{d.name}.json"),
                     "BULL_QUEUE_LOCK": token,
                 }
+                if scheduled:
+                    env["BULL_NIGHT_STOP"] = _stop_time(
+                        self._clock.now().astimezone(), config.stop_at
+                    ).isoformat()
                 self._merge(d, folder, path, env, scheduled, config, sampled)
             except BullError as e:
                 d.skip(e.message)
@@ -545,6 +549,14 @@ def _in_window(now: datetime, hour: int, stop_at: int) -> bool:
     if hour < stop_at:
         return hour <= now.hour < stop_at
     return now.hour >= hour or now.hour < stop_at
+
+
+def _stop_time(now: datetime, stop_at: int) -> datetime:
+    """The next stop hour from `now` (local): what a scheduled session's `budget` stops at."""
+    stop = now.replace(hour=stop_at, minute=0, second=0, microsecond=0)
+    if stop <= now:
+        stop += timedelta(days=1)
+    return stop
 
 
 def _timeout(now: datetime, stop_at: int) -> float:

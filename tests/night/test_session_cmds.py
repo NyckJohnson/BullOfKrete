@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from bull.Modules.features.Contracts import ItemState
-from bull.Modules.features.mocks import MockBacklog
+from bull.Modules.features.mocks import MockBacklog, sample_item
 from bull.Modules.foundation.mocks import MockClock, sample_layout
 from bull.Modules.mergequeue.Contracts import EntryResult, FixResult, Outcome, QueueRun
 from bull.Modules.mergequeue.mocks import MockMergeQueue
@@ -367,6 +367,9 @@ def test_ask_makes_no_wip_commit_when_the_branch_is_clean(rig: Rig) -> None:
 def test_ask_ends_the_feature_active_on_the_trunk_and_requeues_it(rig: Rig) -> None:
     on_feature_branch(rig)
     rig.store.status = replace(rig.store.status, feature=BETA)
+    rig.backlog.backlog.append(
+        replace(sample_item("beta", "Beta"), state=ItemState.ACTIVE)
+    )
     rig.session.ask("beta", QUESTION)
     assert "end_feature" in rig.store_names()
     assert rig.store.status.feature is None
