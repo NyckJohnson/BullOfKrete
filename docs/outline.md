@@ -331,12 +331,57 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     - Failure path: the stash doesn't apply (a file it changes was edited on the branch meanwhile)
       → unpark has committed on `main` and switched, then exits 1 saying the stash `bull park
       dark-mode` is kept and how to apply it by hand.
+20. **The night run** (feature night-run) — after `app-accepted` on a fixture app `tally` (the user
+    config folder is a temporary `XDG_CONFIG_HOME`, `HOME` a temporary folder, and stand-ins for
+    `launchctl` and `claude` come first on `PATH`; the stand-in `claude` does what the
+    `/bull:night` session would, by running bull commands and writing the fix). Dana has accepted
+    `reset-button` and `dark-mode`; `dark-mode` fails a test once merged. Her own feature `undo` is
+    active at stage 5 on `feature/undo/module/Counter`, with an uncommitted edit, and the app's
+    latest usage sample checks OK. `bull queue schedule on` records `tally` in the night list,
+    writes `~/Library/LaunchAgents/bull.night.plist` (hour 1, running `<bull> night --scheduled`) and
+    calls `launchctl bootstrap` once; `bull queue schedule` shows `01:00`, stop `06:00` and `tally`.
+    Then `bull night` (by hand): in a new worktree outside the app folder, on a new branch
+    `night/<date>` from `main`, the queue run merges `reset-button` and fails `dark-mode`; the
+    stand-in `claude` is started headless with `/bull:night` in that worktree and runs `bull night
+    budget` (`GO`), `bull night fix dark-mode`, commits a fix, `bull feature accept` and `bull night
+    merge dark-mode`. `main` is not checked out in the app folder (Dana is on her feature branch),
+    so bull fast-forwards `main` to the night branch and tags `feature/reset-button/accepted` and
+    `feature/dark-mode/accepted`; the worktree is removed. Ends when `main` holds both features and
+    still has `undo` as its active feature, the app folder is untouched (same branch, the edit still
+    uncommitted, `git stash list` empty), `.bull/run/night/<date>.md` says 2 merged and 1 fixed, `bull
+    status` and `bull hook session-start` show the night's summary line, `bull night report` lists
+    `tally`, `bull apps --json` carries the line in `night`, and after `bull night seen` none of
+    them shows it.
+    - Variant: a night where every branch passes starts no `claude` (the stand-in records no call).
+    - Failure path: `main` checked out in the app folder with an uncommitted change (or the app's
+      `session.json` activity `working`) → the night merges on `night/<date>` but leaves `main` and
+      the tags alone; the report says why and to finish with `bull queue run` on `main`, which then
+      merges both.
+    - Failure path: `bull night --scheduled` started outside the hours from `night.hour` to
+      `night.stop_at` → nothing runs; the report says the night was missed.
+    - Failure path: the latest usage sample checks PAUSE → the app is skipped, nothing changes, and
+      the report says why.
+    - Failure path: the fixture stack's `prepare` fails (a marker file in the app) → the app is
+      skipped, the worktree removed, and the report names the part and the output.
+    - Failure path: a leftover night worktree with an uncommitted file → the app is skipped and the
+      worktree kept, and the report asks what to do with it; a clean leftover is removed and the
+      night runs.
+    - Failure path: the session runs `bull night ask dark-mode` with a question → `dark-mode` stays
+      in the merge queue (accepted on `main`), its question is in the report; `reset-button` still
+      merges.
+    - Failure path: `night.max_fixes` 0 → no session starts and the report says the fix cap was
+      reached; past `night.stop_at`, `bull night budget` prints `STOP: …` and exits 1.
+    - Failure path: while a night holds the queue lock, `bull queue run` in the app is refused ("a
+      night run is merging …"); a lock left by a process that no longer runs is taken over.
+    - Failure path: `bull queue schedule on` with no `launchctl` on `PATH` is refused; `bull queue
+      schedule off` for the last opted-in app calls `launchctl bootout` and removes the plist.
 
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
   `bull` command (see **Commands**) and the plugin's slash commands (`/bull:discuss`, `/bull:outline`,
   `/bull:setup`, `/bull:skeleton`, `/bull:prototype`, `/bull:build`, `/bull:verify`,
-  `/bull:adopt`, `/bull:feature`, `/bull:tweak`, `/bull:resume`, `/bull:status`, `/bull:stack`), whose text the
+  `/bull:adopt`, `/bull:feature`, `/bull:tweak`, `/bull:resume`, `/bull:status`, `/bull:stack`, and
+  `/bull:night`, which only the night run starts), whose text the
   `plugin_text` module holds. Stage 4 (prototype) is skipped for this tool (see decisions log); the
   command surface is first checked by the cli module's tests and the Stage 6 journey tests.
 
@@ -354,7 +399,8 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|fix <M>|tag <label>`, `status reopen <M> <n> "<reason>"`, `status tags` *json*, `status asking "<what>" / --clear` | Pipeline state; `status asking` sets the session's open question | status |
 | `bull status usage-check` *json* | OK / PAUSE / UNKNOWN | status (uses `usage`) |
 | `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>`, `park`, `unpark [--no-stash]` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features; `park`/`unpark`: feature park-and-unpark) | features |
-| `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>]` *json*, `queue fix <slug>` | The merge queue: accepted features waiting to merge | mergequeue |
+| `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>] [--no-tag]` *json*, `queue fix <slug>`, `queue schedule [on\|off]` *json* | The merge queue: accepted features waiting to merge; `schedule`: opt the app in or out of the night run (feature night-run; implemented in night) | mergequeue |
+| `bull night [--app <path>] [--scheduled]`, `night report` *json*, `night seen`; inside a night run only: `night budget`, `night fix <slug>`, `night merge <slug>`, `night ask <slug>` | The night run and its morning report (feature night-run) | night |
 | `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
 | `bull stack detect [--apply [<stack>]]` *json* | Detection report for an existing project | adoption |
@@ -530,6 +576,7 @@ newline, written atomically. Times are ISO 8601 UTC with `Z`.
 | `.bull/passes/<sha>.json` | no | recording gate runs | gate-pass records |
 | `.bull/results/<part>/` | no | gates | stack results, coverage data, `failed.txt` (one test id per line) |
 | `.bull/plugin/` | no | `bull open` | rendered plugin and orchestrator instructions |
+| `.bull/run/night/` | no | `bull night` and the `night` commands | feature night-run: night records `<name>.json`, reports `<name>.md`, `seen.json` (below); inside the already-ignored `.bull/run/`, so no `.gitignore` change |
 | `docs/outline.md` | yes | orchestrator | the memo |
 | `docs/api/<Module>.md`, `docs/api/interfaces/<Name>.md` | yes | `bull api --write` | snapshots |
 | `docs/features/<slug>.md` | yes | `bull feature add/import`, orchestrator | feature briefs |
@@ -599,6 +646,10 @@ Flat keys; dotted keys (`models.reviewer = "sonnet"`) or tables (`[models]`) bot
 | coverage.auto_approve_defensive | bool | `true` | user, app |
 | reference_dir | str | `reference` | app |
 | bookkeeping_paths | list[str] | `[".bull/", "docs/"]` | app |
+| night.hour | int 0–23 | 1 | user |
+| night.stop_at | int 0–23 | 6 | user, app |
+| night.max_fixes | int ≥ 0 | 3 | user, app |
+| night.after_merge | str | none | app |
 | models.<agent> | str | `sonnet` for test-writer, reviewer, coverage-analyst, journey-test-writer, surveyor, legacy-test-scanner; `inherit` for the rest | user, app |
 | stack | str | — | app (one-part), part |
 | dir | str | `.` | part |
@@ -606,6 +657,14 @@ Flat keys; dotted keys (`models.reviewer = "sonnet"`) or tables (`[models]`) bot
 
 Layer order (later wins): bull default → stack → user (`$XDG_CONFIG_HOME/bull/config.toml`, else
 `~/.config/bull/config.toml`) → app (`.bull/config.toml`) → part (`.bull/parts/<part>.toml`).
+(Feature night-run) The night keys: the night runs from `night.hour` (the launchd job's hour,
+machine-wide, so user layer only) to `night.stop_at`, both whole hours on the local clock,
+wrapping past midnight when `stop_at` ≤ `hour`; `night.max_fixes` caps the branches the night's
+session fixes per app; `night.after_merge` is a command line (split like a shell would, run
+without a shell) run once in the night worktree after the night moved `main`, e.g. `uv tool
+install --reinstall .` for an app that is bull itself. One more layer, above all files, for
+`base_branch` only: the environment variable `BULL_BASE_BRANCH`, when set and not empty (layer
+`environment`); the night run sets it to its night branch inside the night worktree.
 
 ### usage.json
 `{format: 1, time, five_hour: float|null, weekly: float|null, five_hour_resets: time|null,
@@ -632,7 +691,30 @@ removing or retyping one needs a new version.
   session.json, never null: missing file → `{asking: null, activity: null, activity_since: null}`).
 - `bull apps --json`: `{schema_version: 1, apps: list[{name: str (folder name), path: str, kind:
   "app"|"stack", exists: bool, tmux_session: str, running: bool}]}`, sorted by name, then path.
-  `running` is false when tmux isn't installed.
+  `running` is false when tmux isn't installed. (Feature night-run) Each entry also has `night`:
+  the one-line summary of the app's latest night record when it is not seen yet, else null.
+- (Feature night-run) `bull status --json` also has `night`: `{name, line, seen: bool}` for the
+  app's latest night record, or null when there is none.
+
+### night.json (the night list, feature night-run)
+In the user config folder, next to apps.json; machine-local. `{format: 1, apps: list[str]}`
+(absolute paths, in the order they opted in). Missing → no app opted in.
+
+### Night record (`.bull/run/night/<name>.json`) and report (`.bull/run/night/<name>.md`)
+`<name>` is the night's date `YYYY-MM-DD` (local), `-2`, `-3`, … for another run the same day.
+`{format: 1, name, started: time, finished: time|null, outcome: "ran"|"nothing-queued"|"missed"|
+"skipped", reason: str, night_branch: str|null, main_moved: bool, main_reason: str, merged:
+list[{slug, sha, tag}], fixed: list[str], fixes_used: int, waiting: list[{slug, outcome:
+"failed"|"conflict"|"held"|"asks", detail: list[str]}], questions: list[{slug, text}], session:
+null|{outcome: "finished"|"usage-limit"|"cut-off"|"failed", detail: str}, worktree_kept: str|null,
+after_merge: null|{argv: list[str], exit_code: int, output: str}, set_aside: null|<status.json's
+feature object>}`. Written by the runner and, during the session, by the `night` commands (found
+through `BULL_NIGHT_RECORD`). The report is Markdown rendered from it. `seen.json`: `{format: 1,
+seen: <name>}`, the last record `bull night seen` marked.
+
+### Queue lock (`<git common dir>/bull-queue.lock`, feature night-run)
+`{format: 1, token: str, holder: "night"|"queue run", pid: int, host: str, since: time}`, in the
+folder git shares between the app folder and its worktrees, so one lock covers both.
 
 ### events.jsonl
 One JSON object per line: `{time, kind, ...data}`; kinds `status`, `gate_step`, `agent_start`,
@@ -755,15 +837,16 @@ when `readers.py` defines `detect`.
 18. tweak (depends on: foundation, gitrepo, memo, stacks, parts, status, features)
 19. stacktest (depends on: foundation, gitrepo, stacks)
 20. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
-21. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak)
-22. plugin_text (depends on: foundation)
-23. claude_code (depends on: foundation, settings, usage, stacks, hooks, plugin_text)
-24. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code)
-25. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, hooks, plugin_text, claude_code, appinit)
-26. stack_fixture (depends on: stacks)
-27. stack_python_cli (depends on: stacks)
-28. stack_ios (depends on: stacks)
-29. stack_react_web (depends on: stacks)
+21. night (depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue)
+22. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night)
+23. plugin_text (depends on: foundation)
+24. claude_code (depends on: foundation, settings, usage, stacks, hooks, plugin_text, night)
+25. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night)
+26. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, hooks, plugin_text, claude_code, appinit)
+27. stack_fixture (depends on: stacks)
+28. stack_python_cli (depends on: stacks)
+29. stack_ios (depends on: stacks)
+30. stack_react_web (depends on: stacks)
 
 (The four stack modules depend only on `stacks`; they come last because each one's self-test runs
 `bull stack test` end to end, which needs the whole command. stack_react_web comes after
@@ -873,6 +956,11 @@ the `python_service` stack.)
 - Contract changes (merge-queue-and-night-run): `Git` gains `merge`, `abort_merge`,
   `merge_text`, `fast_forward`, `is_ancestor` and `merge_base`; `mocks` follows. Existing
   declarations unchanged. (Verify) `Git` gains `stage`; `mocks` follows.
+- Changes (night-run): Contracts/__init__.py, mocks/__init__.py, git.py
+- Contract changes (night-run): new `Worktree` dataclass; `Git` gains `common_dir`, `worktrees`,
+  `worktree_add` and `worktree_remove`; `mocks` follows. Existing declarations unchanged
+  (`fast_forward` keeps its signature; its behavior for a branch checked out in another worktree is
+  new).
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class GitError(BullError): ...
@@ -909,6 +997,15 @@ the `python_service` stack.)
       def stash_push(self, root: Path, message: str) -> bool: ...
       def find_stash(self, root: Path, message: str) -> str | None: ...
       def stash_pop(self, root: Path, ref: str) -> None: ...
+      # feature night-run:
+      def common_dir(self, root: Path) -> Path: ...
+      def worktrees(self, root: Path) -> list[Worktree]: ...
+      def worktree_add(self, root: Path, path: Path, start: str) -> None: ...
+      def worktree_remove(self, root: Path, path: Path) -> None: ...
+
+  @dataclass(frozen=True)
+  class Worktree:                 # feature night-run
+      path: Path; head: str | None; branch: str | None   # branch None: detached
   ```
 - Behavior spec:
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
@@ -955,6 +1052,16 @@ the `python_service` stack.)
     as `On <branch>: <message>`), or None. stash_pop(ref): `git stash pop --index <ref>`; when it
     fails (it doesn't apply, a file it would write is in the way, an unknown ref) → `GitError` and
     the entry stays in the stash list.
+  - (Feature night-run) common_dir: the folder git shares between a repo and its worktrees (`git
+    rev-parse --git-common-dir`, made absolute). worktrees: `git worktree list --porcelain`, the
+    main folder first; `branch` without `refs/heads/`. worktree_add(path, start): `git worktree add
+    --detach <path> <start>`; a `path` that exists → `GitError` before anything runs.
+    worktree_remove(path): `git worktree remove <path>` (never `--force`: a worktree with changes →
+    `GitError`, nothing removed), then `git worktree prune`; a path git doesn't list → no-op.
+  - (Feature night-run) fast_forward(branch, to) when `branch` is checked out in another worktree
+    of the repo (as `worktrees` lists it): `git merge --ff-only <to>` run in that worktree's folder,
+    so its files follow; that folder not clean → `GitError` "<branch> is checked out with changes
+    in <path>", nothing moved. Not checked out anywhere: the ref moves as before.
   - Any failing git command → `GitError` with git's stderr (first lines) and the command.
 - Reference tests: none.
 - Contract: see `docs/api/gitrepo.md` (generated; do not edit by hand)
@@ -994,6 +1101,9 @@ the `python_service` stack.)
 - Depends on: foundation
 - Files: Contracts/__init__.py, mocks/__init__.py | schema.py, toml_edit.py | loader.py, settings.py, cli.py
 - Changes (accept-tests-for-defensive-error): schema.py
+- Changes (night-run): Contracts/__init__.py, schema.py, loader.py
+- Contract changes (night-run): `Layer` gains a last member `ENV = "environment"`. Existing
+  declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   SettingValue = int | bool | str | tuple[str, ...]
@@ -1001,6 +1111,7 @@ the `python_service` stack.)
   class SettingType(Enum): INT = "int"; BOOL = "bool"; STR = "str"; CHOICE = "choice"; STR_LIST = "list"
   class Layer(Enum):
       BULL = "bull default"; STACK = "stack"; USER = "user"; APP = "app"; PART = "part"
+      ENV = "environment"   # feature night-run: `BULL_BASE_BRANCH` only
 
   @dataclass(frozen=True)
   class Setting:
@@ -1039,6 +1150,16 @@ the `python_service` stack.)
     `coverage.auto_approve_defensive` (bool, default true, user and app layers) has the
     description "Coverage triage auto-approves defensive error handling (logged, listed at
     acceptance)"; it is read by the orchestrator through `bull config show`, not by bull's code.
+  - (Feature night-run) schema: `night.hour` (int 0–23, default 1, user layer only; "Hour the
+    night run starts (launchd job, machine-wide)"), `night.stop_at` (int 0–23, default 6, user and
+    app; "No new night work starts at or after this hour"), `night.max_fixes` (int ≥ 0, default 3,
+    user and app; "Failed branches the night session may fix per app"), `night.after_merge` (str,
+    no default, app layer only; "Command run once after a night moved the trunk"). A layer may not
+    set `night.hour` outside the user file (the existing layer problem).
+  - (Feature night-run) load: when the environment variable `BULL_BASE_BRANCH` is set and not empty,
+    `get("base_branch")` returns it and `show` lists it with layer `ENV` (source None), above every
+    file; it is not a file layer: `set` never writes it and no file may name it. Other keys ignore
+    the environment.
   - load: reads user, app and part files; the stack named by `stack` in the app file (one-part) or
     each part file supplies the stack layer through `stack_layer`; any problem in any file → one
     `ConfigError` listing every problem (file, line, key, message).
@@ -1239,6 +1360,10 @@ the `python_service` stack.)
 - Changes (tweak-flow): Contracts/__init__.py, mocks/__init__.py, manifest.py
 - Contract changes (tweak-flow): `StackManifest` gains a last field `tweak_glob: tuple[str, ...] =
   ()`; `mocks` follows. Existing declarations unchanged.
+- Changes (night-run): Contracts/__init__.py, mocks/__init__.py, manifest.py, select.py
+- Contract changes (night-run): `GateCommands` gains a last field `prepare: tuple[str, ...] | None
+  = None`; `StackOps` gains `prepare_checkout(app, part=None)`; `mocks` follows. Existing
+  declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class StackKind(Enum): APP = "app"; SERVICE = "service"; TOOL = "tool"
@@ -1256,6 +1381,7 @@ the `python_service` stack.)
       preflight: tuple[str, ...]; setup: tuple[str, ...]; build_test: tuple[str, ...]
       build_test_fast: tuple[str, ...]; lint: tuple[str, ...]; rerun_failed: tuple[str, ...]
       journeys: tuple[str, ...] | None
+      prepare: tuple[str, ...] | None = None   # feature night-run: readies a fresh checkout
 
   @dataclass(frozen=True)
   class RunCommands:
@@ -1322,6 +1448,7 @@ the `python_service` stack.)
       def setup_guide(self, stack: Stack, section: str | None = None) -> str: ...
       def check(self, app: AppLayout, part: str | None = None) -> list[CheckItem]: ...
       def run_command(self, app: AppLayout, command: str, part: str | None = None) -> int: ...
+      def prepare_checkout(self, app: AppLayout, part: str | None = None) -> list[CheckItem]: ...  # night-run
   ```
 - Behavior spec:
   - manifest: parses `stack.toml` per **Data models**; missing required key, bad enum value, a
@@ -1359,6 +1486,14 @@ the `python_service` stack.)
     PATH, source and test folders exist.
   - run_command: runs a `[commands]` entry with placeholders and environment as for gate steps;
     unknown → `StackError` listing the commands.
+  - (Feature night-run) manifest: optional `[gates] prepare`, an argv list like the other steps
+    (missing → None): what a fresh checkout of the app needs before its gates can run (installing
+    packages, for example); a stack whose gates ready themselves leaves it out.
+  - (Feature night-run) prepare_checkout(app, part): for each part (or the one named), the part's
+    stack `prepare` run in the part folder with placeholders and environment as for gate steps (no
+    module: `{module}` empty) → one `CheckItem` per part: `item` "prepare <part> (<stack>)", ok on
+    exit 0, else not ok with `fix` = the step's last 20 output lines. A stack without `prepare` →
+    an ok item "nothing to prepare". Never raises for a failing step.
   - cli: `bull stacks [--all] [--json]` lists name, kind, maturity, title (and "installed"); `stack
     select|rules|setup|check|run|install` as above; `check` exits 1 if any item fails, printing
     `✗ item — fix` lines; `check` without `--part` in an app with part files checks every part,
@@ -1433,6 +1568,9 @@ the `python_service` stack.)
 - Contract changes (park-and-unpark): new `Parked` dataclass; `Status` gains a last field `parked:
   Parked | None = None`; `StatusStore` gains `park_feature(feature, branch, stash)` and
   `unpark_feature()`; `mocks` follows. Existing declarations unchanged.
+- Changes (night-run): Contracts/__init__.py, mocks/__init__.py, store.py, transitions.py, summary.py
+- Contract changes (night-run): `StatusStore` gains `set_aside_feature()` and
+  `restore_feature(feature)`; `mocks` follows. Existing declarations unchanged.
 - Contract changes (gui): new `Activity` enum, `Asking` and `SessionState` dataclasses and the
   `SessionStore` protocol (the session's open question and activity, in `.bull/run/session.json`);
   `mocks` gains a `MockSessionStore`. Existing declarations unchanged.
@@ -1548,6 +1686,9 @@ the `python_service` stack.)
       # feature park-and-unpark, used by features:
       def park_feature(self, feature: ActiveFeature, branch: str, stash: str | None) -> Status: ...
       def unpark_feature(self) -> Status: ...
+      # feature night-run, used by night:
+      def set_aside_feature(self) -> ActiveFeature | None: ...
+      def restore_feature(self, feature: ActiveFeature) -> Status: ...
 
   class Refs(Protocol):
       def trunk(self) -> str: ...
@@ -1715,6 +1856,19 @@ the `python_service` stack.)
       holds it (a field added; `schema_version` stays 1).
     - Events: the `status` event of each change (`what` park_feature / unpark_feature, `feature` the
       slug).
+  - Night run (feature night-run):
+    - set_aside_feature(): clears `feature` and returns what it held (None when no feature was
+      active; nothing written then). Refused while tweak rounds are open ("accept or discard the
+      tweak first") or a pause or approval wait is recorded. Used only inside a night worktree,
+      where the night keeps the returned feature in its record.
+    - restore_feature(feature): `feature` = the given one exactly (track, applied contracts,
+      standalone tweak). Refused when a feature is active ("<slug> is active").
+    - Events: the `status` event of each change (`what` set_aside_feature / restore_feature).
+    - summary.py (internal): `LiveProgress` gains last keyword arguments `notices: Callable[[],
+      Sequence[str]] = lambda: ()` and `extra_json: Callable[[], Mapping[str, object]] = lambda:
+      {}`; summary prints the notices' lines after the next step, and as_json adds the extra keys
+      (cli's wiring passes the night report's line and `night` object; a field added,
+      `schema_version` stays 1). A notice source that raises is skipped (summary still prints).
   - start_adoption: refused if any module exists or the app track is past stage 0; adoption track
     stage 1. finish_adoption: needs adoption stage 6; adds `adopted` to the adoption track, records
     `app-accepted` on the app track with stage 6, and clears the adoption.
@@ -2594,9 +2748,14 @@ the `python_service` stack.)
   of merging at acceptance; `bull queue run` tests and merges them onto the trunk in order, and
   `bull queue fix` reopens one that failed. Plain bull: no agents, no usage checks.
 - Depends on: foundation, gitrepo, memo, status, features, gates
-- Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py
+- Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py | lock.py
 - Changes (reopen-finished-units): fix.py
 - Changes (park-and-unpark): fix.py
+- Changes (night-run): Contracts/__init__.py, mocks/__init__.py, queue.py, cli.py, lock.py
+- Contract changes (night-run): `MergeQueue.run` gains a last parameter `tag: bool = True`; new
+  `QueueLockedError`, `LockInfo`, `ScheduleInfo`, and the `QueueLock` and `QueueSchedule`
+  protocols (`QueueSchedule` is implemented by night); `mocks` gains `MockQueueLock` and
+  `MockQueueSchedule`. Existing declarations otherwise unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Outcome(Enum):
@@ -2634,9 +2793,30 @@ the `python_service` stack.)
       def entries(self) -> list[QueueEntry]: ...
       def move(self, slug: str, position: int) -> None: ...
       def remove(self, slug: str) -> list[str]: ...
-      def run(self, slug: str | None = None) -> QueueRun: ...
+      def run(self, slug: str | None = None, tag: bool = True) -> QueueRun: ...   # tag: night-run
       def fix(self, slug: str) -> FixResult: ...
       def render(self, run: QueueRun) -> str: ...
+
+  # feature night-run
+  class QueueLockedError(BullError): ...
+
+  @dataclass(frozen=True)
+  class LockInfo:
+      holder: str; pid: int; host: str; since: datetime   # holder: "night" | "queue run"
+
+  class QueueLock(Protocol):
+      def acquire(self, root: Path, holder: str) -> str: ...   # the token
+      def release(self, root: Path, token: str) -> None: ...
+      def holder(self, root: Path) -> LockInfo | None: ...
+
+  @dataclass(frozen=True)
+  class ScheduleInfo:
+      hour: int; stop_at: int; apps: tuple[Path, ...]; installed: bool
+
+  class QueueSchedule(Protocol):
+      def on(self, app: Path) -> ScheduleInfo: ...
+      def off(self, app: Path) -> ScheduleInfo: ...
+      def show(self) -> ScheduleInfo: ...
   ```
 - Behavior spec:
   - entries: `features.merge_queue()` as `QueueEntry`s, positions 1…n, `branch` =
@@ -2754,6 +2934,29 @@ the `python_service` stack.)
     (bookkeeping paths, staging, clean → commit `Merge <trunk> into feature/<slug>/main`, other
     conflicts left in progress and listed). Returns `ResumeResult(slug, branch, track.stage,
     conflicts)`. `LiveMergeQueue.fix` and the resumer share the trunk-merge code in fix.py.
+  - The night run (feature night-run):
+    - run(slug, tag=False): exactly as run, except that a passing entry gets no
+      `feature/<slug>/accepted` tag (the night tags once the trunk itself moved; its night branch
+      is the trunk inside the night worktree, through `BULL_BASE_BRANCH`). render then says
+      "merged <slug> (<short sha>, not tagged yet)".
+    - The queue lock (lock.py): run takes it (holder `queue run`) before anything else and gives
+      it back when it ends, error or not. acquire(root, holder): the file `<common_dir>/bull-queue.lock`
+      (Data models) created exclusively with a new random token. When it already exists: a lock
+      whose `host` is this machine and whose `pid` no longer runs is stale and taken over (replaced);
+      otherwise → `QueueLockedError` "a night run is merging (since <time>, pid <n>)" (holder
+      `night`) or "a queue run is in progress (since <time>, pid <n>)", fix "wait for it to finish".
+      Reentry: when the environment variable `BULL_QUEUE_LOCK` equals the lock's token, acquire
+      returns that token and release leaves the file alone (the night holds the lock while its own
+      `bull queue run` and `bull night merge` run inside it). release(root, token): removes the file
+      only when it holds that token. holder: the lock's info, or None (no file, or a stale one).
+      A lock file that doesn't parse counts as held, with holder "unknown" and the file's
+      modification time; the error's fix names the file to delete once no run is going.
+    - cli: `queue run [<slug>] [--no-tag]` passes `tag=False` with `--no-tag` (what the night
+      uses). `queue schedule` prints the schedule (`QueueSchedule.show`): "night run at HH:00, no
+      new work from HH:00", then each opted-in app's path, or "no app takes part"; plus "launchd job
+      not installed" when no app does. `queue schedule on|off` (in an app) calls `on`/`off` with the
+      app root and prints the same; `--json` → `{hour, stop_at, apps, installed}`. The schedule is
+      given to `register` as `schedule: Callable[[], QueueSchedule]`.
   - Parking follows the trunk (feature park-and-unpark): when fix or resume merges the trunk into
     a feature branch, the merged `.bull/status.json` takes `parked` from the trunk's (theirs')
     file, not the branch's: the trunk's value when it has one, else `null` (a missing field or a
@@ -2771,6 +2974,9 @@ the `python_service` stack.)
   MemoReader)`. cli.py `register(commands, queue: Callable[[], MergeQueue])`.
   (Feature reopen-finished-units) fix.py `LiveFeatureResumer(app: AppLayout, git: Git, files:
   Files, refs: Refs, store: StatusStore, backlog: Backlog, bookkeeping: Bookkeeping)`.
+  (Feature night-run) lock.py `LiveQueueLock(git: Git, files: Files, clock: Clock, env:
+  Mapping[str, str], pid_alive: Callable[[int], bool], host: str)`; `LiveMergeQueue` gains a last
+  argument `lock: QueueLock`. cli.py `register(commands, queue, schedule)`.
 - Reference tests: none.
 - Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
 
@@ -3033,11 +3239,198 @@ the `python_service` stack.)
 - Reference tests: v1-tests/test_stack_new.py::test_scaffolds_from_the_template, test_refuses_an_existing_name, test_refuses_an_invalid_name, test_refuses_the_reserved_template_name, test_refuses_inside_an_app
 - Contract: see `docs/api/stackflow.md` (generated; do not edit by hand)
 
+### night
+- Purpose: the night run (feature night-run): a scheduled, plain-bull run that, for each app that
+  opted in, tests and merges the merge queue in a fresh git worktree outside the app folder,
+  starts a headless provider session running `/bull:night` only when a branch failed, moves the
+  trunk only when that is safe, and leaves a morning report. The app folder is never touched: no
+  parking, no stash, no branch switch (the one exception: a fast-forward of a clean, idle trunk
+  checked out there).
+- Depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue
+- Files: Contracts/__init__.py, mocks/__init__.py | schedule.py, launchd.py | record.py, report.py | worktree.py, runner.py | session_cmds.py, cli.py
+- Changes (night-run): new module.
+- Protocol (draft; lives in `Contracts/`):
+  ```python
+  class NightOutcome(Enum):
+      RAN = "ran"; NOTHING = "nothing-queued"; MISSED = "missed"; SKIPPED = "skipped"
+  class SessionOutcome(Enum):
+      FINISHED = "finished"; USAGE_LIMIT = "usage-limit"; CUT_OFF = "cut-off"; FAILED = "failed"
+  class NightError(BullError): ...
+
+  @dataclass(frozen=True)
+  class Merged:
+      slug: str; sha: str; tag: str
+  @dataclass(frozen=True)
+  class Waiting:
+      slug: str; outcome: str; detail: tuple[str, ...]   # failed | conflict | held | asks
+  @dataclass(frozen=True)
+  class Question:
+      slug: str; text: str
+  @dataclass(frozen=True)
+  class SessionRun:
+      outcome: SessionOutcome; detail: str
+  @dataclass(frozen=True)
+  class AfterMerge:
+      argv: tuple[str, ...]; exit_code: int; output: str
+
+  @dataclass(frozen=True)
+  class NightRecord:
+      name: str; app: Path; started: datetime; finished: datetime | None
+      outcome: NightOutcome; reason: str; night_branch: str | None
+      main_moved: bool; main_reason: str
+      merged: tuple[Merged, ...]; fixed: tuple[str, ...]; fixes_used: int
+      waiting: tuple[Waiting, ...]; questions: tuple[Question, ...]
+      session: SessionRun | None; worktree_kept: Path | None; after_merge: AfterMerge | None
+      set_aside: ActiveFeature | None          # status.Contracts; held during a fix
+
+  class HeadlessLauncher(Protocol):           # implemented by the provider (claude_code)
+      def prepare(self, app: Path, worktree: Path) -> None: ...
+      def run(self, worktree: Path, command: str, env: Mapping[str, str],
+              timeout: float) -> SessionRun: ...
+
+  class NightReports(Protocol):
+      def latest(self, app: Path) -> NightRecord | None: ...
+      def unseen_line(self, app: Path) -> str | None: ...
+      def mark_seen(self, app: Path) -> str | None: ...       # the record's name, None if none
+      def machine_summary(self) -> list[str]: ...
+
+  class Night(Protocol):
+      def run(self, apps: Sequence[Path] | None = None,
+              scheduled: bool = False) -> list[NightRecord]: ...
+
+  class NightSession(Protocol):               # the commands /bull:night runs in the worktree
+      def budget(self) -> str | None: ...       # None: go on; else why to stop
+      def fix(self, slug: str) -> FixResult: ...          # mergequeue.Contracts
+      def merge(self, slug: str) -> QueueRun: ...         # mergequeue.Contracts
+      def ask(self, slug: str, text: str) -> None: ...
+  ```
+- Behavior spec:
+  - The night list and the job (schedule.py, launchd.py; `QueueSchedule`): the night list is
+    `night.json` in the user config folder (Data models). on(app): `app` must be a bull app (not a
+    stack repo), accepted (`app-accepted`) and with no adoption active; adds its resolved path
+    (once); installs the job when it isn't installed or its hour differs from `night.hour`. off:
+    removes it (a path not listed → `NightError` "<path> does not take part in the night run");
+    the job is removed when the list becomes empty. show: `night.hour` and `night.stop_at` (user
+    and bull layers; app values show only inside an app), the list, `installed` = the plist exists.
+  - The job: `~/Library/LaunchAgents/bull.night.plist` (`HOME` from the environment): label
+    `bull.night`, `ProgramArguments` = [the absolute path of the running `bull` script,
+    `night`, `--scheduled`], `StartCalendarInterval` `{Hour: night.hour, Minute: 0}`,
+    `EnvironmentVariables` `PATH` (the `PATH` at the time of `on`) and `XDG_CONFIG_HOME` when set,
+    standard output and error appended to `<user data dir>/night/launchd.log`. Installing writes
+    the plist atomically and runs `launchctl bootstrap gui/<uid> <plist>` (after `launchctl bootout
+    gui/<uid>/bull.night` when one was loaded); removing runs the bootout and deletes the plist.
+    No `launchctl` on `PATH` → `NightError` "the night run needs launchd (macOS)" before anything is
+    written; a failing `launchctl` → `NightError` with its output (the list is written only once
+    the job is in place). launchd runs a job missed while the Mac slept when it wakes; the missed
+    check below handles that.
+  - run(apps, scheduled) (runner.py): the apps given (`bull night --app <path>`), else the night
+    list; those whose `night.after_merge` is set run last; one after another, never in parallel;
+    one `NightRecord` each. `scheduled` (what launchd runs): the window is from `night.hour` to
+    the app's `night.stop_at` (wrapping past midnight); started outside it → outcome MISSED,
+    reason "started at HH:MM, after the night's stop at HH:00" (the Mac was asleep), and nothing
+    else. By hand (`scheduled` False) there is no window and no stop time. Per app, in order:
+    1. The folder missing, not a bull app, not accepted, or an adoption active → SKIPPED with
+       that reason. A `formats` or settings problem → SKIPPED naming it.
+    2. Usage: the newest sample among the app's and the other listed apps' `usage.json`
+       (`Usage` for each), checked with this app's thresholds: PAUSE → SKIPPED "usage <reason>";
+       UNKNOWN → the night runs without a session (the report says "no usage sample: no fixes
+       tried").
+    3. The merge queue on the trunk empty → NOTHING (no worktree).
+    4. The queue lock (`QueueLock.acquire(root, "night")`); held → SKIPPED with the lock's
+       message. Released when the app's night ends, whatever happens.
+    5. The worktree folder `<user data dir>/night/<folder>-<hash>` (the hash as appinit's tmux
+       session name). A leftover from a night that was cut off: clean → removed
+       (`worktree_remove`); with changes → SKIPPED, `worktree_kept` = it, reason "a night worktree
+       from an earlier night has uncommitted work"; the report asks whether to keep or remove it.
+    6. `worktree_add(root, path, <trunk>)`; in it, branch `night/<YYYY-MM-DD>` (`-2`, … when
+       taken) created from the trunk and switched to. Then `HeadlessLauncher.prepare(app,
+       worktree)` and `StackOps.prepare_checkout` for every part; any not-ok item → SKIPPED
+       "preparing the checkout failed: <item>" with the output, and the worktree removed.
+    7. In the worktree, with the environment `BULL_BASE_BRANCH=<night branch>`,
+       `BULL_NIGHT_RECORD=<the record's path>`, `BULL_QUEUE_LOCK=<token>`: `bull queue run --no-tag
+       --json` (a subprocess, the same `bull`). MERGED entries go to `merged` (tag
+       `feature/<slug>/accepted`, not made yet); the others to `waiting`.
+    8. A session only when a FAILED or CONFLICT entry is waiting, there was a usage sample, fixes
+       are left (`fixes_used` < `night.max_fixes`; else the report says "fix cap reached") and,
+       when scheduled, the stop hour hasn't come: `HeadlessLauncher.run(worktree, "/bull:night",
+       env, timeout)`, the timeout ending one hour after the stop hour (by hand: 5 hours). Its
+       outcome goes to `session`. When the session merged anything (its records, below), the
+       queue run of step 7 runs once more for the entries still waiting (held ones may now pass).
+    9. Moving the trunk, when the night branch's head differs from the trunk's: not when the
+       trunk's head is no longer an ancestor of the night branch ("<trunk> moved during the
+       night"); not when the trunk is checked out (`worktrees`) in a folder that has changes
+       ("<trunk> is checked out with uncommitted changes in <path>") or is the app folder and its
+       `session.json` says `working` ("a session is working in the app folder"). Otherwise
+       `fast_forward(<trunk>, <night branch>)`, then each `merged` entry's tag at its sha;
+       `main_moved` True. When it doesn't move, `main_reason` says why and the report says to
+       finish with `bull queue run` on the trunk (it tests and merges them again; nothing was
+       tagged, so they are still queued there).
+    10. `night.after_merge` once, only when the trunk moved: split like a shell would (no shell),
+       run in the worktree; its exit code and last 20 output lines go to `after_merge`.
+    11. The worktree removed (`worktree_remove`); with changes (a session cut off mid-fix) → kept,
+       `worktree_kept` set, and the report asks. Night and queue branches are never deleted.
+    12. The record finished and written, and its report.
+    An error inside one app (a `BullError`) ends that app's night as SKIPPED with the message;
+    the next app still runs. Exit code of `bull night`: 0 when every app RAN with nothing waiting,
+    or was NOTHING; else 1.
+  - The session's commands (session_cmds.py; `NightSession`): each needs `BULL_NIGHT_RECORD` set
+    (else `NightError` "only the night run uses this"), and loads and saves that record.
+    - budget(): "the night's stop hour has come" (scheduled and past the stop hour), "the fix
+      cap (<n>) is reached" (`fixes_used` ≥ `night.max_fixes`), else None. cli: `GO` (exit 0) or
+      `STOP: <reason>` (exit 1).
+    - fix(slug): budget must allow it (else `NightError` with the reason); `fixes_used` + 1; the
+      active feature, if any, set aside (`StatusStore.set_aside_feature`, kept in `set_aside`) and
+      committed on the trunk (the night branch) as `chore: night: set aside <slug of it>`; then
+      `MergeQueue.fix(slug)`. Returns its result (the cli prints it as `queue fix` does).
+    - merge(slug): after the session fixed and accepted the feature (`bull feature accept`, which
+      ends on the trunk): `MergeQueue.run(slug, tag=False)`; MERGED entries added to `merged`, the
+      slug to `fixed`, others to `waiting`; then the set-aside feature restored
+      (`restore_feature`, commit `chore: night: restore <slug of it>`) and `set_aside` cleared.
+    - ask(slug, text): the fix needs the human (a contract change, code not in the spec, the
+      attempt cap, a call that would prompt). Any uncommitted work on the feature branch is
+      committed `wip(night): <slug> waits for a decision`; switch to the trunk; when the feature
+      is active there, it ends (`end_feature`) and its backlog item goes back to `accepted`;
+      the set-aside feature restored; commit `chore: night: <slug> waits for a decision`. The
+      question text (written by the session in **Asking the human**'s shape) goes to
+      `questions`, and the slug to `waiting` as `asks`. Its branch stays in the merge queue.
+  - Reports (record.py, report.py; `NightReports`): records are read and written as Data models
+    fixes them (a record that doesn't parse → `FileFormatError` naming it). The report
+    (`<name>.md`): a title with the app and the night's name; the outcome and reason; "Merged"
+    (slug, short sha, tag or "not tagged: <trunk> not moved"); "Fixed"; whether the trunk moved and
+    why not; "Waiting" (each entry with its detail and what to run: `bull queue fix <slug>`);
+    "Questions" (each question as written); the session's outcome ("stopped: usage limit", "cut
+    off at the stop hour"); a kept worktree (its path and "remove it with `git worktree remove
+    <path>` once you have kept what you need"); the after-merge command's result.
+    - latest(app): the newest record (by `started`) in the app's `.bull/run/night/`, or None.
+    - unseen_line(app): for the latest record not marked seen: "Night <name>: <n> merged, <m>
+      fixed, <k> waiting" (", trunk not moved", ", missed", ", skipped: <reason>" as they apply)
+      " — `.bull/run/night/<name>.md`; `bull night seen` when read"; else None.
+    - mark_seen(app): writes `seen.json` with the latest record's name.
+    - machine_summary(): for each app in the night list with an unseen record, in list order,
+      "<folder>: <unseen line>"; nothing unseen → [].
+  - cli: `bull night [--app <path>] [--scheduled]` runs anywhere (like `bull apps`) and prints one
+    line per app (its unseen line). `bull night report [--json]`: the machine summary, or "no
+    unread night reports"; `--json` → `{apps: [{path, name, line}]}`. `bull night seen` (in an
+    app): marks it, prints "marked <name> as read" (none → "no night report"). `bull night budget |
+    fix <slug> | merge <slug> | ask <slug>` (inside a night only; `ask` reads the question from
+    stdin; empty → refused).
+- Construction (internal; not contracts): runner.py `LiveNight(layouts: Layouts, git: Git, files:
+  Files, runner: Runner, clock: Clock, settings_for: Callable[[Path], Settings], usage_for:
+  Callable[[Path], Usage], store_for: Callable[[Path], StatusStore], session_for: Callable[[Path],
+  SessionStore], stacks_for: Callable[[Path], StackOps], lock: QueueLock, launcher:
+  HeadlessLauncher, reports: NightReports, bull_argv: Sequence[str])`; worktree.py holds steps 5, 6
+  and 11; schedule.py `LiveQueueSchedule(layouts, files, settings, launchd)`; launchd.py
+  `Launchd(runner, files, env, bull_path)`; session_cmds.py `LiveNightSession(app, env, files,
+  clock, settings, store, queue: MergeQueue, git)`.
+- Reference tests: none.
+- Contract: see `docs/api/night.md` (generated; do not edit by hand)
+
 ### hooks
 - Purpose: the safeguards as provider-neutral decisions: session start, usage guard, merge guard,
   test protection, reference protection, agent start/end events.
-- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak
+- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night
 - Files: Contracts/__init__.py, mocks/__init__.py | merge_guard.py, protection.py | usage_guard.py, session.py, dispatch.py
+- Changes (night-run): session.py
 - Changes (tweak-flow): protection.py
 - Changes (module-tag-and-branch-share-a-name): merge_guard.py
 - Changes (gui): Contracts/__init__.py, session.py, dispatch.py
@@ -3079,6 +3472,10 @@ the `python_service` stack.)
     clear_asking=True)`): a question left by an earlier session is gone with it. Recording it is
     best effort: a failure to write the session file (`BullError` or `OSError`) is skipped, and the
     message still goes out in full.
+  - (Feature night-run) SESSION_START also ends its message with the app's unseen night line
+    (`NightReports.unseen_line`) when there is one, and, when other apps in the night list have
+    unseen reports, one line "Night reports for other apps: <folder>, … (`bull night report`)".
+    Reading them is best effort, like recording the session: a failure skips those lines.
   - HUMAN_REPLY (feature gui; the human answered, by a typed message or an answer to a question
     prompt): `set_activity(WORKING, clear_asking=True)`; allow with an empty message.
   - STOP (feature gui; the session finished its turn and waits for the human):
@@ -3137,6 +3534,7 @@ the `python_service` stack.)
   (Feature tweak-flow) `Protection` gains the arguments `store: StatusStore` and `look_files:
   LookFiles` (cli's wiring builds them for the hook's app, as it builds `Protection` today). cli's
   wiring builds it for the hook's app, as it builds the hooks' other collaborators.
+  (Feature night-run) `SessionStart` gains a last argument `night: NightReports`.
 - Reference tests: v1-tests/test_merge_guard.py (all); v1-tests/test_parts.py::test_code_writer_kept_out_of_every_part_s_tests
 - Contract: see `docs/api/hooks.md` (generated; do not edit by hand)
 
@@ -3144,7 +3542,7 @@ the `python_service` stack.)
 - Purpose: the plugin's Markdown: orchestrator instructions, slash commands and agent definitions,
   stack-neutral and in `bull` terms.
 - Depends on: foundation
-- Files: Contracts/__init__.py, mocks/__init__.py, plugin_files.py | orchestrator.md | commands/discuss.md, commands/outline.md, commands/setup.md, commands/skeleton.md | commands/prototype.md, commands/build.md, commands/verify.md, commands/feature.md | commands/adopt.md, commands/resume.md, commands/status.md, commands/stack.md | agents/skeleton-builder.md, agents/screen-builder.md, agents/test-writer.md, agents/code-writer.md | agents/reviewer.md, agents/coverage-analyst.md, agents/journey-test-writer.md | agents/surveyor.md, agents/legacy-test-scanner.md | commands/tweak.md
+- Files: Contracts/__init__.py, mocks/__init__.py, plugin_files.py | orchestrator.md | commands/discuss.md, commands/outline.md, commands/setup.md, commands/skeleton.md | commands/prototype.md, commands/build.md, commands/verify.md, commands/feature.md | commands/adopt.md, commands/resume.md, commands/status.md, commands/stack.md | agents/skeleton-builder.md, agents/screen-builder.md, agents/test-writer.md, agents/code-writer.md | agents/reviewer.md, agents/coverage-analyst.md, agents/journey-test-writer.md | agents/surveyor.md, agents/legacy-test-scanner.md | commands/tweak.md | commands/night.md
 - Changes (tweak-flow): orchestrator.md, commands/prototype.md, commands/verify.md, commands/feature.md, commands/resume.md, agents/screen-builder.md, commands/tweak.md
 - Changes (accept-tests-for-defensive-error): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md, agents/reviewer.md, agents/coverage-analyst.md
 - Changes (module-tag-and-branch-share-a-name): orchestrator.md
@@ -3153,6 +3551,7 @@ the `python_service` stack.)
 - Changes (merge-queue-and-night-run): orchestrator.md, commands/feature.md, commands/status.md
 - Changes (reopen-finished-units): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md
 - Changes (park-and-unpark): commands/feature.md, commands/resume.md
+- Changes (night-run): orchestrator.md, commands/status.md, commands/resume.md, commands/night.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -3299,6 +3698,34 @@ the `python_service` stack.)
     - commands/resume.md: when `bull status next` says a feature is parked, tell the human, and
       unpark it only when they say so.
     - Text-rule tests: `feature park` and `feature unpark` are known subcommands.
+  - The night run (feature night-run):
+    - commands/night.md (new, `/bull:night`): started only by `bull night`, headless, in a night
+      worktree; nobody is there to answer, so it never asks: anything that would need the human
+      becomes a question for the morning report. For each failed branch the queue run left
+      (`bull queue --json` and the night record's waiting list name them), in queue order: `bull
+      night budget` (on `STOP`, stop); `bull night fix <slug>`; fix it as a verify fix, the way the
+      orchestrator's **Fixing a finished module** and `/bull:feature`'s **Fix a queued feature**
+      say (owning subagents, attempts capped, the reviewer checks the fix, `bull gates --all` on
+      the feature branch must pass); then `bull status checkpoint accepted`, commit, `bull
+      feature accept`, and `bull night merge <slug>`. Whenever the fix would stop an interactive
+      run (a contract change not listed in the memo, code not in the spec, the attempt cap, a
+      blocked unit) or a tool call is refused: write the question in **Asking the human**'s
+      shape and pipe it to `bull night ask <slug>`, then go on with the next branch. Never edits
+      the memo's spec or contracts, never uses `bull status approve`, `unblock` or `wait`, never
+      merges by hand, never pushes. A usage-check `PAUSE` ends the session.
+    - orchestrator.md: a **Night run** paragraph after the Feature cycle's merge queue: `bull
+      queue schedule on|off` opts the app in or out of the scheduled night run (settings
+      `night.*`); the night tests and merges the queue in its own worktree, fixes failed branches
+      through `/bull:night`, and leaves a report that the session start shows; when the session
+      start shows an unseen night line, tell the human what the night did before anything else,
+      take its questions to them as **Asking the human** says, and run `bull night seen` once they
+      have read it. When the report says the trunk wasn't moved, `bull queue run` on the trunk
+      finishes the work. Never run `bull night budget|fix|merge|ask` outside a night.
+    - commands/status.md: also shows the latest night line (`bull status` prints it) and, when
+      other apps have unseen reports, `bull night report`.
+    - commands/resume.md: an unseen night report comes first, as the orchestrator text says.
+    - Text-rule tests: `night`, `night report|seen|budget|fix|merge|ask` and `queue schedule` are
+      known subcommands; `/bull:night` is a known command.
   - Tweaks (feature tweak-flow):
     - commands/tweak.md (new, `/bull:tweak`): quick rounds of look-only changes (views and
       styles, the files the stack's `tweak_glob` names) with no gates between them. Start: inside
@@ -3372,9 +3799,11 @@ the `python_service` stack.)
 
 ### claude_code
 - Purpose: the provider seam's one implementation: everything specific to Claude Code.
-- Depends on: foundation, settings, usage, stacks, hooks, plugin_text
-- Note: stacks is used for its contract only, for `CheckItem`.
-- Files: Contracts/__init__.py, mocks/__init__.py | plugin.py, hooks_json.py, launch.py | hook_io.py, app_files.py
+- Depends on: foundation, settings, usage, stacks, hooks, plugin_text, night
+- Note: stacks is used for its contract only, for `CheckItem`; night (feature night-run) for its
+  contract only, for `HeadlessLauncher` and `SessionRun`.
+- Files: Contracts/__init__.py, mocks/__init__.py | plugin.py, hooks_json.py, launch.py | hook_io.py, app_files.py | headless.py
+- Changes (night-run): headless.py (a new unit; no contract change)
 - Changes (context-use-in-the-status-line): hook_io.py
 - Changes (gui): hooks_json.py, hook_io.py
 - Protocol (draft; lives in `Contracts/`):
@@ -3443,6 +3872,22 @@ the `python_service` stack.)
     is not valid JSON, not a JSON object, or whose `permissions`/`env` is not an object or
     `permissions.allow` not a list → foundation `FileFormatError` naming the file (never
     overwritten).
+  - (Feature night-run) headless.py `LiveHeadless` implements night's `HeadlessLauncher`:
+    - prepare(app, worktree): renders the plugin into `<worktree>/.bull/plugin` (as
+      `render_plugin`, with the worktree's settings) and copies the app folder's
+      `.claude/settings.local.json`, when there is one, into the worktree, so the session has
+      exactly the permissions an interactive session in the app has; when git doesn't already
+      ignore that path in the worktree, it is added to the repo's `info/exclude` (shared, local, so
+      the copy never dirties the tree).
+    - run(worktree, command, env, timeout): `claude -p <command> --plugin-dir
+      <worktree>/.bull/plugin --output-format json` in the worktree, with `env` added to the
+      environment; no permission flags, so a call that would prompt is refused, not asked
+      (`/bull:night` turns that into a question for the report). Outcome: exit 0 and a result whose
+      `is_error` is false → FINISHED (detail: the result text's last line); the output naming a
+      usage or rate limit ("usage limit", "rate limit", "limit reached", case-insensitive) →
+      USAGE_LIMIT; the timeout passed → the process (and its children) stopped, CUT_OFF; anything
+      else → FAILED with the exit code and the last 20 output lines. Never raises for the
+      session's own failure.
 - Construction (internal; not contracts):
   - plugin.py: `LiveProvider(plugin_text: PluginText, clock: Clock | None = None)` (foundation
     `Clock`, for the usage sample's time; system time when None); `name = "claude"`. render_plugin takes the
@@ -3454,14 +3899,20 @@ the `python_service` stack.)
     `Task` and `Agent`.
   - tool_check looks `claude` up on `PATH` at call time; the `claude --version` output goes in the
     item text.
+  - (Feature night-run) headless.py `LiveHeadless(plugin_text: PluginText, runner: Runner, files:
+    Files, git: Git, settings_for: Callable[[Path], Settings])`; `claude` is looked up on `PATH`
+    at call time.
 - Reference tests: none.
 - Contract: see `docs/api/claude_code.md` (generated; do not edit by hand)
 
 ### appinit
 - Purpose: `bull init`, `bull open`, `bull doctor`, and (feature gui) the per-user app registry
   (`bull apps`) and tmux-backed sessions (`bull open --tmux`).
-- Depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code
+- Depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night
 - Files: Contracts/__init__.py, mocks/__init__.py | init.py, doctor.py, cli.py | registry.py, tmux.py
+- Changes (night-run): Contracts/__init__.py, mocks/__init__.py, cli.py, registry.py
+- Contract changes (night-run): `AppEntry` gains a last field `night: str | None = None`; `mocks`
+  follows. Existing declarations unchanged.
 - Changes (gui): Contracts/__init__.py, mocks/__init__.py, init.py, doctor.py, cli.py
 - Contract changes (gui): new `AppKind` enum, `AppEntry` dataclass and the `AppRegistry` and `Tmux`
   protocols; `DoctorReport` gains a last field `optional: tuple[CheckItem, ...] = ()`;
@@ -3493,6 +3944,7 @@ the `python_service` stack.)
   @dataclass(frozen=True)
   class AppEntry:
       name: str; path: Path; kind: AppKind; exists: bool; tmux_session: str; running: bool
+      night: str | None = None      # feature night-run: the unseen night line
 
   class AppRegistry(Protocol):
       def record(self, root: Path, kind: AppKind) -> bool: ...   # True when it wrote
@@ -3568,6 +4020,9 @@ the `python_service` stack.)
     in the environment) attach becomes `["tmux", "switch-client", "-t", "=<name>"]`, and a new
     session is started detached and switched to in one tmux command (`new-session -d … ";"
     switch-client -t =<name>`). Plain `bull open` (tmux false) is unchanged.
+  - (Feature night-run) entries: `night` = `NightReports.unseen_line(path)` for an app that
+    exists (a stack repo, a missing folder, or a failure to read → None). cli: `bull apps` adds
+    the line under the app's line, indented; `--json` carries `night` (Public JSON).
   - Doctor (feature gui): `optional` holds one item, tmux: found → ok with `tmux -V`'s output;
     missing → not ok, fix as above. `ok` ignores optional items. The CLI prints them under
     "Optional:"; `--json` adds `optional` (items as for `items`).
@@ -3581,14 +4036,16 @@ the `python_service` stack.)
   "apps.json"`. tmux.py `LiveTmux(runner: Runner, env: Mapping[str, str])`. The live `AppInit`
   (keyword-only arguments) gains `registry: AppRegistry`, `tmux: Tmux`, `env: Mapping[str, str]`
   and `err: TextIO` (for the registry warning); `Doctor` builds the tmux item with the runner it
-  already has (`which`, then `tmux -V`).
+  already has (`which`, then `tmux -V`). (Feature night-run) `LiveAppRegistry` gains a last
+  argument `night: NightReports | None = None`.
 - Reference tests: v1-tests/test_cli_misc.py::test_subfolder_of_app_is_refused_before_anything_is_created, test_init_dot_relinks_the_current_app
 - Contract: see `docs/api/appinit.md` (generated; do not edit by hand)
 
 ### cli
 - Purpose: the composition root, the argument parser and `main`.
-- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, hooks, plugin_text, claude_code, appinit
+- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, hooks, plugin_text, claude_code, appinit
 - Files: Contracts/__init__.py | wiring.py, main.py, help.py, statusline.py
+- Changes (night-run): wiring.py, main.py, help.py
 - Changes (tweak-flow): wiring.py, help.py
 - Changes (context-use-in-the-status-line): statusline.py
 - Changes (gui): wiring.py, main.py, help.py
@@ -3628,6 +4085,14 @@ the `python_service` stack.)
     … resume <slug>`.
   - Feature park-and-unpark: wiring builds a `LiveFeatureParker` for the app found, passed to the
     features cli as `parker`. `bull help` lists `feature … park, unpark [--no-stash]`.
+  - Feature night-run: wiring builds the night module (`LiveNight`, `LiveNightSession` for the
+    app found, the reports, `LiveQueueSchedule` and `Launchd`), the queue lock (given to
+    `LiveMergeQueue`), and claude_code's `LiveHeadless` as the night's launcher; passes the night
+    reports to the hooks' `SessionStart`, the app registry, and status's `LiveProgress` (`notices`:
+    the app's unseen line; `extra_json`: `night`); registers `bull night …` and gives the queue cli
+    its `schedule`. `bull night`, `night report` (like `apps`) run anywhere and skip the format and
+    settings checks; `bull night` checks each app itself. `bull help` lists `queue … schedule
+    [on|off]` and a `night` line after `queue`.
   - statusline (the `bull statusline` command): reads stdin through `Provider.parse_statusline`; in
     the app found from its `cwd` (`Layouts.find`; none outside an app) records the sample with
     `Usage.record` when there is one, and prints one line: `bull · stage N[ · feature <slug>] ·
@@ -3653,6 +4118,7 @@ the `python_service` stack.)
 - Depends on: stacks
 - Files: Contracts/__init__.py, tool.py | fixture/stack.toml, fixture/readers.py, fixture/rules.md, fixture/setup.md | fixture/cases.json, fixture/fixture/ | fixture_service/stack.toml, fixture_service/readers.py, fixture_service/serve.py | fixture_service/rules.md, fixture_service/setup.md, fixture_service/cases.json, fixture_service/fixture/
 - Changes (tweak-flow): fixture/stack.toml, fixture/rules.md
+- Changes (night-run): tool.py, fixture/stack.toml
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: the stacks implement `stacks.Contracts.StackReaders`.
@@ -3693,6 +4159,10 @@ the `python_service` stack.)
     `Modules/<module>/Views/<screen>.fx`; in `MODE: tweak` change only those). `fixture_service`
     declares no `tweak_glob` (journey 18's refusal). The self-test's fixture app is unchanged:
     journey 18 builds its own view.
+  - (Feature night-run) `fixture`'s `[gates] prepare` runs `tool prepare`: exit 0, printing
+    "prepared"; when the part folder holds a file `.fixture-prepare-fails`, prints "prepare failed:
+    marker file" and exits 1 (journey 20's failed preparation). `fixture_service` has no
+    `prepare`.
 - Reference tests: none.
 - Contract: see `docs/api/stack_fixture.md` (generated; do not edit by hand)
 
@@ -3875,6 +4345,7 @@ the `python_service` stack.)
 - Depends on: stacks
 - Files: Contracts/__init__.py | react_web/stack.toml, react_web/readers.py, react_web/ts_scan.py | react_web/gates.py, react_web/results.py | react_web/openapi_check.py | react_web/rules.md, react_web/setup.md, react_web/DESIGN.md, react_web/lint/eslint.config.js | react_web/cases.json, react_web/fixture/
 - Changes (tweak-flow): react_web/stack.toml
+- Changes (night-run): react_web/stack.toml, react_web/gates.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: the stack implements `stacks.Contracts.StackReaders`.
@@ -3982,6 +4453,10 @@ the `python_service` stack.)
   - (Feature tweak-flow) stack.toml: `tweak_glob = ["Modules/*/Views/**/*.tsx",
     "Modules/*/Views/**/*.css", "**/*.css"]` (the view-model hooks `use<Screen>.ts` sit outside
     `Views/`, so they stay out).
+  - (Feature night-run) `[gates] prepare` runs `gates.py prepare`: `npm ci` in the part folder
+    (always, even when `node_modules` looks current: a fresh checkout has none); a failure prints
+    the fix as the preflight does and exits 1. python_cli, python_service and ios set no
+    `prepare` (`uv run` and the Xcode build ready themselves).
 - Reference tests: none (new in stack-for-the-gui).
 - Contract: see `docs/api/stack_react_web.md` (generated; do not edit by hand)
 
@@ -4185,3 +4660,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-07: feature park-and-unpark verify review — human decided (as recommended): fix now: a feature branch's `.bull/status.json` keeps the trunk's `parked` record from when it was cut, and the trunk merge of `bull queue fix` / `bull feature resume` kept the branch's copy, so after an unpark a resumed or fixed feature still showed "feature X is parked"; that merge now takes `parked` from the trunk. mergequeue fix.py only; no contract change — approved by Nicholas Johnson
 - 2026-12-07: feature park-and-unpark, mergequeue coverage triage — the trunk-merge `parked` fix-up skips a merged `.bull/status.json` that isn't JSON or isn't a JSON object (written as merged) — auto-approved (defensive)
 - 2026-12-07: feature park-and-unpark hands-on (scratch fixture app; every park/unpark scenario worked as specified) — human decided: fix now: (1) `bull feature list` marks the parked feature `active (parked)` (`--json`: `parked`); (3a) unpark checks for an active feature on the trunk before the on-trunk check, so from another feature's branch it names that feature; (3b) `bull status next` with a feature parked and none active also offers `bull feature start`; (3c) park with no active feature but one parked says so. Dropped: (2) the parked branch's backlog is stale after unpark (the merge queue's bookkeeping merge settles it); (4) `bull feature abandon` leaves `.bull/` uncommitted (the plugin commits it). Kept both auto-approved (defensive) cases (gitrepo `operation_in_progress` line count; mergequeue parked fix-up skip). status next_step.py, features park.py and cli.py, cli wiring.py reopened; no contract change — approved by Nicholas Johnson
+- 2026-12-08: feature night-run (split off from merge-queue-and-night-run; scope in docs/features/night-run.md, decisions 1–13) — `bull queue schedule on|off` opts an app into one machine-wide launchd job (`night.hour`, user layer); `bull night` (what the job runs, or by hand) takes the opted-in apps one after another (those with `night.after_merge` last) and, per app, works in a fresh git worktree outside the app folder on a branch `night/<date>` from the trunk, which is the trunk inside the worktree through a new `BULL_BASE_BRANCH` settings layer (`environment`): `bull queue run --no-tag`; only when a branch failed, a headless `claude -p /bull:night` session fixes it as a verify fix (`bull night fix|merge|ask|budget`; the active feature's record set aside on the night branch for the fix and restored after), capped by `night.max_fixes` and `night.stop_at`; then the trunk is fast-forwarded to the night branch and the `feature/<slug>/accepted` tags made, unless the trunk moved, or is checked out with changes, or a session is working in the app folder (then nothing is tagged, so the features stay queued and `bull queue run` on the trunk finishes them). Missed nights (started after the stop hour), a usage PAUSE, a held queue lock, a leftover worktree with changes and a failed checkout preparation skip the app and are reported. Morning report per app in `.bull/run/night/` (shown at session start, in `bull status` and `bull apps --json`), machine summary `bull night report`, cleared by `bull night seen`. Settled at the outline: the night branch (git won't check the trunk out in a second worktree, and the night must not commit on the human's checkout); tags wait until the trunk moves; hours are whole hours (`night.hour` 1, `night.stop_at` 6); stacks prepare a fresh checkout with an optional `[gates] prepare` (react_web: `npm ci`; fixture: for the journey; others none); the session's permissions come from copying the app's `.claude/settings.local.json` into the worktree; a queue lock in git's common folder (`bull-queue.lock`, re-entered through `BULL_QUEUE_LOCK`); records under the already-ignored `.bull/run/night/`. New module night; new journey 20. Contract changes: settings (`Layer.ENV`), gitrepo (`Worktree`, `common_dir`, `worktrees`, `worktree_add`, `worktree_remove`), stacks (`GateCommands.prepare`, `StackOps.prepare_checkout`), status (`set_aside_feature`, `restore_feature`), mergequeue (`run(tag=)`, `QueueLock`, `QueueSchedule` and their types), appinit (`AppEntry.night`). gitrepo, settings, stacks, status, mergequeue, night, hooks, claude_code, appinit, plugin_text, cli, stack_fixture, stack_react_web

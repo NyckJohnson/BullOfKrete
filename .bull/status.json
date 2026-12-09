@@ -12,7 +12,7 @@
     "applied_contracts": [],
     "checkpoints": [],
     "slug": "night-run",
-    "stage": 1
+    "stage": 2
   },
   "format": 1,
   "kind": "app",
@@ -1498,6 +1498,7 @@
       ]
     }
   ],
+  "parked": null,
   "pause": null,
   "plan": null,
   "stage": 6,
