@@ -82,6 +82,37 @@ def test_reports_unseen_line_default_and_none() -> None:
     assert m.unseen_line(Path("/a")) is None
 
 
+def test_reports_summary_line_is_the_unseen_line_without_its_tail() -> None:
+    m = MockNightReports()
+    expected = "Night 2026-12-08: 2 merged, 1 fixed, 1 waiting"
+    assert SAMPLE_LINE.split(" — ")[0] == expected
+    assert m.summary_line(SAMPLE_APP) == expected
+    assert m.calls == [("summary_line", (SAMPLE_APP,))]
+
+
+def test_reports_summary_line_survives_mark_seen() -> None:
+    m = MockNightReports()
+    m.mark_seen(SAMPLE_APP)
+    assert m.unseen_line(SAMPLE_APP) is None
+    assert (
+        m.summary_line(SAMPLE_APP) == "Night 2026-12-08: 2 merged, 1 fixed, 1 waiting"
+    )
+
+
+def test_reports_summary_line_is_none_without_a_record() -> None:
+    m = MockNightReports()
+    m.record = None
+    assert m.summary_line(SAMPLE_APP) is None
+
+
+def test_reports_summary_line_raises_configured_error() -> None:
+    m = MockNightReports()
+    m.errors["summary_line"] = ValueError("bad")
+    with pytest.raises(ValueError, match="bad"):
+        m.summary_line(Path("/a"))
+    assert m.calls == [("summary_line", (Path("/a"),))]
+
+
 def test_reports_mark_seen_returns_record_name_or_none() -> None:
     m = MockNightReports()
     assert m.mark_seen(Path("/a")) == "2026-12-08"
