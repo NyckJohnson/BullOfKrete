@@ -284,3 +284,20 @@ def test_prepare_treats_a_git_error_from_check_ignore_as_not_ignored(
     )
     rig.headless.prepare(rig.app, rig.worktree)
     assert any(line.strip().lstrip("/") == LOCAL for line in rig.exclude_lines())
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"is_error": False},
+        {"is_error": False, "result": None},
+        {"is_error": False, "result": 42},
+    ],
+)
+def test_finished_with_empty_detail_when_result_is_missing_or_not_a_string(
+    rig: _Rig, payload: dict[str, object]
+) -> None:
+    rig.answer(json.dumps(payload))
+    out = rig.run()
+    assert out.outcome is SessionOutcome.FINISHED
+    assert out.detail == ""
