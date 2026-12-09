@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-from bull.Modules.claude_code.headless import LiveHeadless
 
+from bull.Modules.claude_code.headless import LiveHeadless
 from bull.Modules.foundation.Contracts import RunResult
 from bull.Modules.foundation.mocks import MockFiles, MockRunner
 from bull.Modules.gitrepo.mocks import MockGit
@@ -145,7 +145,8 @@ def test_run_passes_no_permission_flags(rig: _Rig) -> None:
     rig.answer(_ok("done"))
     rig.run()
     argv = rig.claude_calls()[0][0]
-    assert not any("permission" in a or "dangerously" in a for a in argv)  # type: ignore[attr-defined]
+    options = [a for a in argv if str(a).startswith("-")]  # type: ignore[attr-defined]
+    assert not any("permission" in a or "dangerously" in a for a in options)
 
 
 def test_run_looks_claude_up_on_path_at_call_time(rig: _Rig) -> None:

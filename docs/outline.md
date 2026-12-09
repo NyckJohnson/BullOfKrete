@@ -4441,7 +4441,7 @@ the `python_service` stack.)
 
 ### claude_code
 - Purpose: the provider seam's one implementation: everything specific to Claude Code.
-- Depends on: foundation, settings, usage, stacks, hooks, plugin_text, night
+- Depends on: foundation, gitrepo, settings, usage, stacks, hooks, plugin_text, night
 - Note: stacks is used for its contract only, for `CheckItem`; night (feature night-run) for its
   contract only, for `HeadlessLauncher` and `SessionRun`. headless.py is a new unit (feature
   night-run); the contract does not change.
@@ -5337,3 +5337,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-08: feature night-run, mergequeue coverage triage — an unparseable queue lock file that vanishes before its modification time is read counts as no lock — auto-approved (defensive)
 - 2026-12-09: feature night-run, night unit 4 review — the night checks usage on each app's own sample only (`Usage.check()`, no write into the app folder); it no longer looks for a newer sample in other apps. Known gap: an app's own weekly figure can be days old and miss other apps' use (bounded by `night.max_fixes` and a usage-limit error ending the night; merging uses no AI). A temporary fix: the queued feature usage-log (one cross-app record of usage samples) replaces it, and the night will read its usage from that — human decided
 - 2026-12-09: feature night-run, night coverage triage — bad input fails cleanly and writes nothing (HOME unset, unreadable plist reinstalled, wrong-typed settings, malformed night.json / seen.json / record / trunk backlog.json / `queue run --json` output, after_merge that can't split or start → exit -1, non-ISO `BULL_NIGHT_STOP`, naive stop time read as local, record without `app` outside `.bull/run/night`, bare summary detail) — auto-approved (defensive)
+- 2026-12-09: feature night-run, claude_code unit 4 — claude_code depends on gitrepo (contract only, for the `Git` that `LiveHeadless` takes, as its Construction line already said); clerical fix to the Depends on line, no behavior or contract change
