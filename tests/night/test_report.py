@@ -271,6 +271,100 @@ def test_unseen_line_returns_for_a_newer_record_after_seen(rig: Rig) -> None:
     assert line is not None and line.startswith("Night 2026-12-09:")
 
 
+# summary_line
+
+
+def test_summary_line_is_none_without_records(rig: Rig) -> None:
+    assert rig.reports.summary_line(rig.app()) is None
+
+
+def test_summary_line_counts_merged_fixed_and_waiting_without_the_tail(
+    rig: Rig,
+) -> None:
+    app = rig.app()
+    rig.write(
+        app,
+        record(
+            merged=[merged("a"), merged("b")],
+            fixed=["b"],
+            waiting=[{"slug": "c", "outcome": "asks", "detail": []}],
+        ),
+    )
+    assert rig.reports.summary_line(app) == (
+        "Night 2026-12-08: 2 merged, 1 fixed, 1 waiting"
+    )
+
+
+def test_summary_line_is_the_unseen_line_up_to_its_tail(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(app, record(merged=[merged("a")]))
+    unseen = rig.reports.unseen_line(app)
+    assert unseen is not None
+    assert unseen.split(" \u2014 ")[0] == rig.reports.summary_line(app)
+
+
+def test_summary_line_stays_the_same_after_mark_seen(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(app, record(merged=[merged("a")]))
+    before = rig.reports.summary_line(app)
+    rig.reports.mark_seen(app)
+    assert rig.reports.unseen_line(app) is None
+    assert rig.reports.summary_line(app) == before
+    assert before == "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting"
+
+
+def test_summary_line_says_trunk_not_moved(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(
+        app,
+        record(
+            main_moved=False,
+            main_reason="main moved during the night",
+            merged=[merged("a")],
+        ),
+    )
+    assert rig.reports.summary_line(app) == (
+        "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting, trunk not moved"
+    )
+
+
+def test_summary_line_says_missed(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(app, record(outcome="missed", main_moved=False, reason="started at 7"))
+    assert rig.reports.summary_line(app) == (
+        "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting, missed"
+    )
+
+
+def test_summary_line_says_skipped_with_the_reason(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(
+        app,
+        record(outcome="skipped", main_moved=False, reason="a session is running"),
+    )
+    assert rig.reports.summary_line(app) == (
+        "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting, skipped: a session is running"
+    )
+
+
+def test_summary_line_uses_the_newest_record_after_seen(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(app, record("2026-12-08"))
+    rig.reports.mark_seen(app)
+    rig.write(app, record("2026-12-09"))
+    assert rig.reports.summary_line(app) == (
+        "Night 2026-12-09: 0 merged, 0 fixed, 0 waiting"
+    )
+
+
+def test_summary_line_raises_for_a_malformed_record(rig: Rig) -> None:
+    app = rig.app()
+    rig.night(app).mkdir(parents=True)
+    (rig.night(app) / "2026-12-08.json").write_text("{oops")
+    with pytest.raises(FileFormatError):
+        rig.reports.summary_line(app)
+
+
 # mark_seen
 
 
