@@ -106,12 +106,14 @@ class MockHeadlessLauncher(HeadlessLauncher):
 class MockNightReports(NightReports):
     """One app with an unseen record; each answer (or error) can be set.
 
-    `mark_seen` clears `line` and drops that app's `summary` entry.
+    `mark_seen` clears `line` and drops that app's `summary` entry; `summary_line`
+    keeps answering `brief` (the unseen line without its tail) while there is a record.
     """
 
     def __init__(self) -> None:
         self.record: NightRecord | None = sample_record()
         self.line: str | None = SAMPLE_LINE
+        self.brief: str = SAMPLE_LINE.split(" — ")[0]
         self.summary: list[str] = [
             f"pomodoro: {SAMPLE_LINE}",
             (
@@ -134,6 +136,11 @@ class MockNightReports(NightReports):
     def unseen_line(self, app: Path) -> str | None:
         self._record("unseen_line", app)
         return self.line
+
+    def summary_line(self, app: Path) -> str | None:
+        self._record("summary_line", app)
+        # Seen or not: only a missing record makes it None.
+        return None if self.record is None else self.brief
 
     def mark_seen(self, app: Path) -> str | None:
         self._record("mark_seen", app)
