@@ -1611,11 +1611,7 @@
     }
   ],
   "parked": null,
-  "pause": {
-    "reason": "5-hour usage at 85% after stack_fixture unit 1 tests",
-    "since": "2026-12-09T19:57:43.223330Z",
-    "unit": "stack_fixture unit 1"
-  },
+  "pause": null,
   "plan": null,
   "stage": 6,
   "tweak": null,
