@@ -702,7 +702,7 @@ In the user config folder, next to apps.json; machine-local. `{format: 1, apps: 
 
 ### Night record (`.bull/run/night/<name>.json`) and report (`.bull/run/night/<name>.md`)
 `<name>` is the night's date `YYYY-MM-DD` (local), `-2`, `-3`, … for another run the same day.
-`{format: 1, name, started: time, finished: time|null, outcome: "ran"|"nothing-queued"|"missed"|
+`{format: 1, name, app: str (absolute path; missing → the app the file sits in), started: time, finished: time|null, outcome: "ran"|"nothing-queued"|"missed"|
 "skipped", reason: str, night_branch: str|null, main_moved: bool, main_reason: str, merged:
 list[{slug, sha, tag}], fixed: list[str], fixes_used: int, waiting: list[{slug, outcome:
 "failed"|"conflict"|"held"|"asks", detail: list[str]}], questions: list[{slug, text}], session:

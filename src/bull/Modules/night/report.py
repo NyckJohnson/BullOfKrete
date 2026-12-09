@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from pathlib import Path
 
-from bull.Modules.foundation.Contracts import Files, Layouts
-from bull.Modules.night.Contracts import NightRecord, NightReports
+from bull.Modules.foundation.Contracts import FileFormatError, Files, Layouts
+from bull.Modules.night.Contracts import (
+    NightOutcome,
+    NightRecord,
+    NightReports,
+    SessionOutcome,
+)
+from bull.Modules.night.record import read_record
+
+_FORMAT = 1
+_SEEN = "seen.json"
+_SHORT_SHA = 7
 
 
 class LiveNightReports(NightReports):
@@ -16,19 +28,169 @@ class LiveNightReports(NightReports):
         self._files = files
 
     def latest(self, app: Path) -> NightRecord | None:
-        raise NotImplementedError(f"{type(self).__name__}.latest (feature night-run)")
+        """The newest record (by `started`) in the app's night folder, or None.
+
+        Raises `FileFormatError` naming a record that doesn't parse.
+        """
+        folder = self._folder(app)
+        if not folder.is_dir():
+            return None
+        records = [
+            read_record(self._files, path)
+            for path in sorted(folder.glob("*.json"))
+            if path.name != _SEEN
+        ]
+        if not records:
+            return None
+        newest = max(records, key=lambda r: r.started)
+        return newest if newest.app == app else _with_app(newest, app)
 
     def unseen_line(self, app: Path) -> str | None:
-        raise NotImplementedError(
-            f"{type(self).__name__}.unseen_line (feature night-run)"
-        )
+        """The one-line summary of the latest record when it is not marked seen, else None."""
+        record = self.latest(app)
+        if record is None or record.name == self._seen(app):
+            return None
+        return _line(record)
 
     def mark_seen(self, app: Path) -> str | None:
-        raise NotImplementedError(
-            f"{type(self).__name__}.mark_seen (feature night-run)"
-        )
+        """Mark the latest record seen (`seen.json`); its name, or None when there is none."""
+        record = self.latest(app)
+        if record is None:
+            return None
+        text = json.dumps({"format": _FORMAT, "seen": record.name}) + "\n"
+        self._files.write_atomic(self._folder(app) / _SEEN, text)
+        return record.name
 
     def machine_summary(self) -> list[str]:
-        raise NotImplementedError(
-            f"{type(self).__name__}.machine_summary (feature night-run)"
+        """`<folder>: <unseen line>` for each app in the night list with an unseen record."""
+        lines: list[str] = []
+        for app in self._night_list():
+            line = self.unseen_line(app)
+            if line is not None:
+                lines.append(f"{app.name}: {line}")
+        return lines
+
+    def _folder(self, app: Path) -> Path:
+        return self._layouts.at(app).run_dir / "night"
+
+    def _seen(self, app: Path) -> str | None:
+        path = self._folder(app) / _SEEN
+        data = self._files.read_json(path)
+        if data is None:
+            return None
+        seen = data.get("seen") if isinstance(data, dict) else None
+        if not isinstance(seen, str):
+            raise FileFormatError(
+                f"{path} is not a seen marker", "fix or delete the file"
+            )
+        return seen
+
+    def _night_list(self) -> list[Path]:
+        path = self._layouts.user_config_dir() / "night.json"
+        data = self._files.read_json(path)
+        if data is None:
+            return []
+        apps = data.get("apps") if isinstance(data, dict) else None
+        if not isinstance(apps, list) or not all(isinstance(a, str) for a in apps):
+            raise FileFormatError(
+                f"{path} is not a night list", "fix or delete the file"
+            )
+        return [Path(a) for a in apps]
+
+
+def _with_app(record: NightRecord, app: Path) -> NightRecord:
+    return replace(record, app=app)
+
+
+def _line(record: NightRecord) -> str:
+    """`Night <name>: <n> merged, <m> fixed, <k> waiting[, …] — <where>; <how to clear>`."""
+    parts = [
+        f"{len(record.merged)} merged",
+        f"{len(record.fixed)} fixed",
+        f"{len(record.waiting)} waiting",
+    ]
+    if record.outcome is NightOutcome.RAN and not record.main_moved:
+        parts.append("trunk not moved")
+    elif record.outcome is NightOutcome.MISSED:
+        parts.append("missed")
+    elif record.outcome is NightOutcome.SKIPPED:
+        parts.append(f"skipped: {record.reason}")
+    return (
+        f"Night {record.name}: {', '.join(parts)}"
+        f" — `.bull/run/night/{record.name}.md`; `bull night seen` when read"
+    )
+
+
+def render_report(record: NightRecord) -> str:
+    """The Markdown report of a night record; sections with nothing in them are left out."""
+    out: list[str] = [f"# Night {record.name}: {record.app.name}", ""]
+    outcome = f"Outcome: {record.outcome.value}"
+    if record.reason:
+        outcome += f" ({record.reason})"
+    out += [outcome, ""]
+
+    if record.merged:
+        out += ["## Merged", ""]
+        for m in record.merged:
+            tag = f"`{m.tag}`" if m.tag else "not tagged: the trunk not moved"
+            out.append(f"- {m.slug} `{m.sha[:_SHORT_SHA]}`: {tag}")
+        out.append("")
+
+    if record.fixed or record.fixes_used:
+        out += ["## Fixed", ""]
+        out += [f"- {slug}" for slug in record.fixed]
+        out += ["", f"Fix sessions used: {record.fixes_used}", ""]
+
+    if record.outcome is NightOutcome.RAN or record.main_reason:
+        if record.main_moved:
+            out += ["The trunk moved to the night's merges.", ""]
+        else:
+            why = f": {record.main_reason}" if record.main_reason else ""
+            out += [f"The trunk was not moved{why}.", ""]
+
+    if record.waiting:
+        out += ["## Waiting", ""]
+        for w in record.waiting:
+            out.append(f"- {w.slug} ({w.outcome}); run `bull queue fix {w.slug}`")
+            out += [f"  - {d}" for d in w.detail]
+        out.append("")
+
+    if record.questions:
+        out += ["## Questions", ""]
+        for q in record.questions:
+            out += [f"### {q.slug}", "", q.text, ""]
+
+    if record.session is not None:
+        out += [f"Session: {_session(record.session.outcome)}", ""]
+        if record.session.detail:
+            out += [record.session.detail, ""]
+
+    if record.worktree_kept is not None:
+        path = record.worktree_kept
+        kept = (
+            f"The night's worktree was kept at `{path}`: remove it with "
+            f"`git worktree remove {path}` once you have kept what you need."
         )
+        out += [kept, ""]
+
+    if record.after_merge is not None:
+        am = record.after_merge
+        out += [
+            f"After merge: `{' '.join(am.argv)}` exited with {am.exit_code}.",
+            "",
+            "````text",
+            am.output,
+            "````",
+            "",
+        ]
+
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def _session(outcome: SessionOutcome) -> str:
+    return {
+        SessionOutcome.FINISHED: "finished",
+        SessionOutcome.USAGE_LIMIT: "stopped: usage limit",
+        SessionOutcome.CUT_OFF: "cut off at the stop hour",
+        SessionOutcome.FAILED: "failed",
+    }[outcome]
