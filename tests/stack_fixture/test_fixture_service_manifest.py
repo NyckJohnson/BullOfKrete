@@ -130,3 +130,7 @@ def test_guide_files_are_non_empty_and_finished(name: str) -> None:
 
 def test_manifest_has_no_tweak_glob(stack: Stack) -> None:
     assert tuple(stack.manifest.tweak_glob) == ()
+
+
+def test_manifest_declares_no_prepare_step(stack: Stack) -> None:
+    assert stack.manifest.gates.prepare is None

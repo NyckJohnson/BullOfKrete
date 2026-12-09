@@ -156,3 +156,9 @@ def test_screen_builder_rules_limit_tweak_mode_to_views() -> None:
     section = _screen_builder_section()
     assert "MODE: tweak" in section
     assert "only" in section.lower()
+
+
+def test_manifest_declares_prepare_step_invoking_the_fixture_tool(stack: Stack) -> None:
+    argv = stack.manifest.gates.prepare
+    assert argv is not None
+    assert _step_of(tuple(argv)) == "prepare"
