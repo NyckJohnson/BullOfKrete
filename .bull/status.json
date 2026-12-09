@@ -1,6 +1,12 @@
 {
   "adoption": null,
-  "approvals": [],
+  "approvals": [
+    {
+      "module": "night",
+      "note": "NightReports.summary_line(app) for status --json night.line \u2014 approved by Nicholas Johnson",
+      "time": "2026-12-09T18:08:00.755359Z"
+    }
+  ],
   "checkpoints": [
     "outline-approved",
     "setup",
