@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from bull.Modules.claude_code.headless import LiveHeadless
-from bull.Modules.foundation.Contracts import RunResult
+from bull.Modules.foundation.Contracts import RunResult, ToolMissing
 from bull.Modules.foundation.mocks import MockFiles, MockRunner
 from bull.Modules.gitrepo.mocks import MockGit
 from bull.Modules.night.Contracts import SessionOutcome
@@ -217,3 +217,70 @@ def test_unparseable_output_fails(rig: _Rig) -> None:
 def test_empty_output_with_exit_zero_fails(rig: _Rig) -> None:
     rig.answer("")
     assert rig.run().outcome is SessionOutcome.FAILED
+
+
+# ---- run: the session's own failure never raises ----
+
+
+def test_claude_not_on_path_fails_without_starting_a_process(rig: _Rig) -> None:
+    del rig.runner.tools["claude"]
+    out = rig.run()
+    assert out.outcome is SessionOutcome.FAILED
+    assert rig.claude_calls() == []
+    assert not rig.runner.spawned
+
+
+def test_runner_raising_tool_missing_fails_instead_of_raising(rig: _Rig) -> None:
+    def boom(*args: object, **kwargs: object) -> RunResult:
+        raise ToolMissing("claude is not installed")
+
+    rig.runner.run = boom  # type: ignore[method-assign]
+    out = rig.run()
+    assert out.outcome is SessionOutcome.FAILED
+    assert "claude" in out.detail
+
+
+# ---- prepare: the info/exclude entry ----
+
+
+@pytest.mark.parametrize("pad", ["", "  "])
+def test_prepare_does_not_duplicate_an_existing_exclude_entry(
+    rig: _Rig, pad: str
+) -> None:
+    rig.files.texts[rig.app / LOCAL] = "{}\n"
+    rig.ignored(False)
+    rig.headless.prepare(rig.app, rig.worktree)  # writes the entry once
+    (entry,) = [
+        line for line in rig.exclude_lines() if line.strip().lstrip("/") == LOCAL
+    ]
+    path = rig.git.git_dir / "info" / "exclude"
+    rig.files.texts[path] = pad + entry + pad + "\n"
+    rig.headless.prepare(rig.app, rig.worktree)
+    entries = [
+        line for line in rig.exclude_lines() if line.strip().lstrip("/") == LOCAL
+    ]
+    assert len(entries) == 1
+
+
+def test_prepare_appends_entry_on_its_own_line_after_unterminated_text(
+    rig: _Rig,
+) -> None:
+    rig.files.texts[rig.app / LOCAL] = "{}\n"
+    rig.files.texts[rig.git.git_dir / "info" / "exclude"] = "*.log"
+    rig.ignored(False)
+    rig.headless.prepare(rig.app, rig.worktree)
+    lines = rig.exclude_lines()
+    assert lines[0] == "*.log"
+    assert len(lines) == 2
+    assert lines[1].strip().lstrip("/") == LOCAL
+
+
+def test_prepare_treats_a_git_error_from_check_ignore_as_not_ignored(
+    rig: _Rig,
+) -> None:
+    rig.files.texts[rig.app / LOCAL] = "{}\n"
+    rig.runner.results["git"] = RunResult(
+        argv=("git",), returncode=128, stdout="", stderr="fatal: error", seconds=0.0
+    )
+    rig.headless.prepare(rig.app, rig.worktree)
+    assert any(line.strip().lstrip("/") == LOCAL for line in rig.exclude_lines())
