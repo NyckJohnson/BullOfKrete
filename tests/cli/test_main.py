@@ -60,10 +60,28 @@ class _Wiring:
     ) -> None:
         for name, run in self.commands.runs.items():
             parser = commands.add_parser(name)
+            if name == "night":
+                self._register_night(parser, run)
+                continue
             parser.add_argument("rest", nargs="*")
             parser.add_argument("--json", action="store_true")
             parser.add_argument("--app")
             parser.set_defaults(run=self._recording(name, run))
+
+    def _register_night(self, parser: argparse.ArgumentParser, run: _Run) -> None:
+        """Mirror the real night parser: options, then sub-commands under `night_command`."""
+        parser.add_argument("--app")
+        parser.add_argument("--scheduled", action="store_true")
+        parser.set_defaults(run=self._recording("night", run))
+        leaves = parser.add_subparsers(dest="night_command")
+        report = leaves.add_parser("report")
+        report.add_argument("--json", action="store_true")
+        for leaf in ("seen", "budget"):
+            leaves.add_parser(leaf)
+        for leaf in ("fix", "merge", "ask"):
+            leaves.add_parser(leaf).add_argument("slug")
+        for sub in leaves.choices.values():
+            sub.set_defaults(run=self._recording("night", run))
 
     def _recording(self, name: str, run: _Run) -> _Run:
         def wrapped(args: argparse.Namespace, out: TextIO) -> int:
@@ -282,9 +300,7 @@ def test_night_and_night_report_do_not_load_settings_in_an_app(
     assert wiring.settings_loader.calls == []  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize(
-    "argv", [["night", "budget"], ["night", "seen"], ["night", "seen", "--json"]]
-)
+@pytest.mark.parametrize("argv", [["night", "budget"], ["night", "seen"]])
 def test_the_other_night_commands_check_formats_and_settings_in_an_app(
     argv: list[str],
 ) -> None:
