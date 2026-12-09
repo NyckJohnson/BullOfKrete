@@ -441,14 +441,14 @@ class LiveNight(Night):
         try:
             data: object = json.loads(res.stdout)
         except json.JSONDecodeError as e:
-            raise NightError(
-                f"`bull queue run` exited {res.returncode} without its results: "
-                f"{_tail(res.stderr, 5) or e.msg}"
-            ) from e
+            raise _unreadable_queue_run(res.returncode, res.stderr, "no JSON") from e
         results = data.get("results") if isinstance(data, dict) else None
         if not isinstance(results, list):
-            raise NightError("`bull queue run` printed no results")
-        return [_result(item) for item in results]
+            raise _unreadable_queue_run(res.returncode, res.stderr, "no results list")
+        try:
+            return [_result(item) for item in results]
+        except _BadResult as e:
+            raise _unreadable_queue_run(res.returncode, res.stderr, str(e)) from e
 
     def _session(
         self,
@@ -585,10 +585,26 @@ def _tail(text: str, n: int) -> str:
     return " | ".join(text.strip().splitlines()[-n:])
 
 
+class _BadResult(ValueError):
+    """A `queue run --json` result entry that cannot be read; the message says why."""
+
+
+def _unreadable_queue_run(code: int, stderr: str, why: str) -> NightError:
+    """The `NightError` for `queue run --json` output that cannot be read.
+
+    Every unreadable case names the exit code and the last stderr lines, so the night's
+    SKIPPED reason shows what the run said before it failed.
+    """
+    tail = _tail(stderr, 5) or "no stderr"
+    return NightError(
+        f"`bull queue run` exited {code} with unreadable output ({why}): {tail}"
+    )
+
+
 def _result(item: object) -> _Result:
-    """One entry of `queue run --json`; raises `NightError` when it isn't one."""
+    """One entry of `queue run --json`; raises `_BadResult` when it isn't one."""
     if not isinstance(item, dict):
-        raise NightError("`bull queue run` printed a result that is not an object")
+        raise _BadResult("a result that is not an object")
     slug = item.get("slug")
     outcome = item.get("outcome")
     sha = item.get("sha")
@@ -600,7 +616,7 @@ def _result(item: object) -> _Result:
         or not isinstance(detail, list)
         or not all(isinstance(x, str) for x in detail)
     ):
-        raise NightError(f"`bull queue run` printed an unreadable result: {item!r}")
+        raise _BadResult(f"an unreadable result: {item!r}")
     if outcome == _MERGED and sha is None:
-        raise NightError(f"`bull queue run` merged {slug} without a sha")
+        raise _BadResult(f"{slug} merged without a sha")
     return _Result(slug, outcome, sha, tuple(str(x) for x in detail))
