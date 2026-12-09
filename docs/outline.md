@@ -4532,7 +4532,7 @@ the `python_service` stack.)
       <worktree>/.bull/plugin --output-format json` in the worktree, with `env` added to the
       environment; no permission flags, so a call that would prompt is refused, not asked
       (`/bull:night` turns that into a question for the report). Outcome: exit 0 and a result whose
-      `is_error` is false → FINISHED (detail: the result text's last line); the output naming a
+      `is_error` is false → FINISHED (detail: the result text's last line; empty when there is no result text); the output naming a
       usage or rate limit ("usage limit", "rate limit", "limit reached", case-insensitive) →
       USAGE_LIMIT; the timeout passed → the process (and its children) stopped, CUT_OFF; anything
       else → FAILED with the exit code and the last 20 output lines. Never raises for the
@@ -5338,3 +5338,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-09: feature night-run, night unit 4 review — the night checks usage on each app's own sample only (`Usage.check()`, no write into the app folder); it no longer looks for a newer sample in other apps. Known gap: an app's own weekly figure can be days old and miss other apps' use (bounded by `night.max_fixes` and a usage-limit error ending the night; merging uses no AI). A temporary fix: the queued feature usage-log (one cross-app record of usage samples) replaces it, and the night will read its usage from that — human decided
 - 2026-12-09: feature night-run, night coverage triage — bad input fails cleanly and writes nothing (HOME unset, unreadable plist reinstalled, wrong-typed settings, malformed night.json / seen.json / record / trunk backlog.json / `queue run --json` output, after_merge that can't split or start → exit -1, non-ISO `BULL_NIGHT_STOP`, naive stop time read as local, record without `app` outside `.bull/run/night`, bare summary detail) — auto-approved (defensive)
 - 2026-12-09: feature night-run, claude_code unit 4 — claude_code depends on gitrepo (contract only, for the `Git` that `LiveHeadless` takes, as its Construction line already said); clerical fix to the Depends on line, no behavior or contract change
+- 2026-12-09: feature night-run, claude_code coverage triage — a headless session that exits 0 with `is_error` false but no result text (missing or not a string) is FINISHED with an empty detail (human)
