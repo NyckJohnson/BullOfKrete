@@ -12,11 +12,12 @@ from pathlib import Path
 import pytest
 
 from bull.Modules.foundation.Contracts import BullError
-from bull.Modules.gitrepo.Contracts import Worktree
+from bull.Modules.gitrepo.Contracts import GitError, Worktree
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA
 from bull.Modules.night.Contracts import (
     Merged,
     NightOutcome,
+    NightRecord,
     SessionOutcome,
     SessionRun,
     Waiting,
@@ -25,6 +26,7 @@ from bull.Modules.night.record import read_record, write_record
 from bull.Modules.night.report import render_report
 from bull.Modules.status.Contracts import Activity, SessionState
 from bull.Modules.usage.Contracts import UsageCheck, UsageVerdict
+from bull.Modules.usage.mocks import SAMPLE_USAGE, MockUsage
 
 from .rig import BULL, SHA1, SHA2, Rig, result
 
@@ -173,6 +175,37 @@ def test_skips_an_app_whose_settings_are_broken_naming_the_problem(rig: Rig) -> 
     assert "night.hour must be an integer 0-23" in record.reason
 
 
+def test_a_non_bull_folder_with_broken_settings_gets_the_step_one_reason(
+    rig: Rig,
+) -> None:
+    plain = rig.make_app("plain", bull=False)
+    rig.settings[plain].error = BullError("night.hour must be an integer 0-23")
+    record = rig.night.run([plain])[0]
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "bull app" in record.reason
+    assert "night.hour" not in record.reason
+
+
+def test_a_missing_folder_with_broken_settings_gets_the_step_one_reason(
+    rig: Rig,
+) -> None:
+    gone = rig.make_app("gone", exists=False)
+    rig.settings[gone].error = BullError("night.hour must be an integer 0-23")
+    record = rig.night.run([gone])[0]
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "night.hour" not in record.reason
+
+
+def test_an_unaccepted_app_with_broken_settings_gets_the_step_one_reason(
+    rig: Rig,
+) -> None:
+    unfinished = rig.make_app("unfinished", accepted=False)
+    rig.settings[unfinished].error = BullError("night.hour must be an integer 0-23")
+    record = rig.night.run([unfinished])[0]
+    assert "accepted" in record.reason
+    assert "night.hour" not in record.reason
+
+
 def test_a_skipped_app_leaves_its_record(rig: Rig) -> None:
     plain = rig.make_app("plain", bull=False)
     record = rig.night.run([plain])[0]
@@ -197,6 +230,31 @@ def test_unknown_usage_runs_without_a_session_and_says_so(rig: Rig) -> None:
     assert record.outcome is NightOutcome.RAN
     assert [c for c in rig.launcher.calls if c[0] == "run"] == []
     assert "no usage sample: no fixes tried" in render_report(record)
+
+
+def test_only_this_apps_own_usage_is_checked(rig: Rig) -> None:
+    from datetime import timedelta
+
+    other = rig.make_app("other")
+    paused = MockUsage(now=rig.clock.time)
+    paused.sample = replace(
+        SAMPLE_USAGE,
+        time=rig.clock.time + timedelta(minutes=5),
+        five_hour=99.0,
+        five_hour_resets=rig.clock.time + timedelta(hours=2),
+    )
+    rig.usages[other] = paused
+    rig.script([result("alpha", "merged", SHA1)])
+    record = rig.run()
+    assert record.outcome is NightOutcome.RAN
+    assert ("check", ()) in rig.usage.calls
+    assert paused.calls == []
+
+
+def test_the_night_never_writes_a_usage_sample(rig: Rig) -> None:
+    rig.script([result("alpha", "merged", SHA1)])
+    rig.run()
+    assert [c for c in rig.usage.calls if c[0] == "record"] == []
 
 
 def test_ok_usage_does_not_stop_the_night(rig: Rig) -> None:
@@ -721,3 +779,157 @@ def test_a_queue_run_that_raises_skips_the_app_and_releases_the_lock(rig: Rig) -
     assert record.outcome is NightOutcome.SKIPPED
     assert "queue exploded" in record.reason
     assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls
+
+
+# what the night already did stays in the record
+
+
+def noted(record: NightRecord) -> str:
+    """Every place a failure may be noted: the reasons and the rendered report."""
+    return "\n".join([record.reason, record.main_reason, render_report(record)])
+
+
+def test_a_bull_error_after_the_trunk_moved_skips_with_what_was_done_kept(
+    rig: Rig,
+) -> None:
+    rig.git.clean_errors[rig.worktree_path()] = BullError("cannot look at the worktree")
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "cannot look at the worktree" in record.reason
+    assert [m.slug for m in record.merged] == ["alpha"]
+    assert record.main_moved is True
+    assert rig.on_disk() == record
+    assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls
+
+
+def test_a_bull_error_after_the_session_merged_keeps_what_the_session_merged(
+    rig: Rig,
+) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted"), ("gamma", "accepted")])
+    rig.script(
+        [
+            result("alpha", "merged", SHA1),
+            result("beta", "failed", detail=("red",)),
+            result("gamma", "held", detail=("its base beta failed",)),
+        ]
+    )
+    beta_fixed(rig)
+
+    def explode_on_rerun(n: int) -> None:
+        if n == 1:
+            raise BullError("rerun exploded")
+
+    rig.runner.on_queue_run = explode_on_rerun
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "rerun exploded" in record.reason
+    assert [m.slug for m in record.merged] == ["alpha", "beta"]
+    assert record.fixed == ("beta",)
+
+
+def test_a_failing_worktree_removal_keeps_it_and_notes_the_failure(rig: Rig) -> None:
+    rig.git.remove_error = GitError("worktree remove failed: busy")
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.worktree_kept == rig.worktree_path()
+    assert "worktree remove failed: busy" in noted(record)
+    assert [m.slug for m in record.merged] == ["alpha"]
+    assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls
+    assert rig.on_disk() == record
+
+
+def test_a_failing_worktree_removal_does_not_hide_the_earlier_reason(rig: Rig) -> None:
+    from bull.Modules.stacks.Contracts import CheckItem
+
+    rig.stacks.prepared = [CheckItem(False, "npm ci", "no network")]
+    rig.git.remove_error = GitError("worktree remove failed: busy")
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert record.reason.startswith("preparing the checkout failed: npm ci")
+    assert record.worktree_kept == rig.worktree_path()
+    assert "worktree remove failed: busy" in noted(record)
+    assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls
+
+
+def test_a_failing_worktree_removal_after_a_bull_error_keeps_the_error_reason(
+    rig: Rig,
+) -> None:
+    def explode(n: int) -> None:
+        raise BullError("queue exploded")
+
+    rig.runner.on_queue_run = explode
+    rig.git.remove_error = GitError("worktree remove failed: busy")
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "queue exploded" in record.reason
+    assert record.worktree_kept == rig.worktree_path()
+    assert "worktree remove failed: busy" in noted(record)
+
+
+def corrupt_record(rig: Rig) -> None:
+    def effect(path: Path) -> None:
+        path.write_text("{ this is not json")
+
+    rig.launcher.effect = effect
+
+
+def test_a_record_the_session_left_unreadable_is_noted_and_the_night_carries_on(
+    rig: Rig,
+) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [result("alpha", "merged", SHA1), result("beta", "failed", detail=("red",))]
+    )
+    corrupt_record(rig)
+    record = rig.run()
+    assert record.outcome is NightOutcome.RAN
+    assert [m.slug for m in record.merged] == ["alpha"]
+    assert [w.slug for w in record.waiting] == ["beta"]
+    text = noted(record)
+    assert "2026-12-08.json" in text or "unreadable" in text
+
+
+def test_the_night_moves_the_trunk_after_an_unreadable_session_record(rig: Rig) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [result("alpha", "merged", SHA1), result("beta", "failed", detail=("red",))]
+    )
+    corrupt_record(rig)
+    record = rig.run()
+    assert record.main_moved is True
+    assert "feature/alpha/accepted" in rig.git.tag_names
+    assert rig.on_disk() == record
+
+
+def test_one_failing_tag_is_noted_by_name_and_the_other_tags_are_still_made(
+    rig: Rig,
+) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script([result("alpha", "merged", SHA1), result("beta", "merged", SHA2)])
+    rig.git.tag_errors["feature/alpha/accepted"] = GitError("tag failed: locked")
+    record = rig.run()
+    assert record.main_moved is True
+    assert record.outcome is NightOutcome.RAN
+    assert "feature/beta/accepted" in rig.git.tag_names
+    assert "feature/alpha/accepted" not in rig.git.tag_names
+    assert "feature/alpha/accepted" in noted(record)
+    assert [m.slug for m in record.merged] == ["alpha", "beta"]
+
+
+def test_a_failing_first_tag_does_not_stop_the_later_ones(rig: Rig) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted"), ("gamma", "accepted")])
+    rig.script(
+        [
+            result("alpha", "merged", SHA1),
+            result("beta", "merged", SHA2),
+            result("gamma", "merged", "c3" * 20),
+        ]
+    )
+    rig.git.tag_errors["feature/beta/accepted"] = GitError("tag failed: locked")
+    record = rig.run()
+    assert record.main_moved is True
+    assert {"feature/alpha/accepted", "feature/gamma/accepted"} <= set(
+        rig.git.tag_names
+    )
+    assert "feature/beta/accepted" in noted(record)

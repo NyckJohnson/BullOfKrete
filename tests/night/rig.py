@@ -25,7 +25,7 @@ from bull.Modules.foundation.mocks import (
     MockRunner,
     sample_layout,
 )
-from bull.Modules.gitrepo.Contracts import Worktree
+from bull.Modules.gitrepo.Contracts import GitError, Worktree
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA, MockGit
 from bull.Modules.mergequeue.mocks import MockQueueLock
 from bull.Modules.night.Contracts import NightRecord, SessionRun
@@ -133,9 +133,26 @@ class RigGit(MockGit):
     def __init__(self) -> None:
         super().__init__()
         self.clean_paths: dict[Path, bool] = {}
+        self.remove_error: GitError | None = None
+        self.clean_errors: dict[Path, Exception] = {}
+        self.tag_errors: dict[str, GitError] = {}
+
+    def worktree_remove(self, root: Path, path: Path) -> None:
+        if self.remove_error is not None:
+            self.calls.append(("worktree_remove", (root, path)))
+            raise self.remove_error
+        super().worktree_remove(root, path)
+
+    def tag(self, root: Path, name: str, ref: str = "HEAD") -> None:
+        if name in self.tag_errors:
+            self.calls.append(("tag", (root, name, ref)))
+            raise self.tag_errors[name]
+        super().tag(root, name, ref)
 
     def is_clean(self, root: Path) -> bool:
         self.calls.append(("is_clean", (root,)))
+        if root in self.clean_errors:
+            raise self.clean_errors[root]
         return self.clean_paths.get(root, True)
 
     def dirty_paths(self, root: Path) -> list[str]:
@@ -214,6 +231,7 @@ class RigRunner(MockRunner):
         self.queue_calls: list[QueueCall] = []
         self.on_queue_run: Callable[[int], None] | None = None
         self.other: list[tuple[tuple[str, ...], Path]] = []
+        self.other_error: Exception | None = None
 
     def run(
         self,
@@ -231,6 +249,8 @@ class RigRunner(MockRunner):
             if rest[:2] == ("queue", "run"):
                 return self._queue_run(args, cwd, env or {})
         self.other.append((args, cwd))
+        if self.other_error is not None:
+            raise self.other_error
         if args and args[0] in self.results:
             return self.results[args[0]]
         return RunResult(args, 0, "", "", 0.01)
@@ -263,6 +283,7 @@ class Rig:
         self.clock = MockClock(now)
         self.runner = RigRunner(self)
         self.usage = MockUsage(now=now)
+        self.usages: dict[Path, MockUsage] = {}
         self.stacks = MockStackOps()
         self.lock = MockQueueLock()
         self.launcher = EffectLauncher(self.files)
@@ -280,7 +301,7 @@ class Rig:
             runner=self.runner,
             clock=self.clock,
             settings_for=lambda p: self.settings[p],
-            usage_for=lambda p: self.usage,
+            usage_for=lambda p: self.usages.get(p, self.usage),
             store_for=lambda p: self.stores[p],
             session_for=lambda p: self.sessions[p],
             stacks_for=lambda p: self.stacks,
