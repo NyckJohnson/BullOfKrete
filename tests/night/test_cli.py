@@ -298,3 +298,71 @@ def test_ask_refusal_from_the_session_is_raised(
     rig.session.errors["ask"] = BullError("only the night run uses this")
     with pytest.raises(BullError, match="only the night run"):
         rig.run("ask", "export-csv")
+
+
+# --- night merge output (coverage triage) --------------------------------------------------
+
+
+def test_merge_of_an_empty_run_says_the_queue_is_empty(rig: Rig) -> None:
+    rig.session.merge_run = QueueRun(())
+    code, text = rig.run("merge", "dark-mode")
+    assert code == 0
+    assert text.strip() == "The merge queue is empty."
+
+
+def test_merge_prints_a_failed_entry_with_its_detail(
+    rig: Rig,
+) -> None:
+    rig.session.merge_run = QueueRun(
+        (
+            EntryResult(
+                "export-csv",
+                Outcome.FAILED,
+                "queue/2026-12-08/export-csv",
+                None,
+                ("tests: 2 failed", "branch feature/export-csv/main is missing"),
+            ),
+        )
+    )
+    _, text = rig.run("merge", "export-csv")
+    assert "failed export-csv" in text
+    assert "queue/2026-12-08/export-csv" in text
+    assert "tests: 2 failed" in text
+    assert "branch feature/export-csv/main is missing" in text
+
+
+def test_merge_prints_a_conflict_entry_with_its_paths(rig: Rig) -> None:
+    rig.session.merge_run = QueueRun(
+        (
+            EntryResult(
+                "dark-mode",
+                Outcome.CONFLICT,
+                None,
+                None,
+                ("src/a.py", "src/b.py"),
+            ),
+        )
+    )
+    _, text = rig.run("merge", "dark-mode")
+    assert "conflict dark-mode" in text
+    assert "src/a.py" in text and "src/b.py" in text
+
+
+def test_merge_prints_a_held_entry_with_its_reason(rig: Rig) -> None:
+    rig.session.merge_run = QueueRun(
+        (EntryResult("reset", Outcome.HELD, None, None, ("waits for dark-mode",)),)
+    )
+    _, text = rig.run("merge", "reset")
+    assert "held reset: waits for dark-mode" in text
+
+
+def test_merge_ends_with_how_many_merged_and_how_many_are_left(rig: Rig) -> None:
+    rig.session.merge_run = QueueRun(
+        (
+            EntryResult("a", Outcome.MERGED, "queue/x/a", "ab" * 20, ()),
+            EntryResult("b", Outcome.FAILED, "queue/x/b", None, ("tests: 1 failed",)),
+            EntryResult("c", Outcome.HELD, None, None, ("waits for b",)),
+        )
+    )
+    _, text = rig.run("merge", "a")
+    assert text.strip().splitlines()[-1] == "1 merged, 2 left in the queue"

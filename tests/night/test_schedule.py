@@ -357,3 +357,64 @@ def test_show_changes_nothing(rig: Rig) -> None:
     assert rig.bootstraps() == 1
     assert os.path.exists(rig.plist)
     assert len([c for c in rig.runner.calls if c[0] == "run"]) <= calls
+
+
+def test_on_installs_the_job_again_when_the_app_is_listed_but_no_plist_exists(
+    rig: Rig,
+) -> None:
+    app = rig.make_app("tally")
+    rig.schedule.on(app)
+    rig.plist.unlink()
+    info = rig.schedule.on(app)
+    assert info.installed is True
+    assert rig.plist.exists()
+    assert rig.bootstraps() == 2
+    assert rig.listed() == [str(app)]
+
+
+# --- coverage triage: defensive cases ------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", ["night.hour", "night.stop_at"])
+@pytest.mark.parametrize("bad", ["six", None, 2.5, ["1"]])
+def test_show_with_a_wrong_typed_night_setting_is_an_error(
+    rig: Rig, key: str, bad: object
+) -> None:
+    rig.settings.values[key] = bad
+    with pytest.raises(NightError):
+        rig.schedule.show()
+
+
+@pytest.mark.parametrize("bad", ["six", None, ["1"]])
+def test_on_with_a_wrong_typed_hour_is_an_error_and_writes_nothing(
+    rig: Rig, bad: object
+) -> None:
+    rig.settings.values["night.hour"] = bad
+    with pytest.raises(NightError):
+        rig.schedule.on(rig.make_app("tally"))
+    assert not rig.night_json.exists()
+    assert not rig.plist.exists()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        '"apps"',
+        '{"format": 1}',
+        '{"format": 1, "apps": "tally"}',
+        '{"format": 1, "apps": [1, 2]}',
+    ],
+)
+def test_a_night_list_that_is_not_a_night_list_is_a_format_error(
+    rig: Rig, text: str
+) -> None:
+    from bull.Modules.foundation.Contracts import FileFormatError
+
+    rig.night_json.parent.mkdir(parents=True, exist_ok=True)
+    rig.night_json.write_text(text)
+    with pytest.raises(FileFormatError, match="night.json"):
+        rig.schedule.show()
+    with pytest.raises(FileFormatError, match="night.json"):
+        rig.schedule.on(rig.make_app("tally"))
+    assert rig.night_json.read_text() == text

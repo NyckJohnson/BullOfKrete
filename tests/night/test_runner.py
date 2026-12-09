@@ -950,3 +950,175 @@ def test_a_failing_first_tag_does_not_stop_the_later_ones(rig: Rig) -> None:
         rig.git.tag_names
     )
     assert "feature/beta/accepted" in noted(record)
+
+
+# coverage triage: missed behaviors
+
+
+def test_a_trunk_without_a_backlog_file_is_nothing_and_makes_no_worktree(
+    rig: Rig,
+) -> None:
+    for key in [k for k in rig.git.files_at if k[1] == ".bull/backlog.json"]:
+        del rig.git.files_at[key]
+    record = rig.run()
+    assert record.outcome is NightOutcome.NOTHING
+    assert rig.called("worktree_add") == []
+    assert rig.runner.queue_calls == []
+
+
+def test_a_repeated_queue_run_replaces_a_waiting_entry_without_duplicating_it(
+    rig: Rig,
+) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted"), ("gamma", "accepted")])
+    rig.script(
+        [
+            result("alpha", "merged", SHA1),
+            result("beta", "failed", detail=("red",)),
+            result("gamma", "held", detail=("its base beta failed",)),
+        ],
+        [result("gamma", "failed", detail=("still red",))],
+    )
+    beta_fixed(rig)
+    record = rig.run()
+    assert len(rig.runner.queue_calls) == 2
+    assert record.waiting == (Waiting("gamma", "failed", ("still red",)),)
+
+
+def test_a_session_record_that_went_missing_is_noted_and_the_night_carries_on(
+    rig: Rig,
+) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [result("alpha", "merged", SHA1), result("beta", "failed", detail=("red",))]
+    )
+    rig.launcher.effect = lambda path: path.unlink()
+    record = rig.run()
+    assert record.outcome is NightOutcome.RAN
+    assert [m.slug for m in record.merged] == ["alpha"]
+    assert [w.slug for w in record.waiting] == ["beta"]
+    assert record.main_moved is True
+    assert "2026-12-08.json" in noted(record) or "unreadable" in noted(record)
+
+
+# coverage triage: defensive cases
+
+
+def two_entries(rig: Rig) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [result("alpha", "merged", SHA1), result("beta", "failed", detail=("red",))]
+    )
+
+
+@pytest.mark.parametrize(
+    "key,bad",
+    [
+        ("base_branch", 5),
+        ("night.hour", "one"),
+        ("night.stop_at", "six"),
+        ("night.max_fixes", "three"),
+        ("night.after_merge", 5),
+    ],
+)
+def test_a_wrong_typed_setting_skips_the_app_with_the_error(
+    rig: Rig, key: str, bad: object
+) -> None:
+    rig.settings[rig.app].values[key] = bad
+    two_entries(rig)
+    record = rig.run(scheduled=True)
+    assert record.outcome is NightOutcome.SKIPPED
+    assert record.reason != ""
+    assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls or (
+        rig.lock.calls == []
+    )
+
+
+def set_backlog(rig: Rig, text: str) -> None:
+    for key in [k for k in rig.git.files_at if k[1] == ".bull/backlog.json"]:
+        rig.git.files_at[key] = text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{not json",
+        "[]",
+        '{"format": 1}',
+        '{"format": 1, "items": "alpha"}',
+        '{"format": 1, "items": ["alpha"]}',
+    ],
+)
+def test_a_trunk_backlog_that_is_not_a_backlog_skips_the_app_naming_it(
+    rig: Rig, text: str
+) -> None:
+    set_backlog(rig, text)
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "main:.bull/backlog.json" in record.reason
+    assert rig.called("worktree_add") == []
+
+
+def raw_queue_output(rig: Rig, stdout: str, code: int = 0, stderr: str = "") -> None:
+    from bull.Modules.foundation.Contracts import RunResult
+
+    def answer(args: tuple[str, ...], cwd: Path, env: object) -> RunResult:
+        return RunResult(args, code, stdout, stderr, 0.01)
+
+    rig.runner._queue_run = answer  # type: ignore[method-assign,assignment]
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        "not json at all",
+        "",
+        "[]",
+        "{}",
+        '{"results": "none"}',
+        '{"results": ["alpha"]}',
+        '{"results": [{"slug": "alpha"}]}',
+        '{"results": [{"slug": "alpha", "outcome": "merged", "sha": null, "detail": []}]}',
+    ],
+)
+def test_a_queue_run_output_that_cannot_be_read_skips_with_exit_code_and_stderr(
+    rig: Rig, stdout: str
+) -> None:
+    raw_queue_output(rig, stdout, code=7, stderr="first\nsecond\nboom: it broke")
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "7" in record.reason
+    assert "boom: it broke" in record.reason
+    assert record.merged == ()
+    assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls
+
+
+@pytest.mark.parametrize("command", ['uv "tool install', "   "])
+def test_an_after_merge_that_cannot_be_used_is_minus_one_and_the_night_carries_on(
+    rig: Rig, command: str
+) -> None:
+    rig.settings[rig.app].values["night.after_merge"] = command
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.after_merge is not None
+    assert record.after_merge.exit_code == -1
+    assert record.after_merge.output != ""
+    assert rig.runner.other == []
+    assert record.outcome is NightOutcome.RAN
+    assert record.main_moved is True
+    assert record.finished is not None
+
+
+def test_an_after_merge_that_cannot_start_is_minus_one_with_the_reason(
+    rig: Rig,
+) -> None:
+    error = BullError("cannot start uv")
+    rig.settings[rig.app].values["night.after_merge"] = "uv tool install ."
+    rig.runner.other_error = error
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.after_merge is not None
+    assert record.after_merge.exit_code == -1
+    assert "uv" in record.after_merge.output
+    assert record.outcome is NightOutcome.RAN
+    assert record.main_moved is True
+    assert "feature/alpha/accepted" in rig.git.tag_names

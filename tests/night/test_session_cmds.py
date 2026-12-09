@@ -417,3 +417,62 @@ def test_ask_leaves_the_branch_in_the_queue(rig: Rig) -> None:
     on_feature_branch(rig)
     rig.session.ask("beta", QUESTION)
     assert rig.queue.calls == []
+
+
+# --- coverage triage: defensive cases ------------------------------------------------------
+
+
+@pytest.fixture
+def new_york_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    yield  # type: ignore[misc]
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("bad", ["tomorrow", "6", "2026-13-45T99:00:00"])
+def test_budget_with_a_stop_time_that_is_not_iso_is_an_error(
+    rig: Rig, bad: str
+) -> None:
+    rig.env["BULL_NIGHT_STOP"] = bad
+    with pytest.raises(NightError):
+        rig.make().budget()
+
+
+@pytest.mark.usefixtures("new_york_clock")
+def test_budget_reads_a_stop_time_without_a_timezone_as_local_time(rig: Rig) -> None:
+    # the clock says 03:00 UTC = 22:00 the evening before in New York
+    rig.env["BULL_NIGHT_STOP"] = "2026-12-07T23:00:00"
+    assert rig.make().budget() is None
+    rig.env["BULL_NIGHT_STOP"] = "2026-12-07T21:00:00"
+    assert rig.make().budget() == "the night's stop hour has come"
+
+
+@pytest.mark.parametrize("bad", ["three", ("3",)])
+def test_budget_with_a_wrong_typed_max_fixes_is_an_error(
+    tmp_path: Path, bad: object
+) -> None:
+    rig = Rig(tmp_path)
+    rig.settings.values["night.max_fixes"] = bad
+    with pytest.raises(NightError):
+        rig.session.budget()
+
+
+def test_ask_with_a_wrong_typed_base_branch_is_an_error_and_changes_nothing(
+    rig: Rig,
+) -> None:
+    rig.settings.values["base_branch"] = 7
+    with pytest.raises(NightError):
+        rig.session.ask("beta", "a question")
+    assert rig.saved().questions == ()
+
+
+def test_a_missing_record_file_is_a_format_error(rig: Rig) -> None:
+    from bull.Modules.foundation.Contracts import FileFormatError
+
+    rig.record_path.unlink()
+    with pytest.raises(FileFormatError):
+        rig.session.budget()

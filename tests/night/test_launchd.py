@@ -240,3 +240,41 @@ def test_failing_launchctl_is_an_error_carrying_its_output(rig: Rig) -> None:
     with pytest.raises(NightError) as caught:
         rig.schedule.on(rig.make_app("tally"))
     assert "Input/output error" in caught.value.message
+
+
+# --- coverage triage: defensive cases ------------------------------------------------------
+
+
+def _without_home(rig: Rig, home: str | None) -> LiveQueueSchedule:
+    env = {"PATH": "/usr/bin:/bin"}
+    if home is not None:
+        env["HOME"] = home
+    return LiveQueueSchedule(
+        DiskLayouts(rig.base),
+        DiskFiles(),
+        rig.settings,  # type: ignore[arg-type]
+        Launchd(rig.runner, DiskFiles(), env, BULL),
+    )
+
+
+@pytest.mark.parametrize("home", [None, ""])
+def test_on_without_home_is_an_error_and_writes_nothing(
+    rig: Rig, home: str | None
+) -> None:
+    schedule = _without_home(rig, home)
+    with pytest.raises(NightError) as caught:
+        schedule.on(rig.make_app("tally"))
+    assert caught.value.message == "HOME is not set"
+    assert not (rig.base / "config" / "night.json").exists()
+    assert rig.launchctl() == []
+
+
+def test_an_unreadable_plist_counts_as_not_installed_and_on_installs_it_again(
+    rig: Rig,
+) -> None:
+    app = rig.make_app("tally")
+    rig.schedule.on(app)
+    rig.plist_path.write_bytes(b"\x00 this is not a plist")
+    rig.schedule.on(app)
+    assert len(rig.verbs("bootstrap")) == 2
+    assert rig.plist()["Label"] == "bull.night"

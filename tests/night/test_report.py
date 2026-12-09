@@ -463,3 +463,58 @@ def test_report_leaves_out_empty_sections() -> None:
     text = render_report(rec())
     for word in ("Waiting", "Questions", "worktree remove"):
         assert word not in text
+
+
+# coverage triage
+
+
+def test_latest_returns_a_record_whose_stored_app_differs_with_the_app_asked_about(
+    rig: Rig,
+) -> None:
+    app = rig.app()
+    rig.write(app, record("2026-12-08", app="/somewhere/else/entirely"))
+    latest = rig.reports.latest(app)
+    assert latest is not None
+    assert latest.app == app
+
+
+@pytest.mark.parametrize(
+    "text",
+    ['{"format": 1}', '{"format": 1, "seen": 5}', '{"format": 1, "seen": null}', "[]"],
+)
+def test_a_seen_file_without_a_string_seen_is_a_format_error_naming_it(
+    rig: Rig, text: str
+) -> None:
+    app = rig.app()
+    rig.write(app, record())
+    (rig.night(app) / "seen.json").write_text(text)
+    with pytest.raises(FileFormatError, match="seen.json"):
+        rig.reports.unseen_line(app)
+
+
+def test_a_seen_file_that_is_not_json_is_a_format_error_naming_it(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(app, record())
+    (rig.night(app) / "seen.json").write_text("{oops")
+    with pytest.raises(FileFormatError, match="seen.json"):
+        rig.reports.unseen_line(app)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[]", '{"format": 1}', '{"format": 1, "apps": "a"}', '{"format": 1, "apps": [3]}'],
+)
+def test_a_night_list_that_is_not_a_night_list_is_a_format_error_in_the_summary(
+    rig: Rig, text: str
+) -> None:
+    cfg = rig.base / "config"
+    cfg.mkdir(exist_ok=True)
+    (cfg / "night.json").write_text(text)
+    with pytest.raises(FileFormatError, match="night.json"):
+        rig.reports.machine_summary()
+
+
+def test_report_waiting_detail_without_a_gate_prefix_is_printed_as_is() -> None:
+    w = Waiting("export-csv", "failed", ("branch feature/export-csv/main is missing",))
+    text = render_report(rec(waiting=(w,)))
+    assert "branch feature/export-csv/main is missing" in text

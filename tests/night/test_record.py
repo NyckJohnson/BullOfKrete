@@ -364,3 +364,99 @@ def test_record_name_ignores_other_days(tmp_path: Path) -> None:
     folder.mkdir()
     (folder / "2026-12-07.json").write_text("{}")
     assert record_name(folder, date(2026, 12, 8)) == "2026-12-08"
+
+
+# coverage triage
+
+
+def test_a_missing_record_file_is_a_format_error_naming_it(tmp_path: Path) -> None:
+    path = tmp_path / "2026-12-08.json"
+    with pytest.raises(FileFormatError) as e:
+        read_record(DiskFiles(), path)
+    assert "2026-12-08.json" in str(e.value)
+
+
+def test_read_record_keeps_the_app_a_record_names(app: Path, tmp_path: Path) -> None:
+    other = tmp_path / "somewhere-else"
+    path = write_record(app, base_json(app=str(other)))
+    assert read_record(DiskFiles(), path).app == other
+
+
+def test_a_record_without_app_takes_the_app_it_sits_in(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(app, base_json())
+    rec = reports.latest(app)
+    assert rec is not None
+    assert rec.app == app
+
+
+def test_a_record_outside_the_night_folder_without_app_takes_the_folder_above(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "scratch" / "records"
+    folder.mkdir(parents=True)
+    path = folder / "2026-12-08.json"
+    path.write_text(json.dumps(base_json()))
+    assert read_record(DiskFiles(), path).app == folder.parent
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("name", 5),
+        ("reason", 3),
+        ("main_moved", "yes"),
+        ("main_reason", None),
+        ("fixes_used", "two"),
+        ("fixed", "a"),
+        ("fixed", [1]),
+        ("merged", {"slug": "a"}),
+        ("merged", ["a"]),
+        ("merged", [{"slug": "a", "sha": 1, "tag": "t"}]),
+        ("waiting", "x"),
+        ("waiting", [{"slug": "a", "outcome": "failed", "detail": "no"}]),
+        ("questions", [{"slug": "a"}]),
+        ("night_branch", 4),
+        ("worktree_kept", 4),
+        ("session", "finished"),
+        ("session", {"outcome": "finished", "detail": 3}),
+        ("after_merge", {"argv": "make", "exit_code": 0, "output": ""}),
+        ("after_merge", {"argv": ["make"], "exit_code": "0", "output": ""}),
+        ("outcome", 7),
+    ],
+)
+def test_a_record_field_of_the_wrong_type_is_a_format_error_naming_the_file(
+    app: Path, reports: LiveNightReports, field: str, value: object
+) -> None:
+    path = write_record(app, base_json(**{field: value}))
+    with pytest.raises(FileFormatError) as e:
+        reports.latest(app)
+    assert path.name in str(e.value)
+
+
+@pytest.mark.parametrize("field", ["started", "finished"])
+@pytest.mark.parametrize("bad", ["yesterday", "2026-13-40T99:00:00Z", 12, ""])
+def test_a_record_time_that_is_not_iso_is_a_format_error(
+    app: Path, reports: LiveNightReports, field: str, bad: object
+) -> None:
+    path = write_record(app, base_json(**{field: bad}))
+    with pytest.raises(FileFormatError) as e:
+        reports.latest(app)
+    assert path.name in str(e.value)
+
+
+def test_a_record_with_an_unknown_session_outcome_is_a_format_error(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(app, base_json(session={"outcome": "exploded", "detail": ""}))
+    with pytest.raises(FileFormatError):
+        reports.latest(app)
+
+
+def test_a_set_aside_feature_of_the_wrong_shape_is_a_format_error(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(app, base_json(set_aside="beta"))
+    with pytest.raises(FileFormatError):
+        reports.latest(app)
