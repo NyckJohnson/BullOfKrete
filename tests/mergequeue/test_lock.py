@@ -269,3 +269,160 @@ def test_acquire_refuses_on_an_unparseable_lock_and_names_the_file(rig: Rig) -> 
     assert "bull-queue.lock" in e.value.fix
     assert str(rig.path) in e.value.fix
     assert rig.path.read_text() == "garbage"
+
+
+class FirstReadMissingFiles(DiskFiles):
+    """Reads as if there were no file on the first read, then reads the disk."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def read_text(self, path: Path) -> str | None:
+        self.reads += 1
+        return None if self.reads == 1 else super().read_text(path)
+
+    def read_json(self, path: Path) -> object | None:
+        self.reads += 1
+        return None if self.reads == 1 else super().read_json(path)
+
+
+class NeverReadsFiles(DiskFiles):
+    """Every read finds nothing, whatever is on disk."""
+
+    def read_text(self, path: Path) -> str | None:
+        return None
+
+    def read_json(self, path: Path) -> object | None:
+        return None
+
+
+class GarbageFiles(DiskFiles):
+    """Every read returns garbage, whether or not the file exists."""
+
+    def read_text(self, path: Path) -> str | None:
+        return "garbage {{"
+
+    def read_json(self, path: Path) -> object | None:
+        raise ValueError("garbage")
+
+
+def _with_files(rig: Rig, files: Files) -> LiveQueueLock:
+    return LiveQueueLock(
+        rig.git,
+        files,
+        MockClock(NOW),
+        rig.env,
+        lambda pid: pid in rig.alive,
+        rig.host,
+    )
+
+
+def test_acquire_losing_the_create_race_names_the_winner(rig: Rig) -> None:
+    rig.seed(token="winner", holder="night", pid=4242)
+    rig.alive.add(4242)
+    before = rig.path.read_text()
+    lock = _with_files(rig, FirstReadMissingFiles())
+    with pytest.raises(QueueLockedError) as e:
+        lock.acquire(rig.root, "queue run")
+    assert "a night run is merging (since " in e.value.message
+    assert "pid 4242)" in e.value.message
+    assert rig.path.read_text() == before
+
+
+def test_acquire_refuses_when_the_lock_is_released_between_create_and_reread(
+    rig: Rig,
+) -> None:
+    rig.seed(token="gone", pid=4242)
+    rig.alive.add(4242)
+    lock = _with_files(rig, NeverReadsFiles())
+    with pytest.raises(QueueLockedError) as e:
+        lock.acquire(rig.root, "queue run")
+    assert e.value.message == "the queue lock was taken and released by another run"
+    assert e.value.fix == "try again"
+
+
+def test_an_unparseable_lock_that_vanishes_before_its_mtime_is_no_lock(
+    rig: Rig,
+) -> None:
+    lock = _with_files(rig, GarbageFiles())
+    assert not rig.path.exists()
+    assert lock.holder(rig.root) is None
+
+
+def test_acquire_treats_a_vanished_unparseable_lock_as_no_lock(rig: Rig) -> None:
+    lock = _with_files(rig, GarbageFiles())
+    token = lock.acquire(rig.root, "queue run")
+    assert token
+    assert rig.data()["token"] == token
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[1]",
+        json.dumps(
+            {
+                "format": 1,
+                "holder": "night",
+                "pid": 1,
+                "host": HOST,
+                "since": "2026-12-08T01:00:00+00:00",
+            }
+        ),
+        json.dumps(
+            {
+                "format": 1,
+                "token": "t",
+                "holder": "night",
+                "pid": "12",
+                "host": HOST,
+                "since": "2026-12-08T01:00:00+00:00",
+            }
+        ),
+        json.dumps(
+            {
+                "format": 1,
+                "token": "t",
+                "holder": "night",
+                "pid": True,
+                "host": HOST,
+                "since": "2026-12-08T01:00:00+00:00",
+            }
+        ),
+        json.dumps(
+            {
+                "format": 1,
+                "token": "t",
+                "holder": "night",
+                "pid": 1,
+                "since": "2026-12-08T01:00:00+00:00",
+            }
+        ),
+        json.dumps(
+            {
+                "format": 1,
+                "token": "t",
+                "holder": "night",
+                "pid": 1,
+                "host": HOST,
+                "since": "yesterday",
+            }
+        ),
+    ],
+    ids=["not-an-object", "no-token", "pid-string", "pid-bool", "no-host", "bad-since"],
+)
+def test_malformed_lock_content_counts_as_held_with_unknown_holder(
+    rig: Rig, content: str
+) -> None:
+    rig.alive.update({1, 12})
+    rig.path.write_text(content)
+    mtime = datetime(2026, 12, 7, 23, 0, tzinfo=UTC)
+    os.utime(rig.path, (mtime.timestamp(), mtime.timestamp()))
+    info = rig.lock.holder(rig.root)
+    assert info is not None
+    assert info.holder == "unknown"
+    assert abs(info.since - mtime) < timedelta(seconds=2)
+    with pytest.raises(QueueLockedError) as e:
+        rig.lock.acquire(rig.root, "queue run")
+    assert str(rig.path) in e.value.fix
+    assert rig.path.read_text() == content
