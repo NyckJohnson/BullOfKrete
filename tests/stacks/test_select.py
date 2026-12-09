@@ -1114,6 +1114,26 @@ def test_prepare_checkout_fix_is_the_last_twenty_output_lines(tmp_path: Path) ->
     assert lines == [f"line {n}" for n in range(11, 31)]
 
 
+def test_prepare_checkout_fix_keeps_stdout_and_stderr_on_separate_lines(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path)
+    rig.runner.results[PYTHON] = RunResult((PYTHON,), 1, "a\nb", "c\n", 0.1)
+    (item,) = rig.ops().prepare_checkout(rig.app)
+    assert item.fix.splitlines() == ["a", "b", "c"]
+
+
+def test_prepare_checkout_fix_tail_spans_stdout_and_stderr(tmp_path: Path) -> None:
+    rig = PrepareRig(tmp_path)
+    out = "".join(f"out {n}\n" for n in range(1, 16))
+    err = "".join(f"err {n}\n" for n in range(1, 11))
+    rig.runner.results[PYTHON] = RunResult((PYTHON,), 1, out, err, 0.1)
+    (item,) = rig.ops().prepare_checkout(rig.app)
+    assert item.fix.splitlines() == [f"out {n}" for n in range(6, 16)] + [
+        f"err {n}" for n in range(1, 11)
+    ]
+
+
 def test_prepare_checkout_a_passing_step_has_no_fix(tmp_path: Path) -> None:
     rig = PrepareRig(tmp_path)
     rig.runner.results[PYTHON] = RunResult((PYTHON,), 0, "prepared\n", "", 0.1)
