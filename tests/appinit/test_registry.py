@@ -18,6 +18,7 @@ from bull.Modules.appinit.mocks import MockTmux
 from bull.Modules.appinit.registry import LiveAppRegistry
 from bull.Modules.foundation.Contracts import BullError, FileFormatError, Files
 from bull.Modules.foundation.mocks import MockClock, MockLayouts
+from bull.Modules.night.mocks import SAMPLE_LINE, MockNightReports
 
 NOW = datetime(2026, 11, 20, 9, 30, 0, tzinfo=UTC)
 
@@ -189,6 +190,60 @@ def test_entries_describe_each_registered_folder(s: Setup) -> None:
     assert entry.exists is True
     assert entry.tmux_session == s.tmux.session_name(root)
     assert entry.running is False
+
+
+def night_registry(s: Setup, night: MockNightReports) -> LiveAppRegistry:
+    return LiveAppRegistry(Layouts(s.config), s.files, s.clock, s.tmux, night)
+
+
+def test_entries_carry_the_unseen_night_line_of_an_existing_app(s: Setup) -> None:
+    root = s.folder("tally")
+    s.registry.record(root, AppKind.APP)
+    night = MockNightReports()
+    [entry] = night_registry(s, night).entries()
+    assert entry.night == SAMPLE_LINE
+    assert ("unseen_line", (root,)) in night.calls
+
+
+def test_entries_night_is_none_when_nothing_is_unseen(s: Setup) -> None:
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    night = MockNightReports()
+    night.line = None
+    [entry] = night_registry(s, night).entries()
+    assert entry.night is None
+
+
+def test_entries_night_is_none_for_a_stack_repo(s: Setup) -> None:
+    s.registry.record(s.folder("stacks"), AppKind.STACK)
+    [entry] = night_registry(s, MockNightReports()).entries()
+    assert entry.night is None
+
+
+def test_entries_night_is_none_for_a_missing_folder(s: Setup) -> None:
+    root = s.folder("gone")
+    s.registry.record(root, AppKind.APP)
+    shutil.rmtree(root)
+    [entry] = night_registry(s, MockNightReports()).entries()
+    assert entry.exists is False
+    assert entry.night is None
+
+
+@pytest.mark.parametrize("error", [BullError("cannot read"), OSError("disk")])
+def test_entries_night_is_none_when_reading_the_line_fails(
+    s: Setup, error: Exception
+) -> None:
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    night = MockNightReports()
+    night.errors["unseen_line"] = error
+    [entry] = night_registry(s, night).entries()
+    assert entry.night is None
+    assert entry.name == "tally"
+
+
+def test_entries_night_is_none_without_a_night_argument(s: Setup) -> None:
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    [entry] = s.registry.entries()
+    assert entry.night is None
 
 
 def test_entries_report_a_running_session(s: Setup) -> None:

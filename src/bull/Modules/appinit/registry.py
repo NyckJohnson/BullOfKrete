@@ -20,6 +20,7 @@ from bull.Modules.foundation.Contracts import (
     Files,
     Layouts,
 )
+from bull.Modules.night.Contracts import NightReports
 
 _FILE_NAME = "apps.json"
 _FORMAT = 1
@@ -35,15 +36,25 @@ class _Stored:
 
 
 class LiveAppRegistry(AppRegistry):
-    """`AppRegistry` over `layouts.user_config_dir() / "apps.json"`, written atomically."""
+    """`AppRegistry` over `layouts.user_config_dir() / "apps.json"`, written atomically.
+
+    With `night` given, each existing app's entry carries its unseen night line
+    (feature night-run).
+    """
 
     def __init__(
-        self, layouts: Layouts, files: Files, clock: Clock, tmux: Tmux
+        self,
+        layouts: Layouts,
+        files: Files,
+        clock: Clock,
+        tmux: Tmux,
+        night: NightReports | None = None,
     ) -> None:
         self._layouts = layouts
         self._files = files
         self._clock = clock
         self._tmux = tmux
+        self._night = night
 
     def record(self, root: Path, kind: AppKind) -> bool:
         """Record the resolved `root` with `kind`; True when the file was written."""
@@ -69,14 +80,16 @@ class LiveAppRegistry(AppRegistry):
             path = Path(stored.path)
             session = self._tmux.session_name(path)
             running = self._tmux.available() and self._tmux.running(session)
+            exists = path.is_dir()
             result.append(
                 AppEntry(
                     name=path.name,
                     path=path,
                     kind=stored.kind,
-                    exists=path.is_dir(),
+                    exists=exists,
                     tmux_session=session,
                     running=running,
+                    night=self._night_line(path, stored.kind, exists),
                 )
             )
         result.sort(key=lambda e: (e.name, str(e.path)))
@@ -98,6 +111,19 @@ class LiveAppRegistry(AppRegistry):
                 raise BullError(f"{normalized} is not registered", "see `bull apps`")
             target = resolved
         self._save([entry for entry in stored if entry.path != target])
+
+    def _night_line(self, path: Path, kind: AppKind, exists: bool) -> str | None:
+        """The app's unseen night line (feature night-run).
+
+        None for a stack repo, a missing folder, no `night`, or a read failure
+        (`BullError`/`OSError`), so one unreadable night record never hides the list.
+        """
+        if self._night is None or kind is not AppKind.APP or not exists:
+            return None
+        try:
+            return self._night.unseen_line(path)
+        except (BullError, OSError):
+            return None
 
     @property
     def _file(self) -> Path:

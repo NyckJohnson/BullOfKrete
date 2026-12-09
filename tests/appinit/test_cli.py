@@ -415,6 +415,12 @@ RECIPES = "/Users/sam/code/recipes"
 STACKS = "/Users/sam/code/python_cli_stacks"
 
 
+NIGHT = (
+    "Night 2026-12-08: 2 merged, 1 fixed, 1 waiting"
+    " — `.bull/run/night/2026-12-08.md`; `bull night seen` when read"
+)
+
+
 def _line(out: str, path: str) -> str:
     lines = [ln for ln in out.splitlines() if path in ln]
     assert len(lines) == 1, out
@@ -424,7 +430,7 @@ def _line(out: str, path: str) -> str:
 def test_apps_prints_one_line_per_entry_sorted_by_name(h: Harness) -> None:
     code, out = h.run("apps")
     assert code == 0
-    lines = [ln for ln in out.splitlines() if ln.strip()]
+    lines = [ln for ln in out.splitlines() if ln.strip() and not ln[0].isspace()]
     assert len(lines) == 3
     assert [STACKS in lines[0], RECIPES in lines[1], TALLY in lines[2]] == [True] * 3
 
@@ -475,6 +481,7 @@ def test_apps_json_has_the_public_shape(h: Harness) -> None:
             "exists": True,
             "tmux_session": "bull-python_cli_stacks-0c5d9b",
             "running": False,
+            "night": None,
         },
         {
             "name": "recipes",
@@ -483,6 +490,7 @@ def test_apps_json_has_the_public_shape(h: Harness) -> None:
             "exists": False,
             "tmux_session": "bull-recipes-a71e04",
             "running": False,
+            "night": None,
         },
         {
             "name": "tally",
@@ -491,6 +499,7 @@ def test_apps_json_has_the_public_shape(h: Harness) -> None:
             "exists": True,
             "tmux_session": "bull-tally-3f9a2c",
             "running": True,
+            "night": NIGHT,
         },
     ]
 
@@ -526,3 +535,35 @@ def test_apps_forget_of_an_unregistered_path_raises_the_bull_error(
 def test_apps_forget_leaves_the_other_entries(h: Harness) -> None:
     h.run("apps", "forget", RECIPES)
     assert set(h.registry.kinds) == {Path(TALLY), Path(STACKS)}
+
+
+def test_apps_prints_the_night_line_indented_under_the_apps_line(h: Harness) -> None:
+    _, out = h.run("apps")
+    lines = out.splitlines()
+    i = lines.index(_line(out, TALLY))
+    assert lines[i + 1].startswith((" ", "\t"))
+    assert lines[i + 1].strip() == NIGHT
+
+
+def test_apps_prints_no_night_line_for_entries_without_one(h: Harness) -> None:
+    _, out = h.run("apps")
+    lines = out.splitlines()
+    assert sum("Night" in ln for ln in lines) == 1
+    for path in (STACKS, RECIPES):
+        i = lines.index(_line(out, path))
+        assert i + 1 == len(lines) or not lines[i + 1].startswith((" ", "\t"))
+
+
+def test_apps_without_any_night_lines_prints_only_the_app_lines(h: Harness) -> None:
+    h.registry.nights.clear()
+    _, out = h.run("apps")
+    assert len([ln for ln in out.splitlines() if ln.strip()]) == 3
+    assert "Night" not in out
+
+
+def test_apps_json_night_is_null_when_there_is_none(h: Harness) -> None:
+    h.registry.nights.clear()
+    _, out = h.run("apps", "--json")
+    data = json.loads(out)
+    assert data["schema_version"] == 1
+    assert all(a["night"] is None for a in data["apps"])
