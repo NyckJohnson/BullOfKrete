@@ -233,6 +233,61 @@ def test_apps_runs_outside_an_app() -> None:
     assert [name for name, _ in wiring.commands.ran] == ["apps"]
 
 
+_NIGHT_UNCHECKED = [["night"], ["night", "report"], ["night", "report", "--json"]]
+
+
+@pytest.mark.parametrize("argv", _NIGHT_UNCHECKED)
+def test_night_and_night_report_run_in_a_broken_app_without_the_checks(
+    argv: list[str],
+) -> None:
+    wiring = _make(("night",), loader=_FailingSettings(ConfigError("broken settings")))
+    wiring.formats.found = 0
+
+    code = main(argv, wiring=wiring)
+
+    assert code == 0
+    assert _calls(wiring, "check") == []
+    assert [name for name, _ in wiring.commands.ran] == ["night"]
+
+
+@pytest.mark.parametrize("argv", _NIGHT_UNCHECKED)
+def test_night_and_night_report_run_outside_an_app_without_the_checks(
+    argv: list[str],
+) -> None:
+    wiring = _make(("night",), in_app=False)
+
+    code = main(argv, wiring=wiring)
+
+    assert code == 0
+    assert _calls(wiring, "check") == []
+    assert wiring.settings_loader.calls == []  # type: ignore[attr-defined]
+    assert [name for name, _ in wiring.commands.ran] == ["night"]
+
+
+@pytest.mark.parametrize("argv", _NIGHT_UNCHECKED)
+def test_night_and_night_report_do_not_load_settings_in_an_app(
+    argv: list[str],
+) -> None:
+    wiring = _make(("night",))
+
+    main(argv, wiring=wiring)
+
+    assert wiring.settings_loader.calls == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("argv", [["night", "budget"], ["night", "seen"]])
+def test_the_other_night_commands_check_formats_and_settings_in_an_app(
+    argv: list[str],
+) -> None:
+    wiring = _make(("night",))
+
+    code = main(argv, wiring=wiring)
+
+    assert code == 0
+    assert len(_calls(wiring, "check")) == 1
+    assert len(wiring.settings_loader.calls) == 1  # type: ignore[attr-defined]
+
+
 @pytest.mark.parametrize("kind", ["human-reply", "stop"])
 def test_a_failing_gui_hook_exits_0_with_details_on_stderr(
     kind: str, capsys: pytest.CaptureFixture[str]
