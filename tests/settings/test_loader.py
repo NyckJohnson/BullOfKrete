@@ -424,3 +424,39 @@ def test_a_stack_bool_given_a_string_or_int_is_a_problem(env: Env, bad: str) -> 
     [problem] = env.problems()
     assert problem.key == "verbose"
     assert "verbose must be true or false" in problem.message
+
+
+# --- night.hour is user-only (feature night-run) ----------------------------
+
+
+def test_the_user_file_may_set_night_hour(env: Env) -> None:
+    env.user("night.hour = 3\n")
+    assert env.load().get("night.hour") == 3  # type: ignore[attr-defined]
+
+
+def test_night_hour_in_the_app_file_is_a_layer_problem_naming_key_and_file(
+    env: Env,
+) -> None:
+    path = env.app_file("format = 1\nnight.hour = 3\n")
+    [problem] = env.problems()
+    assert (problem.file, problem.line, problem.key) == (path, 2, "night.hour")
+
+
+def test_night_hour_in_a_part_file_is_a_layer_problem_naming_key_and_file(
+    env: Env,
+) -> None:
+    env.stacks["python_cli"] = stack_with()
+    env.app_file("format = 1\n")
+    path = env.part("api", 'format = 1\nstack = "python_cli"\nnight.hour = 3\n')
+    [problem] = env.problems()
+    assert (problem.file, problem.key) == (path, "night.hour")
+
+
+def test_night_hour_in_the_app_file_raises_a_config_error_naming_key_and_file(
+    env: Env,
+) -> None:
+    path = env.app_file("format = 1\nnight.hour = 3\n")
+    with pytest.raises(ConfigError) as info:
+        env.load()
+    assert "night.hour" in info.value.message
+    assert str(path) in info.value.message

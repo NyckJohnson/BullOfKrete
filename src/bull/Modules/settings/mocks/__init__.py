@@ -168,16 +168,14 @@ class MockSettings(Settings):
     ) -> Resolved:
         self.calls.append(("set", (key, raw, layer, part)))
         setting = self._setting(key)
-        if layer not in setting.layers or layer in (Layer.BULL, Layer.STACK):
+        # BULL, STACK and ENV are not file layers: set never writes them.
+        not_files = (Layer.BULL, Layer.STACK, Layer.ENV)
+        if layer not in setting.layers or layer in not_files:
             raise BullError(
                 f"{key} can't be set in the {layer.value} layer",
                 "allowed: "
                 + ", ".join(
-                    sorted(
-                        lay.value
-                        for lay in setting.layers
-                        if lay not in (Layer.BULL, Layer.STACK)
-                    )
+                    sorted(lay.value for lay in setting.layers if lay not in not_files)
                 ),
             )
         if layer is Layer.PART and part is None:

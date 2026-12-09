@@ -289,3 +289,26 @@ def test_mock_show_reports_the_same_source_as_set_for_the_part_layer() -> None:
     set_source = mock.set("max_attempts", "2", layer=Layer.PART, part="p").source
     shown = {r.key: r for r in mock.show(part="p")}["max_attempts"]
     assert shown.source == set_source
+
+
+# --- ENV is not a file layer ------------------------------------------------
+
+
+def test_mock_set_refuses_the_env_layer_for_every_setting() -> None:
+    samples = {
+        "base_branch": "x",
+        "review_mode": "split",
+        "max_attempts": "2",
+        "max_files_per_unit": "2",
+        "usage.pause_5h": "50",
+        "usage.pause_weekly": "50",
+        "models.reviewer": "opus",
+    }
+    mock = MockSettings()
+    before = {r.key: (r.value, r.layer) for r in mock.show()}
+    for setting in mock.schema():
+        with pytest.raises(BullError):
+            mock.set(setting.key, samples[setting.key], layer=Layer.ENV)
+        with pytest.raises(BullError):
+            mock.set(setting.key, samples[setting.key], layer=Layer.ENV, part="p")
+    assert {r.key: (r.value, r.layer) for r in mock.show()} == before

@@ -121,17 +121,17 @@
         "not_in_spec": 0,
         "time": "2026-11-23T21:27:49.843480Z"
       },
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py"
           ],
           "kind": "code",
           "number": 1,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -141,7 +141,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -152,7 +152,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "pending"
+          "state": "done"
         }
       ]
     },

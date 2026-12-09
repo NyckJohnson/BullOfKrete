@@ -276,3 +276,69 @@ def test_parse_int_without_bounds_says_must_be_an_integer() -> None:
     with pytest.raises(BullError) as info:
         parse_value(setting, "abc")
     assert info.value.message == "n must be an integer"
+
+
+def test_night_hour_is_an_int_0_to_23_defaulting_to_1_in_the_user_file_only() -> None:
+    s = _get("night.hour")
+    assert s.type is SettingType.INT
+    assert s.default == 1
+    assert (s.minimum, s.maximum) == (0, 23)
+    assert _file_layers(s) == {Layer.USER}
+    assert s.description == "Hour the night run starts (launchd job, machine-wide)"
+
+
+def test_night_stop_at_is_an_int_0_to_23_defaulting_to_6_for_user_and_app() -> None:
+    s = _get("night.stop_at")
+    assert s.type is SettingType.INT
+    assert s.default == 6
+    assert (s.minimum, s.maximum) == (0, 23)
+    assert _file_layers(s) == {Layer.USER, Layer.APP}
+    assert s.description == "No new night work starts at or after this hour"
+
+
+def test_night_max_fixes_is_an_int_from_0_defaulting_to_3_for_user_and_app() -> None:
+    s = _get("night.max_fixes")
+    assert s.type is SettingType.INT
+    assert s.default == 3
+    assert s.minimum == 0
+    assert s.maximum is None
+    assert _file_layers(s) == {Layer.USER, Layer.APP}
+    assert s.description == "Failed branches the night session may fix per app"
+
+
+def test_night_after_merge_is_a_str_without_default_in_the_app_file_only() -> None:
+    s = _get("night.after_merge")
+    assert s.type is SettingType.STR
+    assert s.default is None
+    assert _file_layers(s) == {Layer.APP}
+    assert s.description == "Command run once after a night moved the trunk"
+
+
+@pytest.mark.parametrize("key", ["night.hour", "night.stop_at"])
+def test_night_hours_accept_the_bounds_0_and_23(key: str) -> None:
+    assert parse_value(_get(key), "0") == 0
+    assert parse_value(_get(key), "23") == 23
+
+
+@pytest.mark.parametrize("key", ["night.hour", "night.stop_at"])
+@pytest.mark.parametrize("raw", ["-1", "24", "abc"])
+def test_night_hours_reject_values_outside_0_to_23(key: str, raw: str) -> None:
+    with pytest.raises(BullError) as err:
+        parse_value(_get(key), raw)
+    assert key in err.value.message
+    assert "0" in err.value.message and "23" in err.value.message
+
+
+def test_night_max_fixes_accepts_zero_and_rejects_negative() -> None:
+    s = _get("night.max_fixes")
+    assert parse_value(s, "0") == 0
+    with pytest.raises(BullError) as err:
+        parse_value(s, "-1")
+    assert err.value.message == "night.max_fixes must be an integer ≥ 0"
+
+
+def test_night_after_merge_parses_as_plain_text() -> None:
+    s = _get("night.after_merge")
+    assert parse_value(s, "uv tool install --reinstall .") == (
+        "uv tool install --reinstall ."
+    )

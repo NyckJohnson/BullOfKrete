@@ -49,8 +49,10 @@ def allowed_files(setting: Setting) -> str:
 class LiveSettings(Settings):
     """Settings over the bull defaults, the stack layers and the user, app and part files.
 
-    Layer order (later wins): bull default → stack → user → app → part. The stack layer is the
-    part's stack when the part file names one, else the app file's stack.
+    Layer order (later wins): bull default → stack → user → app → part → environment. The
+    stack layer is the part's stack when the part file names one, else the app file's stack.
+    `environment` holds the values the loader took from environment variables (layer `ENV`,
+    no source); it is never written by `set`.
     """
 
     def __init__(
@@ -62,6 +64,7 @@ class LiveSettings(Settings):
         parts_dir: Path | None,
         app_stack: StackLayer | None,
         part_stacks: Mapping[str, StackLayer],
+        environment: Mapping[str, SettingValue] | None = None,
     ) -> None:
         self._user = user
         self._app = app
@@ -69,6 +72,7 @@ class LiveSettings(Settings):
         self._parts_dir = parts_dir
         self._app_stack = app_stack
         self._part_stacks = dict(part_stacks)
+        self._environment = dict(environment or {})
         self._stack_schema = stack_schema([app_stack, *part_stacks.values()])
 
     # --- Settings -------------------------------------------------------------
@@ -90,6 +94,7 @@ class LiveSettings(Settings):
         stack = self._stack_for(part)
         if stack is not None:
             keys.update(stack.values)
+        keys.update(self._environment)
         for layer_file in self._files(part):
             keys.update(layer_file.values)
         found = (self._resolve(self._setting(key), part) for key in sorted(keys))
@@ -155,6 +160,8 @@ class LiveSettings(Settings):
                 resolved = Resolved(
                     key, layer_file.values[key], layer_file.layer, layer_file.path
                 )
+        if key in self._environment:
+            resolved = Resolved(key, self._environment[key], Layer.ENV, None)
         return resolved
 
     def _target(self, layer: Layer, part: str | None) -> LayerFile:

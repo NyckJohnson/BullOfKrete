@@ -37,7 +37,7 @@ def test_layer_values_match_the_spec() -> None:
         "USER": "user",
         "APP": "app",
         "PART": "part",
-        "ENV": "environment",  # signature updated (feature night-run)
+        "ENV": "environment",
     }
 
 
@@ -48,7 +48,7 @@ def test_layers_are_declared_in_precedence_order_lowest_first() -> None:
         Layer.USER,
         Layer.APP,
         Layer.PART,
-        Layer.ENV,  # signature updated (feature night-run)
+        Layer.ENV,
     ]
 
 
