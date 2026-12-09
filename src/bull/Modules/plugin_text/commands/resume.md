@@ -16,6 +16,9 @@ In an app, follow these steps:
 1. **Read the state.** Run `bull status` and `git log --oneline -15`, and read the memo's build
    order in `docs/outline.md`. Trust these over your memory of earlier sessions or anything in this
    conversation.
+   If `bull status` shows an unseen night report, handle it before anything else: tell the human
+   what the night did, take its questions to them as **Asking the human** says, and run
+   `bull night seen` once they have read it.
 2. **Check usage.** Run `bull status usage-check`. If it reports `PAUSE`, tell the human when usage
    resets and stop.
 3. **Uncommitted changes.** If `git status` shows any, the step that made them was interrupted. Run
