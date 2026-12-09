@@ -143,6 +143,24 @@ def test_app_entry_fields_are_in_the_contract_order() -> None:
     ]
 
 
+def test_app_entry_night_defaults_to_none() -> None:
+    e = AppEntry("tally", Path("/x/tally"), AppKind.APP, True, "s", False)
+    assert e.night is None
+
+
+def test_app_entry_holds_an_explicit_night_line() -> None:
+    e = AppEntry(
+        "tally", Path("/x/tally"), AppKind.APP, True, "s", False, night="Night: ok"
+    )
+    assert e.night == "Night: ok"
+
+
+def test_app_entry_night_is_the_last_field_with_a_none_default() -> None:
+    last = dataclasses.fields(AppEntry)[-1]
+    assert last.name == "night"
+    assert last.default is None
+
+
 def test_doctor_report_optional_defaults_to_empty() -> None:
     assert DoctorReport((_OK,), ()).optional == ()
 

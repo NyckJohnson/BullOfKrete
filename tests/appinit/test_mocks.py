@@ -232,3 +232,23 @@ def test_mock_app_registry_records_its_calls() -> None:
     r.entries()
     assert r.calls[0] == ("record", (Path("/n/x"), AppKind.APP))
     assert r.calls[1] == ("entries", ())
+
+
+def test_mock_app_registry_entry_carries_the_unseen_night_line_of_its_app() -> None:
+    r = MockAppRegistry()
+    (entry,) = [e for e in r.entries() if e.name == "tally"]
+    assert entry.night is not None
+    assert entry.night.startswith("Night ")
+
+
+def test_mock_app_registry_entry_without_a_night_record_has_no_night_line() -> None:
+    r = MockAppRegistry()
+    (entry,) = [e for e in r.entries() if e.name == "recipes"]
+    assert entry.night is None
+
+
+def test_mock_app_registry_newly_recorded_app_has_no_night_line() -> None:
+    r = MockAppRegistry()
+    r.record(Path("/n/fresh_app"), AppKind.APP)
+    (entry,) = [e for e in r.entries() if e.path == Path("/n/fresh_app")]
+    assert entry.night is None
