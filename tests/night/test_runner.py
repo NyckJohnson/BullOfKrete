@@ -7,6 +7,7 @@ test_worktree.py. The rig (rig.py) holds the real temporary folders and the fake
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -428,6 +429,22 @@ def test_a_wrapped_window_times_out_one_hour_after_the_stop_hour(rig: Rig) -> No
     rig.run(scheduled=True)
     run = next(c for c in rig.launcher.calls if c[0] == "run")
     assert run[1][3] == 6 * 3600.0  # 23:00 to 05:00
+
+
+def test_a_scheduled_session_gets_the_stop_time_in_its_environment(rig: Rig) -> None:
+    rig.at(3, 0)
+    failed_night(rig)
+    rig.run(scheduled=True)
+    run = next(c for c in rig.launcher.calls if c[0] == "run")
+    stop = datetime.fromisoformat(run[1][2]["BULL_NIGHT_STOP"])
+    assert stop.replace(tzinfo=None) == datetime(2026, 12, 8, 6, 0)
+
+
+def test_a_session_by_hand_has_no_stop_time(rig: Rig) -> None:
+    failed_night(rig)
+    rig.run()
+    run = next(c for c in rig.launcher.calls if c[0] == "run")
+    assert "BULL_NIGHT_STOP" not in run[1][2]
 
 
 def test_a_session_by_hand_times_out_after_five_hours(rig: Rig) -> None:

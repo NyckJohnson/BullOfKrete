@@ -6,19 +6,20 @@ temporary folder.
 
 Shapes chosen here: the trunk is `settings.get("base_branch")` (inside a night that is the night
 branch); the work is committed and switched in `app.root`; whether the feature is active comes
-from `StatusStore.load()`; the backlog item goes back to `accepted` by rewriting
-`app.backlog_file` (state `active` -> `accepted`).
+from `StatusStore.load()`; the backlog item goes back to `accepted` through
+`Backlog.set_state(slug, ItemState.ACCEPTED)`; the stop time is `BULL_NIGHT_STOP` (ISO).
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from bull.Modules.features.Contracts import ItemState
+from bull.Modules.features.mocks import MockBacklog
 from bull.Modules.foundation.mocks import MockClock, sample_layout
 from bull.Modules.mergequeue.Contracts import EntryResult, FixResult, Outcome, QueueRun
 from bull.Modules.mergequeue.mocks import MockMergeQueue
@@ -71,6 +72,7 @@ class Rig:
         self.git = RigGit()
         self.git.branches.add(TRUNK)
         self.queue = LoggedQueue(self.git)
+        self.backlog = MockBacklog()
         self.record_path = self.tmp / "records" / "2026-12-08.json"
         self.env: dict[str, str] = {"BULL_NIGHT_RECORD": str(self.record_path)}
         self.save(self.record())
@@ -86,6 +88,7 @@ class Rig:
             self.store,
             self.queue,
             self.git,
+            self.backlog,
         )
 
     def record(self, **over: object) -> NightRecord:
@@ -116,28 +119,6 @@ class Rig:
 
     def saved(self) -> NightRecord:
         return read_record(self.files, self.record_path)
-
-    def backlog(self, state: str) -> None:
-        item = {
-            "slug": "beta",
-            "title": "beta",
-            "description": "",
-            "state": state,
-            "added": "2026-12-01T09:00:00Z",
-            "brief": "docs/features/beta.md",
-            "base": None,
-            "tweak": False,
-        }
-        self.files.write_atomic(
-            self.app.backlog_file, json.dumps({"format": 1, "items": [item]})
-        )
-
-    def backlog_state(self) -> str:
-        text = self.files.read_text(self.app.backlog_file)
-        assert text is not None
-        state = json.loads(text)["items"][0]["state"]
-        assert isinstance(state, str)
-        return state
 
     def commits(self) -> list[str]:
         return [str(a[1]) for n, a in self.git.calls if n == "commit_all"]
@@ -201,6 +182,32 @@ def test_budget_names_the_configured_cap(tmp_path: Path) -> None:
 def test_budget_stops_when_fixes_exceed_the_cap(rig: Rig) -> None:
     rig.save(rig.record(fixes_used=7))
     assert rig.session.budget() == "the fix cap (3) is reached"
+
+
+def stop_at(rig: Rig, hour: int, minute: int = 0) -> None:
+    rig.env["BULL_NIGHT_STOP"] = datetime(
+        2026, 12, 8, hour, minute, tzinfo=UTC
+    ).isoformat()
+
+
+def test_budget_stops_when_the_stop_time_is_past(rig: Rig) -> None:
+    stop_at(rig, 2)
+    assert rig.make().budget() == "the night's stop hour has come"
+
+
+def test_budget_stops_at_exactly_the_stop_time(rig: Rig) -> None:
+    stop_at(rig, 3)
+    assert rig.make().budget() == "the night's stop hour has come"
+
+
+def test_budget_allows_a_fix_before_the_stop_time(rig: Rig) -> None:
+    stop_at(rig, 6)
+    assert rig.make().budget() is None
+
+
+def test_budget_without_a_stop_time_has_no_stop_even_late(rig: Rig) -> None:
+    rig.clock.time = datetime(2026, 12, 9, 15, 0, 0, tzinfo=UTC)
+    assert rig.make().budget() is None
 
 
 def test_budget_does_not_change_the_record(rig: Rig) -> None:
@@ -360,11 +367,16 @@ def test_ask_makes_no_wip_commit_when_the_branch_is_clean(rig: Rig) -> None:
 def test_ask_ends_the_feature_active_on_the_trunk_and_requeues_it(rig: Rig) -> None:
     on_feature_branch(rig)
     rig.store.status = replace(rig.store.status, feature=BETA)
-    rig.backlog("active")
     rig.session.ask("beta", QUESTION)
     assert "end_feature" in rig.store_names()
     assert rig.store.status.feature is None
-    assert rig.backlog_state() == "accepted"
+    assert ("set_state", ("beta", ItemState.ACCEPTED, None)) in rig.backlog.calls
+
+
+def test_ask_does_not_requeue_when_that_feature_is_not_active(rig: Rig) -> None:
+    on_feature_branch(rig)
+    rig.session.ask("beta", QUESTION)
+    assert not [c for c in rig.backlog.calls if c[0] == "set_state"]
 
 
 def test_ask_does_not_end_a_feature_when_that_feature_is_not_active(rig: Rig) -> None:
