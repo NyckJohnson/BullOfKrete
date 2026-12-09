@@ -1135,4 +1135,4 @@ def test_a_night_list_that_is_not_a_night_list_is_a_format_error_in_the_run(
     rig.files.write_atomic(rig.tmp / "config" / "night.json", text)
     with pytest.raises(FileFormatError, match="night.json") as caught:
         rig.night.run()
-    assert "fix or delete the file" in str(caught.value)
+    assert "fix or delete the file" in f"{caught.value.message} {caught.value.fix}"
