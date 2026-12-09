@@ -30,7 +30,7 @@ SAMPLE_APP = Path("/Users/sam/apps/pomodoro")
 SAMPLE_WORKTREE = Path("/Users/sam/.local/share/bull/night/pomodoro-5e1a9c")
 SAMPLE_SHA = "c4e1a7f9b2d83e6a0f5c9d1b7e4a2f8c6d3b0e91"
 SAMPLE_LINE = (
-    "Night 2026-12-08: 1 merged, 1 fixed, 1 waiting"
+    "Night 2026-12-08: 2 merged, 1 fixed, 1 waiting"
     " — `.bull/run/night/2026-12-08.md`; `bull night seen` when read"
 )
 
@@ -104,7 +104,10 @@ class MockHeadlessLauncher(HeadlessLauncher):
 
 
 class MockNightReports(NightReports):
-    """One app with an unseen record; each answer (or error) can be set."""
+    """One app with an unseen record; each answer (or error) can be set.
+
+    `mark_seen` clears `line` and drops that app's `summary` entry.
+    """
 
     def __init__(self) -> None:
         self.record: NightRecord | None = sample_record()
@@ -134,7 +137,13 @@ class MockNightReports(NightReports):
 
     def mark_seen(self, app: Path) -> str | None:
         self._record("mark_seen", app)
-        return None if self.record is None else self.record.name
+        if self.record is None:
+            return None
+        # Marking seen clears this app's unseen line and its summary entry.
+        self.line = None
+        prefix = f"{app.name}:"
+        self.summary = [entry for entry in self.summary if not entry.startswith(prefix)]
+        return self.record.name
 
     def machine_summary(self) -> list[str]:
         self._record("machine_summary")
