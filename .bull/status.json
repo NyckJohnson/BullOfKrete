@@ -375,7 +375,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "tests"
         },
         {
           "attempts": 1,

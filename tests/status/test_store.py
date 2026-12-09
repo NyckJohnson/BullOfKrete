@@ -1453,3 +1453,123 @@ def test_park_then_unpark_round_trips_on_disk_with_the_real_transitions() -> Non
     assert restored == started
     assert model.status_from_json(env.on_disk()).parked is None
     assert env.on_disk()["feature"]["slug"] == "dark-mode"
+
+
+# --- set_aside_feature and restore_feature (feature night-run) ----------------------------
+
+ASIDE_FEATURE = ActiveFeature(
+    "dark-mode", Track(5, ("outline-approved", "ui-approved")), ("Store",), True
+)
+
+
+def aside_status() -> Status:
+    return replace(accepted(), feature=ASIDE_FEATURE)
+
+
+def test_set_aside_feature_clears_the_feature_and_returns_it_whole() -> None:
+    env = Env()
+    env.seed(aside_status())
+    result = env.store.set_aside_feature()
+    assert result == ASIDE_FEATURE
+    assert result is not None
+    assert result.track == Track(5, ("outline-approved", "ui-approved"))
+    assert result.applied_contracts == ("Store",)
+    assert result.standalone_tweak is True
+    assert env.on_disk()["feature"] is None
+    assert model.status_from_json(env.on_disk()) == accepted()
+    assert len(env.status_writes()) == 1
+    assert whats(env) == ["set_aside_feature"]
+
+
+def test_set_aside_feature_with_no_feature_returns_none_and_writes_nothing() -> None:
+    env = Env()
+    env.seed(accepted())
+    before = env.files.texts[LAYOUT.status_file]
+    assert env.store.set_aside_feature() is None
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_set_aside_feature_is_refused_while_tweak_rounds_are_open() -> None:
+    env = Env()
+    env.seed(replace(aside_status(), tweak=Tweak("abc", "app", ())))
+    before = env.files.texts[LAYOUT.status_file]
+    with pytest.raises(StatusError, match="accept or discard the tweak first"):
+        env.store.set_aside_feature()
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_set_aside_feature_is_refused_while_a_pause_is_recorded() -> None:
+    env = Env()
+    env.seed(replace(aside_status(), pause=Pause("usage", SAMPLE_TIME, None)))
+    before = env.files.texts[LAYOUT.status_file]
+    with pytest.raises(StatusError):
+        env.store.set_aside_feature()
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_set_aside_feature_is_refused_while_an_approval_wait_is_recorded() -> None:
+    env = Env()
+    env.seed(replace(aside_status(), waiting=Waiting("Store", "contract", SAMPLE_TIME)))
+    before = env.files.texts[LAYOUT.status_file]
+    with pytest.raises(StatusError):
+        env.store.set_aside_feature()
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_set_aside_feature_on_a_missing_file_is_refused() -> None:
+    env = Env()
+    with pytest.raises(StatusError) as caught:
+        env.store.set_aside_feature()
+    assert "not a bull app" in caught.value.message
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_restore_feature_sets_the_given_feature_exactly() -> None:
+    env = Env()
+    env.seed(accepted())
+    result = env.store.restore_feature(ASIDE_FEATURE)
+    assert result.feature == ASIDE_FEATURE
+    assert model.status_from_json(env.on_disk()) == aside_status()
+    assert len(env.status_writes()) == 1
+    assert whats(env) == ["restore_feature"]
+
+
+def test_restore_feature_is_refused_when_a_feature_is_active() -> None:
+    env = Env()
+    env.seed(replace(accepted(), feature=PARKED_FEATURE))
+    before = env.files.texts[LAYOUT.status_file]
+    with pytest.raises(StatusError, match="dark-mode is active"):
+        env.store.restore_feature(ASIDE_FEATURE)
+    assert env.files.texts[LAYOUT.status_file] == before
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_restore_feature_on_a_missing_file_is_refused() -> None:
+    env = Env()
+    with pytest.raises(StatusError) as caught:
+        env.store.restore_feature(ASIDE_FEATURE)
+    assert "not a bull app" in caught.value.message
+    assert env.status_writes() == []
+    assert env.events.events == []
+
+
+def test_set_aside_then_restore_round_trips_the_record() -> None:
+    env = Env()
+    env.seed(aside_status())
+    original = env.on_disk()
+    held = env.store.set_aside_feature()
+    assert held is not None
+    restored = env.store.restore_feature(held)
+    assert restored == aside_status()
+    assert env.on_disk() == original
+    assert whats(env) == ["set_aside_feature", "restore_feature"]
