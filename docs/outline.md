@@ -1101,7 +1101,7 @@ the `python_service` stack.)
 - Depends on: foundation
 - Files: Contracts/__init__.py, mocks/__init__.py | schema.py, toml_edit.py | loader.py, settings.py, cli.py
 - Changes (accept-tests-for-defensive-error): schema.py
-- Changes (night-run): Contracts/__init__.py, schema.py, loader.py
+- Changes (night-run): Contracts/__init__.py, mocks/__init__.py, schema.py, loader.py
 - Contract changes (night-run): `Layer` gains a last member `ENV = "environment"`. Existing
   declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
