@@ -1,6 +1,12 @@
 {
   "adoption": null,
-  "approvals": [],
+  "approvals": [
+    {
+      "module": "night",
+      "note": "NightReports.summary_line(app) for status --json night.line \u2014 approved by Nicholas Johnson",
+      "time": "2026-12-09T18:08:16.273376Z"
+    }
+  ],
   "checkpoints": [
     "outline-approved",
     "setup",
@@ -887,17 +893,17 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py"
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -917,7 +923,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 2,

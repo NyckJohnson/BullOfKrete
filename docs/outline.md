@@ -694,7 +694,9 @@ removing or retyping one needs a new version.
   `running` is false when tmux isn't installed. (Feature night-run) Each entry also has `night`:
   the one-line summary of the app's latest night record when it is not seen yet, else null.
 - (Feature night-run) `bull status --json` also has `night`: `{name, line, seen: bool}` for the
-  app's latest night record, or null when there is none.
+  app's latest night record (`line` = `NightReports.summary_line`, the same whether seen or not),
+  or null when there is none or the record can't be read (a warning naming the problem goes to
+  stderr; `bull status --json` still succeeds).
 
 ### night.json (the night list, feature night-run)
 In the user config folder, next to apps.json; machine-local. `{format: 1, apps: list[str]}`
@@ -3886,6 +3888,7 @@ the `python_service` stack.)
   class NightReports(Protocol):
       def latest(self, app: Path) -> NightRecord | None: ...
       def unseen_line(self, app: Path) -> str | None: ...
+      def summary_line(self, app: Path) -> str | None: ...  # seen or not
       def mark_seen(self, app: Path) -> str | None: ...  # the record's name, None if none
       def machine_summary(self) -> list[str]: ...
 
@@ -4010,6 +4013,9 @@ the `python_service` stack.)
     - unseen_line(app): for the latest record not marked seen: "Night <name>: <n> merged, <m>
       fixed, <k> waiting" (", trunk not moved", ", missed", ", skipped: <reason>" as they apply)
       " — `.bull/run/night/<name>.md`; `bull night seen` when read"; else None.
+    - summary_line(app): for the latest record, seen or not, the same text as unseen_line up to
+      the " — " tail (so "Night <name>: <n> merged, <m> fixed, <k> waiting" with ", trunk not
+      moved", ", missed", ", skipped: <reason>" as they apply); no record → None.
     - mark_seen(app): writes `seen.json` with the latest record's name.
     - machine_summary(): for each app in the night list with an unseen record, in list order,
       "<folder>: <unseen line>"; nothing unseen → [].
@@ -4759,7 +4765,8 @@ the `python_service` stack.)
     app found, the reports, `LiveQueueSchedule` and `Launchd`), the queue lock (given to
     `LiveMergeQueue`), and claude_code's `LiveHeadless` as the night's launcher; passes the night
     reports to the hooks' `SessionStart`, the app registry, and status's `LiveProgress` (`notices`:
-    the app's unseen line; `extra_json`: `night`); registers `bull night …` and gives the queue cli
+    the app's unseen line; `extra_json`: `night`, its `line` from `summary_line`, null with a
+    stderr warning when the record can't be read); registers `bull night …` and gives the queue cli
     its `schedule`. `bull night`, `night report` (like `apps`) run anywhere and skip the format and
     settings checks; `bull night` checks each app itself. `bull help` lists `queue … schedule
     [on|off]` and a `night` line after `queue`.
@@ -5339,3 +5346,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-09: feature night-run, night coverage triage — bad input fails cleanly and writes nothing (HOME unset, unreadable plist reinstalled, wrong-typed settings, malformed night.json / seen.json / record / trunk backlog.json / `queue run --json` output, after_merge that can't split or start → exit -1, non-ISO `BULL_NIGHT_STOP`, naive stop time read as local, record without `app` outside `.bull/run/night`, bare summary detail) — auto-approved (defensive)
 - 2026-12-09: feature night-run, claude_code unit 4 — claude_code depends on gitrepo (contract only, for the `Git` that `LiveHeadless` takes, as its Construction line already said); clerical fix to the Depends on line, no behavior or contract change
 - 2026-12-09: feature night-run, claude_code coverage triage — a headless session that exits 0 with `is_error` false but no result text (missing or not a string) is FINISHED with an empty detail (human)
+- 2026-12-09: feature night-run, cli unit 2 review — (1) `bull status --json`'s `night.line` is the latest record's summary whether seen or not: night's `NightReports` gains `summary_line(app) -> str | None` (unseen_line's text without the " — <report>; `bull night seen`" tail; the mock follows), so cli never rebuilds report wording; night reopened (units 1 and 3) for it. Contract change — approved by Nicholas Johnson. (2) A night record that can't be read makes `night` null in `bull status --json`, with a warning on stderr, so a broken morning report never hides the status — approved by Nicholas Johnson. Also (no spec change): main reads the night subcommand from the parsed arguments, not the typed words.
