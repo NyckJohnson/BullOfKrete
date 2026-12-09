@@ -6,7 +6,7 @@ import fnmatch
 from collections.abc import Sequence
 from pathlib import Path
 
-from bull.Modules.gitrepo.Contracts import Git, GitError
+from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
 
 SAMPLE_SHA = "3f9c2a1e8b7d6c5f4a3b2c1d0e9f8a7b6c5d4e3f"
 
@@ -48,6 +48,17 @@ class MockGit(Git):
         self.stashes: list[str] = ["bull park dark-mode", "WIP on main: 3f9c2a1 docs"]
         self.stash_made = True
         self.stash_pop_error: GitError | None = None
+        # feature night-run: what the worktree methods answer.
+        self.git_dir = Path("/Users/sam/apps/pomodoro/.git")
+        self.worktree_list: list[Worktree] = [
+            Worktree(Path("/Users/sam/apps/pomodoro"), SAMPLE_SHA, "main"),
+            Worktree(
+                Path("/Users/sam/.local/share/bull/night/pomodoro-5e1a9c"),
+                SAMPLE_SHA,
+                "night/2026-12-08",
+            ),
+        ]
+        self.worktree_error: GitError | None = None
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def is_repo(self, path: Path) -> bool:
@@ -204,3 +215,25 @@ class MockGit(Git):
         self.calls.append(("stash_pop", (root, ref)))
         if self.stash_pop_error is not None:
             raise self.stash_pop_error
+
+    # feature night-run:
+    def common_dir(self, root: Path) -> Path:
+        self.calls.append(("common_dir", (root,)))
+        return self.git_dir
+
+    def worktrees(self, root: Path) -> list[Worktree]:
+        self.calls.append(("worktrees", (root,)))
+        return list(self.worktree_list)
+
+    def worktree_add(self, root: Path, path: Path, start: str) -> None:
+        self.calls.append(("worktree_add", (root, path, start)))
+        if self.worktree_error is not None:
+            raise self.worktree_error
+        sha = self.heads.get(start) or (start if _is_sha(start) else SAMPLE_SHA)
+        self.worktree_list.append(Worktree(path, sha, None))
+
+    def worktree_remove(self, root: Path, path: Path) -> None:
+        self.calls.append(("worktree_remove", (root, path)))
+        if self.worktree_error is not None:
+            raise self.worktree_error
+        self.worktree_list = [w for w in self.worktree_list if w.path != path]

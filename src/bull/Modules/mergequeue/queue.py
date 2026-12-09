@@ -224,7 +224,11 @@ class LiveMergeQueue(MergeQueue):
 
     # --- run -------------------------------------------------------------------------------
 
-    def run(self, slug: str | None = None) -> QueueRun:
+    def run(self, slug: str | None = None, tag: bool = True) -> QueueRun:
+        if not tag:
+            raise NotImplementedError(
+                f"{type(self).__name__}.run(tag=False) (feature night-run)"
+            )
         self._require_clean()
         status = self._store.load()
         if ACCEPTED_CHECKPOINT not in status.app.checkpoints:

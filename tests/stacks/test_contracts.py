@@ -73,6 +73,7 @@ def _field_names(cls: type) -> list[str]:
                 "lint",
                 "rerun_failed",
                 "journeys",
+                "prepare",  # signature updated (feature night-run)
             ],
         ),
         (RunCommands, ["start", "ready", "stop", "ready_timeout"]),
@@ -239,6 +240,7 @@ def test_stack_ops_protocol_declares_its_operations() -> None:
         "setup_guide",
         "check",
         "run_command",
+        "prepare_checkout",  # signature updated (feature night-run)
     }
 
 

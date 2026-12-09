@@ -27,6 +27,7 @@ class Layer(Enum):
     USER = "user"
     APP = "app"
     PART = "part"
+    ENV = "environment"  # feature night-run: `BULL_BASE_BRANCH` only
 
 
 @dataclass(frozen=True)

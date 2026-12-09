@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -53,3 +54,15 @@ class Git(Protocol):
     def stash_push(self, root: Path, message: str) -> bool: ...
     def find_stash(self, root: Path, message: str) -> str | None: ...
     def stash_pop(self, root: Path, ref: str) -> None: ...
+    # feature night-run:
+    def common_dir(self, root: Path) -> Path: ...
+    def worktrees(self, root: Path) -> list[Worktree]: ...
+    def worktree_add(self, root: Path, path: Path, start: str) -> None: ...
+    def worktree_remove(self, root: Path, path: Path) -> None: ...
+
+
+@dataclass(frozen=True)
+class Worktree:  # feature night-run
+    path: Path
+    head: str | None
+    branch: str | None  # branch None: detached

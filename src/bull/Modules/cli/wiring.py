@@ -750,6 +750,11 @@ class _AppOps(StackOps):
     def run_command(self, app: AppLayout, command: str, part: str | None = None) -> int:
         return self._for(app).run_command(app, command, part)
 
+    def prepare_checkout(
+        self, app: AppLayout, part: str | None = None
+    ) -> list[CheckItem]:  # feature night-run
+        return self._for(app).prepare_checkout(app, part)
+
 
 class _AppFormats(Formats):
     """Formats that leave a stack repo alone: only an app's files are checked."""

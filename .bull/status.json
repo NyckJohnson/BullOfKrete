@@ -9,13 +9,21 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "gitrepo",
+      "settings",
+      "stacks",
+      "status",
+      "mergequeue",
+      "appinit"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "night-run",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",

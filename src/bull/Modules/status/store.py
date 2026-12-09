@@ -428,3 +428,14 @@ class LiveStatusStore(StatusStore):
             transitions.unpark_feature,
             feature=None if parked is None else parked.feature.slug,
         )
+
+    # feature night-run:
+    def set_aside_feature(self) -> ActiveFeature | None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.set_aside_feature (feature night-run)"
+        )
+
+    def restore_feature(self, feature: ActiveFeature) -> Status:
+        raise NotImplementedError(
+            f"{type(self).__name__}.restore_feature (feature night-run)"
+        )

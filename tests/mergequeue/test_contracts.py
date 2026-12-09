@@ -123,7 +123,7 @@ def test_bookkeeping_protocol_members() -> None:
         ("entries", []),
         ("move", ["slug", "position"]),
         ("remove", ["slug"]),
-        ("run", ["slug"]),
+        ("run", ["slug", "tag"]),  # signature updated (feature night-run)
         ("fix", ["slug"]),
         ("render", ["run"]),
     ],

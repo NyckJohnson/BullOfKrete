@@ -180,6 +180,15 @@ class LiveStackOps(StackOps):
             sys.stderr.flush()
         return result.returncode
 
+    # --------------------------------------------------- prepare_checkout
+
+    def prepare_checkout(
+        self, app: AppLayout, part: str | None = None
+    ) -> list[CheckItem]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.prepare_checkout (feature night-run)"
+        )
+
     # ------------------------------------------------------------ helpers
 
     def _part(self, app: AppLayout, part: str | None) -> _Part:

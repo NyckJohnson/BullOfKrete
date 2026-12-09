@@ -29,6 +29,7 @@ AppEntry.kind: AppKind
 AppEntry.exists: bool
 AppEntry.tmux_session: str
 AppEntry.running: bool
+AppEntry.night: str | None
 class AppRegistry(Protocol)
 AppRegistry.def record(root: Path, kind: AppKind) -> bool
 AppRegistry.def entries() -> list[AppEntry]

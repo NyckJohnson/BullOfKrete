@@ -139,6 +139,7 @@ def test_app_entry_fields_are_in_the_contract_order() -> None:
         "exists",
         "tmux_session",
         "running",
+        "night",  # signature updated (feature night-run)
     ]
 
 

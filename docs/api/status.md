@@ -130,6 +130,8 @@ StatusStore.def set_rounds(rounds: Sequence[TweakRound]) -> Status
 StatusStore.def close_tweak() -> Status
 StatusStore.def park_feature(feature: ActiveFeature, branch: str, stash: str | None) -> Status
 StatusStore.def unpark_feature() -> Status
+StatusStore.def set_aside_feature() -> ActiveFeature | None
+StatusStore.def restore_feature(feature: ActiveFeature) -> Status
 class Refs(Protocol)
 Refs.def trunk() -> str
 Refs.def base() -> str

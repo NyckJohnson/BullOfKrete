@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from bull.Modules.foundation.Contracts import Runner, RunResult
-from bull.Modules.gitrepo.Contracts import Git, GitError
+from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
 
 _STDERR_LINES = 5
 _MAX_CONFLICT_EXIT = 127
@@ -370,3 +370,24 @@ class LiveGit(Git):
     def stash_pop(self, root: Path, ref: str) -> None:
         # git keeps the entry whenever the pop fails, so a failure loses nothing.
         self._run(root, "stash", "pop", "--quiet", "--index", ref)
+
+    # feature night-run:
+    def common_dir(self, root: Path) -> Path:
+        raise NotImplementedError(
+            f"{type(self).__name__}.common_dir (feature night-run)"
+        )
+
+    def worktrees(self, root: Path) -> list[Worktree]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.worktrees (feature night-run)"
+        )
+
+    def worktree_add(self, root: Path, path: Path, start: str) -> None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.worktree_add (feature night-run)"
+        )
+
+    def worktree_remove(self, root: Path, path: Path) -> None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.worktree_remove (feature night-run)"
+        )

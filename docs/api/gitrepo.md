@@ -35,4 +35,12 @@ Git.def operation_in_progress(root: Path) -> str | None
 Git.def stash_push(root: Path, message: str) -> bool
 Git.def find_stash(root: Path, message: str) -> str | None
 Git.def stash_pop(root: Path, ref: str) -> None
+Git.def common_dir(root: Path) -> Path
+Git.def worktrees(root: Path) -> list[Worktree]
+Git.def worktree_add(root: Path, path: Path, start: str) -> None
+Git.def worktree_remove(root: Path, path: Path) -> None
+@dataclass(frozen=True) class Worktree
+Worktree.path: Path
+Worktree.head: str | None
+Worktree.branch: str | None
 ```

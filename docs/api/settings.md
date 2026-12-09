@@ -17,6 +17,7 @@ Layer.STACK
 Layer.USER
 Layer.APP
 Layer.PART
+Layer.ENV
 @dataclass(frozen=True) class Setting
 Setting.key: str
 Setting.type: SettingType
