@@ -16,6 +16,7 @@ from bull.Modules.hooks.merge_guard import MergeGuard
 from bull.Modules.hooks.protection import Protection
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
+from bull.Modules.night.mocks import MockNightReports
 from bull.Modules.status.Contracts import Activity
 from bull.Modules.status.mocks import (
     MockProgress,
@@ -378,7 +379,9 @@ def test_a_failing_session_store_still_sends_the_full_session_start_message(
     rig = _Rig(tmp_path)
     store = MockSessionStore()
     store.error = FileFormatError("session.json: invalid JSON", "delete it")
-    session = SessionStart(MockStatusStore(sample_status()), MockProgress(), store)
+    session = SessionStart(
+        MockStatusStore(sample_status()), MockProgress(), store, MockNightReports()
+    )
     hooks = LiveHooks(
         rig.layouts,
         session,

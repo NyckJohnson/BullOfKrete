@@ -89,6 +89,7 @@ from bull.Modules.mergequeue.fix import LiveFeatureResumer
 from bull.Modules.mergequeue.lock import LiveQueueLock
 from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.night.launchd import Launchd
+from bull.Modules.night.report import LiveNightReports
 from bull.Modules.night.schedule import LiveQueueSchedule
 from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
@@ -669,7 +670,12 @@ class _LiveWiring:
         progress = LiveProgress(app, store, refs, self.git, usage, sessions)
         return LiveHooks(
             self.layouts,
-            SessionStart(store, progress, sessions),
+            SessionStart(
+                store,
+                progress,
+                sessions,
+                LiveNightReports(self.layouts, self.files),
+            ),
             UsageGuard(usage, store, settings, events),
             MergeGuard(
                 self.git, LivePassRecords(self.files, self.clock), refs, store, events

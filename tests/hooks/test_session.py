@@ -10,6 +10,7 @@ from bull.Modules.foundation.Contracts import BullError, FileFormatError
 from bull.Modules.foundation.mocks import sample_layout
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
 from bull.Modules.hooks.session import SessionStart
+from bull.Modules.night.mocks import MockNightReports
 from bull.Modules.status.Contracts import (
     ActiveFeature,
     Activity,
@@ -30,16 +31,27 @@ from bull.Modules.status.mocks import (
 NOW = datetime(2026, 11, 7, 12, 0, 0, tzinfo=UTC)
 
 
+def _quiet_night() -> MockNightReports:
+    night = MockNightReports()
+    night.line = None
+    night.summary = []
+    return night
+
+
 def _start(
     store: MockStatusStore,
     progress: MockProgress,
     tmp_path: Path,
     session: MockSessionStore | None = None,
+    night: MockNightReports | None = None,
 ) -> HookDecision:
     app = sample_layout(tmp_path)
     event = HookEvent(HookKind.SESSION_START, tmp_path, None, None, None, None, ())
     return SessionStart(
-        store, progress, session if session is not None else MockSessionStore()
+        store,
+        progress,
+        session if session is not None else MockSessionStore(),
+        night if night is not None else _quiet_night(),
     ).check(app, event)
 
 
@@ -188,3 +200,103 @@ def test_a_session_file_os_error_is_skipped_and_the_message_is_full(
     assert decision.allow
     assert decision.message == _full_message(tmp_path)
     assert "could not run" not in decision.message
+
+
+def _night_start(
+    tmp_path: Path, night: MockNightReports, step: str = "Counter unit 2: reviewer"
+) -> HookDecision:
+    progress = MockProgress()
+    progress.step = NextStep(step, Mode.APP)
+    return _start(MockStatusStore(sample_status()), progress, tmp_path, None, night)
+
+
+def test_message_ends_with_the_apps_unseen_night_line(tmp_path: Path) -> None:
+    night = _quiet_night()
+    night.line = "Night 2026-12-08: 2 merged, 1 fixed, 0 waiting"
+    decision = _night_start(tmp_path, night)
+    assert decision.allow
+    lines = decision.message.splitlines()
+    assert lines[-1] == "Night 2026-12-08: 2 merged, 1 fixed, 0 waiting"
+    assert "Next step: Counter unit 2: reviewer" in lines
+    assert ("unseen_line", (tmp_path,)) in night.calls
+
+
+def test_message_names_other_apps_with_unseen_reports(tmp_path: Path) -> None:
+    night = _quiet_night()
+    night.summary = ["pomodoro: Night x", "recipes: Night y"]
+    decision = _night_start(tmp_path, night)
+    assert decision.allow
+    assert decision.message.splitlines()[-1] == (
+        "Night reports for other apps: pomodoro, recipes (`bull night report`)"
+    )
+
+
+def test_the_current_app_is_not_repeated_in_the_other_apps_line(
+    tmp_path: Path,
+) -> None:
+    night = _quiet_night()
+    night.line = "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting"
+    night.summary = [f"{tmp_path.name}: Night z", "recipes: Night y"]
+    decision = _night_start(tmp_path, night)
+    lines = decision.message.splitlines()
+    assert "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting" in lines
+    assert lines[-1] == "Night reports for other apps: recipes (`bull night report`)"
+    assert "other apps: " + tmp_path.name not in decision.message
+
+
+def test_only_the_current_app_unseen_adds_no_other_apps_line(tmp_path: Path) -> None:
+    night = _quiet_night()
+    night.summary = [f"{tmp_path.name}: Night z"]
+    decision = _night_start(tmp_path, night)
+    assert "Night reports for other apps" not in decision.message
+
+
+def test_the_apps_line_comes_before_the_other_apps_line(tmp_path: Path) -> None:
+    night = _quiet_night()
+    night.line = "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting"
+    night.summary = ["recipes: Night y"]
+    lines = _night_start(tmp_path, night).message.splitlines()
+    assert lines[-2] == "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting"
+    assert lines[-1].startswith("Night reports for other apps: recipes")
+
+
+def test_nothing_unseen_adds_no_night_lines(tmp_path: Path) -> None:
+    decision = _night_start(tmp_path, _quiet_night())
+    assert decision.message.splitlines()[-1] == "Next step: Counter unit 2: reviewer"
+    assert "Night" not in decision.message
+
+
+class _OSErrorNight(MockNightReports):
+    def unseen_line(self, app: Path) -> str | None:
+        raise OSError("unreadable")
+
+
+def test_a_night_bull_error_is_skipped_and_the_message_is_full(
+    tmp_path: Path,
+) -> None:
+    night = _quiet_night()
+    night.errors["unseen_line"] = BullError("bad record")
+    night.errors["machine_summary"] = BullError("bad record")
+    decision = _night_start(tmp_path, night)
+    assert decision.allow
+    assert decision.message == _full_message(tmp_path)
+    assert "could not run" not in decision.message
+
+
+def test_a_night_machine_summary_error_is_skipped_and_the_rest_goes_out(
+    tmp_path: Path,
+) -> None:
+    night = _quiet_night()
+    night.errors["machine_summary"] = BullError("bad list")
+    decision = _night_start(tmp_path, night)
+    assert decision.allow
+    assert decision.message == _full_message(tmp_path)
+
+
+def test_a_night_os_error_is_skipped_and_the_message_is_full(tmp_path: Path) -> None:
+    night = _OSErrorNight()
+    night.line = None
+    night.summary = []
+    decision = _night_start(tmp_path, night)
+    assert decision.allow
+    assert decision.message == _full_message(tmp_path)
