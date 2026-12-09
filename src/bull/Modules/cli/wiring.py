@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import functools
 import os
+import socket
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -83,9 +84,12 @@ from bull.Modules.memo.parser import LiveMemoReader
 from bull.Modules.memo.templates import LiveTemplates
 from bull.Modules.mergequeue import cli as mergequeue_cli
 from bull.Modules.mergequeue.bookkeeping import LiveBookkeeping
-from bull.Modules.mergequeue.Contracts import MergeQueue
+from bull.Modules.mergequeue.Contracts import MergeQueue, QueueSchedule
 from bull.Modules.mergequeue.fix import LiveFeatureResumer
+from bull.Modules.mergequeue.lock import LiveQueueLock
 from bull.Modules.mergequeue.queue import LiveMergeQueue
+from bull.Modules.night.launchd import Launchd
+from bull.Modules.night.schedule import LiveQueueSchedule
 from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
 from bull.Modules.parts.parts import LiveParts
@@ -296,7 +300,12 @@ class _LiveWiring:
             parker=self._parker,
             parked=self._parked_slug,
         )
-        mergequeue_cli.register(commands, queue=self._queue)
+        mergequeue_cli.register(
+            commands,
+            queue=self._queue,
+            schedule=self._schedule,
+            app_root=lambda: self._app().root,
+        )
         tweak_cli.register(commands, tweaks=self._tweaks)
         adoption_cli.register(commands, self._adoption, self.layouts)
         gates_cli.register(
@@ -536,6 +545,22 @@ class _LiveWiring:
             self._cycle(),
             self._gates(),
             LiveBookkeeping(self.git, app.root, self.memo_reader),
+            LiveQueueLock(
+                self.git,
+                self.files,
+                self.clock,
+                env=os.environ,
+                pid_alive=_pid_alive,
+                host=socket.gethostname(),
+            ),
+        )
+
+    def _schedule(self) -> QueueSchedule:
+        return LiveQueueSchedule(
+            self.layouts,
+            self.files,
+            self._config_settings(),
+            Launchd(self.runner, self.files, os.environ, Path(sys.argv[0]).resolve()),
         )
 
     def _tweaks(self) -> Tweaks:
@@ -659,6 +684,17 @@ class _LiveWiring:
             self.files,
             sessions,
         )
+
+
+def _pid_alive(pid: int) -> bool:
+    """True when a process with `pid` runs on this machine (the queue lock's stale check)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def _subcommands(parser: argparse.ArgumentParser) -> _Commands:

@@ -2978,7 +2978,8 @@ the `python_service` stack.)
   Files, refs: Refs, store: StatusStore, backlog: Backlog, bookkeeping: Bookkeeping)`.
   (Feature night-run) lock.py `LiveQueueLock(git: Git, files: Files, clock: Clock, env:
   Mapping[str, str], pid_alive: Callable[[int], bool], host: str)`; `LiveMergeQueue` gains a last
-  argument `lock: QueueLock`. cli.py `register(commands, queue, schedule)`.
+  argument `lock: QueueLock`. cli.py `register(commands, queue, schedule, app_root: Callable[[], Path]
+  = Path.cwd)` (`app_root`: the app found, for `schedule on|off`).
 - Reference tests: none.
 - Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
 
