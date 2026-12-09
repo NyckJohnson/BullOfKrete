@@ -26,6 +26,7 @@ from bull.Modules.mergequeue.Contracts import (
     MergeQueue,
     Outcome,
     QueueEntry,
+    QueueLock,
     QueueRun,
 )
 from bull.Modules.mergequeue.fix import (
@@ -38,6 +39,7 @@ from bull.Modules.status.Contracts import Refs, StatusStore
 
 _MAX_DETAIL = 10
 _EMPTY = "The merge queue is empty."
+_LOCK_HOLDER = "queue run"
 
 
 def _branch(slug: str) -> str:
@@ -132,7 +134,8 @@ class LiveMergeQueue(MergeQueue):
     """The merge queue of the app at `app.root`, over its git repo and backlog.
 
     Refusals are `BullError`s raised before anything is written; git failures surface as
-    `GitError`s.
+    `GitError`s. `run` holds the queue lock (`lock`) for its whole length; a held lock raises
+    `QueueLockedError` before anything else happens.
     """
 
     def __init__(
@@ -147,6 +150,7 @@ class LiveMergeQueue(MergeQueue):
         cycle: FeatureCycle,
         gates: Gates,
         bookkeeping: Bookkeeping,
+        lock: QueueLock,
     ) -> None:
         self._app = app
         self._git = git
@@ -158,6 +162,9 @@ class LiveMergeQueue(MergeQueue):
         self._cycle = cycle
         self._gates = gates
         self._bookkeeping = bookkeeping
+        self._lock = lock
+        # Whether this instance's last run tagged its merged entries; `render` reads it.
+        self._tagged = True
 
     # --- listing and editing ---------------------------------------------------------------
 
@@ -225,10 +232,16 @@ class LiveMergeQueue(MergeQueue):
     # --- run -------------------------------------------------------------------------------
 
     def run(self, slug: str | None = None, tag: bool = True) -> QueueRun:
-        if not tag:
-            raise NotImplementedError(
-                f"{type(self).__name__}.run(tag=False) (feature night-run)"
-            )
+        root = self._app.root
+        token = self._lock.acquire(root, _LOCK_HOLDER)
+        try:
+            self._tagged = tag
+            return self._run(slug, tag)
+        finally:
+            self._lock.release(root, token)
+
+    def _run(self, slug: str | None, tag: bool) -> QueueRun:
+        """`run` once the queue lock is held; `tag` False leaves merged entries untagged."""
         self._require_clean()
         status = self._store.load()
         if ACCEPTED_CHECKPOINT not in status.app.checkpoints:
@@ -258,7 +271,7 @@ class LiveMergeQueue(MergeQueue):
         results: list[EntryResult] = []
         try:
             for item in order:
-                result = self._run_entry(item, trunk, queued, merged_now)
+                result = self._run_entry(item, trunk, queued, merged_now, tag)
                 if result.outcome is Outcome.MERGED:
                     merged_now.add(item.slug)
                 results.append(result)
@@ -282,7 +295,12 @@ class LiveMergeQueue(MergeQueue):
         return None if merged else f"its base {base} left the queue"
 
     def _run_entry(
-        self, item: BacklogItem, trunk: str, queued: set[str], merged_now: set[str]
+        self,
+        item: BacklogItem,
+        trunk: str,
+        queued: set[str],
+        merged_now: set[str],
+        tag: bool,
     ) -> EntryResult:
         slug = item.slug
         reason = self._held_reason(item, queued, merged_now)
@@ -313,7 +331,8 @@ class LiveMergeQueue(MergeQueue):
             # any merge in progress); `run` carries on with the next one.
             return EntryResult(slug, Outcome.FAILED, queue_branch, None, (e.message,))
         sha = self._git.head(root, trunk)
-        self._git.tag(root, _accepted_tag(slug), trunk)
+        if tag:
+            self._git.tag(root, _accepted_tag(slug), trunk)
         return EntryResult(slug, Outcome.MERGED, queue_branch, sha, ())
 
     def _new_queue_branch(self, slug: str) -> str:
@@ -376,20 +395,21 @@ class LiveMergeQueue(MergeQueue):
     def render(self, run: QueueRun) -> str:
         if not run.results:
             return _EMPTY + "\n"
-        lines = [_render_result(result) for result in run.results]
+        lines = [_render_result(result, self._tagged) for result in run.results]
         merged = sum(1 for r in run.results if r.outcome is Outcome.MERGED)
         left = len(run.results) - merged
         lines.append(f"{merged} merged, {left} left in the queue")
         return "\n".join(lines) + "\n"
 
 
-def _render_result(result: EntryResult) -> str:
+def _render_result(result: EntryResult, tagged: bool) -> str:
     slug = result.slug
     detail = ", ".join(result.detail)
     fix = f"fix with `bull queue fix {slug}`"
     if result.outcome is Outcome.MERGED:
         short = (result.sha or "")[:7]
-        return f"merged {slug} ({short}, tag {_accepted_tag(slug)})"
+        tag = f"tag {_accepted_tag(slug)}" if tagged else "not tagged yet"
+        return f"merged {slug} ({short}, {tag})"
     if result.outcome is Outcome.FAILED:
         where = f" on {result.queue_branch}" if result.queue_branch else ""
         return f"failed {slug}{where}: {detail}; {fix}"

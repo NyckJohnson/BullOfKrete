@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import TextIO
 
 from bull.Modules.mergequeue.Contracts import (
@@ -16,6 +17,8 @@ from bull.Modules.mergequeue.Contracts import (
     Outcome,
     QueueEntry,
     QueueRun,
+    QueueSchedule,
+    ScheduleInfo,
 )
 
 _Run = Callable[[argparse.Namespace, TextIO], int]
@@ -25,8 +28,14 @@ _EMPTY = "The merge queue is empty."
 def register(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
     queue: Callable[[], MergeQueue],
+    schedule: Callable[[], QueueSchedule],
+    app_root: Callable[[], Path] = Path.cwd,
 ) -> None:
-    """Add `queue` and its subcommands; `queue` is called only when one runs."""
+    """Add `queue` and its subcommands; the providers are called only when one runs.
+
+    `app_root` gives the app's root folder for `queue schedule on|off` (default: the current
+    folder; the caller passes the app it found, refusing when there is none).
+    """
     parser = commands.add_parser("queue", help="The merge queue")
     parser.add_argument("--json", action="store_true", help="Print the queue as JSON")
     leaves = parser.add_subparsers(dest="queue_command")
@@ -96,7 +105,9 @@ def register(
 
     def run_run(args: argparse.Namespace, out: TextIO) -> int:
         provider = queue()
-        result = provider.run(args.slug)
+        result = (
+            provider.run(args.slug, False) if args.no_tag else provider.run(args.slug)
+        )
         if args.json:
             out.write(json.dumps(_run_json(result), indent=2) + "\n")
         else:
@@ -107,6 +118,11 @@ def register(
     run = leaf("run", "Test and merge the queued features onto the trunk", run_run)
     run.add_argument("slug", nargs="?", default=None)
     run.add_argument("--json", action="store_true", help="Print the run as JSON")
+    run.add_argument(
+        "--no-tag",
+        action="store_true",
+        help="Merge without making the feature/<slug>/accepted tags (the night run)",
+    )
 
     def run_fix(args: argparse.Namespace, out: TextIO) -> int:
         result = queue().fix(args.slug)
@@ -123,6 +139,26 @@ def register(
 
     fix = leaf("fix", "Reopen a queued feature to fix it", run_fix)
     fix.add_argument("slug")
+
+    def run_schedule(args: argparse.Namespace, out: TextIO) -> int:
+        provider = schedule()
+        if args.switch == "on":
+            info = provider.on(app_root())
+        elif args.switch == "off":
+            info = provider.off(app_root())
+        else:
+            info = provider.show()
+        if args.json:
+            out.write(json.dumps(_schedule_json(info), indent=2) + "\n")
+        else:
+            out.write(_render_schedule(info))
+        return 0
+
+    sched = leaf(
+        "schedule", "Show the night run, or opt this app in or out", run_schedule
+    )
+    sched.add_argument("switch", nargs="?", choices=("on", "off"), default=None)
+    sched.add_argument("--json", action="store_true", help="Print the schedule as JSON")
 
 
 def _before_their_base(entries: list[QueueEntry]) -> list[tuple[str, str]]:
@@ -147,4 +183,25 @@ def _run_json(run: QueueRun) -> dict[str, object]:
             }
             for r in run.results
         ]
+    }
+
+
+def _render_schedule(info: ScheduleInfo) -> str:
+    lines = [
+        f"night run at {info.hour:02d}:00, no new work from {info.stop_at:02d}:00",
+        *(str(app) for app in info.apps),
+    ]
+    if not info.apps:
+        lines.append("no app takes part")
+        if not info.installed:
+            lines.append("launchd job not installed")
+    return "\n".join(lines) + "\n"
+
+
+def _schedule_json(info: ScheduleInfo) -> dict[str, object]:
+    return {
+        "hour": info.hour,
+        "stop_at": info.stop_at,
+        "apps": [str(app) for app in info.apps],
+        "installed": info.installed,
     }

@@ -2953,6 +2953,11 @@ the `python_service` stack.)
       only when it holds that token. holder: the lock's info, or None (no file, or a stale one).
       A lock file that doesn't parse counts as held, with holder "unknown" and the file's
       modification time; the error's fix names the file to delete once no run is going.
+      (Coverage triage; auto-approved, defensive) When the exclusive create finds a file and the
+      re-read then finds none (another run took and released the lock in between) →
+      `QueueLockedError` "the queue lock was taken and released by another run", fix "try again".
+      An unparseable lock file that is gone by the time its modification time is read counts as no
+      lock.
     - cli: `queue run [<slug>] [--no-tag]` passes `tag=False` with `--no-tag` (what the night
       uses). `queue schedule` prints the schedule (`QueueSchedule.show`): "night run at HH:00, no
       new work from HH:00", then each opted-in app's path, or "no app takes part"; plus "launchd job
@@ -2978,7 +2983,8 @@ the `python_service` stack.)
   Files, refs: Refs, store: StatusStore, backlog: Backlog, bookkeeping: Bookkeeping)`.
   (Feature night-run) lock.py `LiveQueueLock(git: Git, files: Files, clock: Clock, env:
   Mapping[str, str], pid_alive: Callable[[int], bool], host: str)`; `LiveMergeQueue` gains a last
-  argument `lock: QueueLock`. cli.py `register(commands, queue, schedule)`.
+  argument `lock: QueueLock`. cli.py `register(commands, queue, schedule, app_root: Callable[[], Path]
+  = Path.cwd)` (`app_root`: the app found, for `schedule on|off`).
 - Reference tests: none.
 - Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
 
@@ -4665,3 +4671,5 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-08: feature night-run (split off from merge-queue-and-night-run; scope in docs/features/night-run.md, decisions 1–13) — `bull queue schedule on|off` opts an app into one machine-wide launchd job (`night.hour`, user layer); `bull night` (what the job runs, or by hand) takes the opted-in apps one after another (those with `night.after_merge` last) and, per app, works in a fresh git worktree outside the app folder on a branch `night/<date>` from the trunk, which is the trunk inside the worktree through a new `BULL_BASE_BRANCH` settings layer (`environment`): `bull queue run --no-tag`; only when a branch failed, a headless `claude -p /bull:night` session fixes it as a verify fix (`bull night fix|merge|ask|budget`; the active feature's record set aside on the night branch for the fix and restored after), capped by `night.max_fixes` and `night.stop_at`; then the trunk is fast-forwarded to the night branch and the `feature/<slug>/accepted` tags made, unless the trunk moved, or is checked out with changes, or a session is working in the app folder (then nothing is tagged, so the features stay queued and `bull queue run` on the trunk finishes them). Missed nights (started after the stop hour), a usage PAUSE, a held queue lock, a leftover worktree with changes and a failed checkout preparation skip the app and are reported. Morning report per app in `.bull/run/night/` (shown at session start, in `bull status` and `bull apps --json`), machine summary `bull night report`, cleared by `bull night seen`. Settled at the outline: the night branch (git won't check the trunk out in a second worktree, and the night must not commit on the human's checkout); tags wait until the trunk moves; hours are whole hours (`night.hour` 1, `night.stop_at` 6); stacks prepare a fresh checkout with an optional `[gates] prepare` (react_web: `npm ci`; fixture: for the journey; others none); the session's permissions come from copying the app's `.claude/settings.local.json` into the worktree; a queue lock in git's common folder (`bull-queue.lock`, re-entered through `BULL_QUEUE_LOCK`); records under the already-ignored `.bull/run/night/`. New module night; new journey 20. Contract changes: settings (`Layer.ENV`), gitrepo (`Worktree`, `common_dir`, `worktrees`, `worktree_add`, `worktree_remove`), stacks (`GateCommands.prepare`, `StackOps.prepare_checkout`), status (`set_aside_feature`, `restore_feature`), mergequeue (`run(tag=)`, `QueueLock`, `QueueSchedule` and their types), appinit (`AppEntry.night`). gitrepo, settings, stacks, status, mergequeue, night, hooks, claude_code, appinit, plugin_text, cli, stack_fixture, stack_react_web
 - 2026-12-08: feature night-run, gitrepo coverage triage — `common_dir` raises `GitError` ("unexpected output") when `git rev-parse --git-common-dir` succeeds but prints nothing — auto-approved (defensive)
 - 2026-12-08: feature night-run, stacks unit 3 review — `prepare_checkout` "never raises for a failing step" read to include a step whose program isn't installed (the runner's `ToolMissing`): a not-ok item naming the program, so the night reports a failed preparation instead of stopping; a clarification within the agreed scope (a failed preparation skips the app and is reported), no contract change
+- 2026-12-08: feature night-run, mergequeue coverage triage — the queue lock's acquire refuses with "taken and released by another run" (`QueueLockedError`, "try again") when it loses the create race to a run that already released — auto-approved (defensive)
+- 2026-12-08: feature night-run, mergequeue coverage triage — an unparseable queue lock file that vanishes before its modification time is read counts as no lock — auto-approved (defensive)

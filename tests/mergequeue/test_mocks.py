@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from bull.Modules.mergequeue.Contracts import (
     EntryResult,
     FixResult,
+    LockInfo,
     MergedFile,
     Outcome,
     QueueEntry,
+    QueueLockedError,
     QueueRun,
+    ScheduleInfo,
 )
 from bull.Modules.mergequeue.mocks import (
     MockBookkeeping,
     MockMergeQueue,
+    MockQueueLock,
+    MockQueueSchedule,
     sample_entries,
+    sample_lock_info,
     sample_run,
 )
 
@@ -141,3 +149,81 @@ def test_queue_raises_configured_error_per_method(name: str, args: tuple) -> Non
     # other methods still work
     other = "entries" if name != "entries" else "run"
     getattr(q, other)(*(() if other == "entries" else (None,)))
+
+
+def test_queue_run_records_tag_only_when_false() -> None:
+    q = MockMergeQueue()
+    q.run("a", tag=False)
+    q.run(tag=False)
+    assert q.calls == [("run", ("a", False)), ("run", (None, False))]
+
+
+def test_lock_acquire_hands_out_a_token_and_records_calls() -> None:
+    lock = MockQueueLock()
+    token = lock.acquire(Path("/r"), "night")
+    assert token and isinstance(token, str)
+    lock.release(Path("/r"), token)
+    assert lock.calls == [
+        ("acquire", (Path("/r"), "night")),
+        ("release", (Path("/r"), token)),
+    ]
+
+
+def test_lock_refuses_acquire_while_held() -> None:
+    lock = MockQueueLock()
+    lock.held = sample_lock_info()
+    with pytest.raises(QueueLockedError):
+        lock.acquire(Path("/r"), "queue run")
+    assert lock.calls[0][0] == "acquire"
+
+
+def test_lock_holder_reports_free_and_held() -> None:
+    lock = MockQueueLock()
+    assert lock.holder(Path("/r")) is None
+    info = LockInfo("night", 1, "h", sample_lock_info().since)
+    lock.held = info
+    assert lock.holder(Path("/r")) is info
+    assert lock.calls[-1] == ("holder", (Path("/r"),))
+
+
+def test_sample_lock_info_is_a_night_run() -> None:
+    assert sample_lock_info().holder == "night"
+
+
+def test_lock_raises_configured_error_per_method() -> None:
+    lock = MockQueueLock()
+    lock.errors["release"] = ValueError("x")
+    with pytest.raises(ValueError, match="x"):
+        lock.release(Path("/r"), "t")
+    assert lock.calls[0][0] == "release"
+
+
+def test_schedule_records_on_off_show_and_returns_info() -> None:
+    s = MockQueueSchedule()
+    assert isinstance(s.info, ScheduleInfo)
+    assert s.on(Path("/a")) is s.info
+    assert s.off(Path("/a")) is s.info
+    assert s.show() is s.info
+    assert s.calls == [
+        ("on", (Path("/a"),)),
+        ("off", (Path("/a"),)),
+        ("show", ()),
+    ]
+
+
+def test_schedule_reflects_opted_in_apps() -> None:
+    s = MockQueueSchedule()
+    assert len(s.show().apps) == 2
+    assert s.show().installed is True
+    s.info = ScheduleInfo(2, 7, (), False)
+    assert s.show().apps == ()
+
+
+@pytest.mark.parametrize("name", ["on", "off", "show"])
+def test_schedule_raises_configured_error_per_method(name: str) -> None:
+    s = MockQueueSchedule()
+    s.errors[name] = ValueError(name)
+    args = () if name == "show" else (Path("/a"),)
+    with pytest.raises(ValueError, match=name):
+        getattr(s, name)(*args)
+    assert s.calls[0][0] == name
