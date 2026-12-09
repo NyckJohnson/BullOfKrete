@@ -491,7 +491,7 @@ class LiveNight(Night):
         """Step 9: fast-forward the trunk to the night branch and tag, when that is safe."""
         night = d.night_branch
         if night is None:
-            return
+            return  # coverage-exempt: type guard; the caller runs only after the branch exists
         app = d.app
         night_head = self._git.head(app, night)
         if night_head is None or night_head == self._git.head(app, trunk):

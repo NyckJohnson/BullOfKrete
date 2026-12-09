@@ -4019,6 +4019,19 @@ the `python_service` stack.)
     app): marks it, prints "marked <name> as read" (none → "no night report"). `bull night budget |
     fix <slug> | merge <slug> | ask <slug>` (inside a night only; `ask` reads the question from
     stdin; empty → refused).
+  - (Coverage triage; auto-approved, defensive) Bad input fails cleanly and writes nothing:
+    `HOME` unset or empty → `NightError` "HOME is not set"; an unreadable plist counts as not
+    installed (`on` installs it again); a `night.*` or `base_branch` setting of the wrong type →
+    `NightError`; a `night.json` that isn't a night list, a `seen.json` without a string `seen`, a
+    record field of the wrong type, a time that isn't ISO or an unknown session outcome →
+    `FileFormatError` naming the file or field ("fix or delete the file"); a trunk
+    `.bull/backlog.json` that isn't a backlog → `FileFormatError` naming `<trunk>:.bull/backlog.json`;
+    `queue run --json` output that isn't JSON, has no `results` list, a malformed result or a MERGED
+    one without a sha → `NightError` with the exit code and the last stderr lines; a
+    `night.after_merge` that doesn't split, is empty or can't start → `after_merge` with exit code
+    -1 and the reason (the night carries on); `BULL_NIGHT_STOP` that isn't ISO → `NightError`, one
+    without a timezone read as local time; a record outside `.bull/run/night` without `app` → the
+    folder above it; a summary detail without ": " printed as is.
 - Construction (internal; not contracts): runner.py `LiveNight(layouts: Layouts, git: Git, files:
   Files, runner: Runner, clock: Clock, settings_for: Callable[[Path], Settings], usage_for:
   Callable[[Path], Usage], store_for: Callable[[Path], StatusStore], session_for: Callable[[Path],
@@ -5323,3 +5336,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-08: feature night-run, mergequeue coverage triage — the queue lock's acquire refuses with "taken and released by another run" (`QueueLockedError`, "try again") when it loses the create race to a run that already released — auto-approved (defensive)
 - 2026-12-08: feature night-run, mergequeue coverage triage — an unparseable queue lock file that vanishes before its modification time is read counts as no lock — auto-approved (defensive)
 - 2026-12-09: feature night-run, night unit 4 review — the night checks usage on each app's own sample only (`Usage.check()`, no write into the app folder); it no longer looks for a newer sample in other apps. Known gap: an app's own weekly figure can be days old and miss other apps' use (bounded by `night.max_fixes` and a usage-limit error ending the night; merging uses no AI). A temporary fix: the queued feature usage-log (one cross-app record of usage samples) replaces it, and the night will read its usage from that — human decided
+- 2026-12-09: feature night-run, night coverage triage — bad input fails cleanly and writes nothing (HOME unset, unreadable plist reinstalled, wrong-typed settings, malformed night.json / seen.json / record / trunk backlog.json / `queue run --json` output, after_merge that can't split or start → exit -1, non-ISO `BULL_NIGHT_STOP`, naive stop time read as local, record without `app` outside `.bull/run/night`, bare summary detail) — auto-approved (defensive)
