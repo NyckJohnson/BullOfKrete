@@ -10,7 +10,9 @@
   ],
   "feature": {
     "applied_contracts": [],
-    "checkpoints": [],
+    "checkpoints": [
+      "outline-approved"
+    ],
     "slug": "night-run",
     "stage": 2
   },
@@ -57,7 +59,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -68,7 +70,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -109,17 +111,17 @@
         "not_in_spec": 0,
         "time": "2026-11-23T21:27:49.843480Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "Contracts/__init__.py",
             "mocks/__init__.py"
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -129,7 +131,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -140,7 +142,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -252,7 +254,7 @@
         "not_in_spec": 0,
         "time": "2026-12-03T04:32:23.436031Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -262,7 +264,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -273,10 +275,10 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "select.py",
             "docs.py",
@@ -284,7 +286,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -342,7 +344,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T02:14:55.211878Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -352,7 +354,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -363,7 +365,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -374,7 +376,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -384,7 +386,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -678,7 +680,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -688,7 +690,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 2,
@@ -708,7 +710,16 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "lock.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "pending"
         }
       ]
     },
@@ -855,6 +866,75 @@
       "depends": [
         "foundation",
         "gitrepo",
+        "settings",
+        "usage",
+        "stacks",
+        "status",
+        "features",
+        "mergequeue"
+      ],
+      "name": "night",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "pending",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py",
+            "mocks/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "schedule.py",
+            "launchd.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "record.py",
+            "report.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "worktree.py",
+            "runner.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "session_cmds.py",
+            "cli.py"
+          ],
+          "kind": "code",
+          "number": 5,
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "foundation",
+        "gitrepo",
         "events",
         "settings",
         "memo",
@@ -863,7 +943,8 @@
         "parts",
         "status",
         "gates",
-        "tweak"
+        "tweak",
+        "night"
       ],
       "name": "hooks",
       "part": "app",
@@ -875,7 +956,7 @@
         "not_in_spec": 0,
         "time": "2026-11-24T01:09:05.152704Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -906,7 +987,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -917,14 +998,8 @@
       "name": "plugin_text",
       "part": "app",
       "reference_tests": true,
-      "scan": {
-        "contradicts": 0,
-        "covered": 0,
-        "missed": 0,
-        "not_in_spec": 0,
-        "time": "2026-12-03T05:20:44.404199Z"
-      },
-      "state": "done",
+      "scan": null,
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -944,7 +1019,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -980,7 +1055,7 @@
           ],
           "kind": "code",
           "number": 5,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -1023,6 +1098,15 @@
           "kind": "code",
           "number": 9,
           "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "commands/night.md"
+          ],
+          "kind": "code",
+          "number": 10,
+          "state": "pending"
         }
       ]
     },
@@ -1033,13 +1117,14 @@
         "usage",
         "stacks",
         "hooks",
-        "plugin_text"
+        "plugin_text",
+        "night"
       ],
       "name": "claude_code",
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1071,6 +1156,15 @@
           "kind": "code",
           "number": 3,
           "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "headless.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "pending"
         }
       ]
     },
@@ -1084,7 +1178,8 @@
         "status",
         "adoption",
         "stackflow",
-        "claude_code"
+        "claude_code",
+        "night"
       ],
       "name": "appinit",
       "part": "app",
@@ -1096,7 +1191,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T05:01:33.358637Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1106,10 +1201,10 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "init.py",
             "doctor.py",
@@ -1117,17 +1212,17 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "registry.py",
             "tmux.py"
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -1153,6 +1248,7 @@
         "tweak",
         "stacktest",
         "stackflow",
+        "night",
         "hooks",
         "plugin_text",
         "claude_code",
@@ -1162,7 +1258,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1183,7 +1279,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
@@ -1195,7 +1291,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1205,7 +1301,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -1217,7 +1313,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -1432,7 +1528,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1452,7 +1548,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -1462,7 +1558,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,

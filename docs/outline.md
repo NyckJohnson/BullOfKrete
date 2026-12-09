@@ -3248,7 +3248,6 @@ the `python_service` stack.)
   checked out there).
 - Depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue
 - Files: Contracts/__init__.py, mocks/__init__.py | schedule.py, launchd.py | record.py, report.py | worktree.py, runner.py | session_cmds.py, cli.py
-- Changes (night-run): new module.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class NightOutcome(Enum):
@@ -3801,9 +3800,10 @@ the `python_service` stack.)
 - Purpose: the provider seam's one implementation: everything specific to Claude Code.
 - Depends on: foundation, settings, usage, stacks, hooks, plugin_text, night
 - Note: stacks is used for its contract only, for `CheckItem`; night (feature night-run) for its
-  contract only, for `HeadlessLauncher` and `SessionRun`.
+  contract only, for `HeadlessLauncher` and `SessionRun`. headless.py is a new unit (feature
+  night-run); the contract does not change.
 - Files: Contracts/__init__.py, mocks/__init__.py | plugin.py, hooks_json.py, launch.py | hook_io.py, app_files.py | headless.py
-- Changes (night-run): headless.py (a new unit; no contract change)
+- Changes (night-run): headless.py
 - Changes (context-use-in-the-status-line): hook_io.py
 - Changes (gui): hooks_json.py, hook_io.py
 - Protocol (draft; lives in `Contracts/`):
