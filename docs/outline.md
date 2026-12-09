@@ -1860,7 +1860,8 @@ the `python_service` stack.)
   - Night run (feature night-run):
     - set_aside_feature(): clears `feature` and returns what it held (None when no feature was
       active; nothing written then). Refused while tweak rounds are open ("accept or discard the
-      tweak first") or a pause or approval wait is recorded. Used only inside a night worktree,
+      tweak first") or a pause or approval wait is recorded (these refusals come first, even with no
+      feature active). Used only inside a night worktree,
       where the night keeps the returned feature in its record.
     - restore_feature(feature): `feature` = the given one exactly (track, applied contracts,
       standalone tweak). Refused when a feature is active ("<slug> is active").

@@ -658,3 +658,51 @@ def test_park_and_unpark_raise_the_mocks_error() -> None:
     with pytest.raises(StatusError, match="boom"):
         store.unpark_feature()
     assert store.status.parked is None
+
+
+def test_set_aside_feature_returns_the_held_feature_and_clears_it() -> None:
+    store = MockStatusStore()
+    store.start_feature("dark")
+    held = store.status.feature
+    assert held is not None
+    assert store.set_aside_feature() == held
+    assert store.status.feature is None
+    assert ("set_aside_feature", ()) in store.calls
+
+
+def test_set_aside_feature_returns_none_when_no_feature_is_active() -> None:
+    store = MockStatusStore()
+    assert store.set_aside_feature() is None
+    assert store.status.feature is None
+    assert ("set_aside_feature", ()) in store.calls
+
+
+def test_restore_feature_puts_the_given_feature_back_exactly() -> None:
+    store = MockStatusStore()
+    feature = _feature()
+    status = store.restore_feature(feature)
+    assert status.feature == feature
+    assert store.status.feature == feature
+    assert ("restore_feature", (feature,)) in store.calls
+
+
+def test_set_aside_then_restore_round_trips_the_feature() -> None:
+    store = MockStatusStore()
+    store.start_feature("dark")
+    before = store.status.feature
+    held = store.set_aside_feature()
+    assert held is not None
+    store.restore_feature(held)
+    assert store.status.feature == before
+
+
+def test_set_aside_and_restore_raise_the_mocks_error() -> None:
+    store = MockStatusStore()
+    store.start_feature("dark")
+    store.error = StatusError("boom")
+    with pytest.raises(StatusError, match="boom"):
+        store.set_aside_feature()
+    with pytest.raises(StatusError, match="boom"):
+        store.restore_feature(_feature())
+    assert store.status.feature is not None
+    assert store.status.feature.slug == "dark"
