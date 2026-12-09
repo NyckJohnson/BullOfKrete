@@ -3945,7 +3945,8 @@ the `python_service` stack.)
        worktree)` and `StackOps.prepare_checkout` for every part; any not-ok item → SKIPPED
        "preparing the checkout failed: <item>" with the output, and the worktree removed.
     7. In the worktree, with the environment `BULL_BASE_BRANCH=<night branch>`,
-       `BULL_NIGHT_RECORD=<the record's path>`, `BULL_QUEUE_LOCK=<token>`: `bull queue run --no-tag
+       `BULL_NIGHT_RECORD=<the record's path>`, `BULL_QUEUE_LOCK=<token>` (and, when scheduled,
+       `BULL_NIGHT_STOP=<the stop time, ISO>`, which the session's `budget` reads): `bull queue run --no-tag
        --json` (a subprocess, the same `bull`). MERGED entries go to `merged` (tag
        `feature/<slug>/accepted`, not made yet); the others to `waiting`.
     8. A session only when a FAILED or CONFLICT entry is waiting, there was a usage sample, fixes
@@ -3978,7 +3979,7 @@ the `python_service` stack.)
     or was NOTHING; else 1.
   - The session's commands (session_cmds.py; `NightSession`): each needs `BULL_NIGHT_RECORD` set
     (else `NightError` "only the night run uses this"), and loads and saves that record.
-    - budget(): "the night's stop hour has come" (scheduled and past the stop hour), "the fix
+    - budget(): "the night's stop hour has come" (`BULL_NIGHT_STOP` set and the clock at or past it), "the fix
       cap (<n>) is reached" (`fixes_used` ≥ `night.max_fixes`), else None. cli: `GO` (exit 0) or
       `STOP: <reason>` (exit 1).
     - fix(slug): budget must allow it (else `NightError` with the reason); `fixes_used` + 1; the
@@ -4025,7 +4026,8 @@ the `python_service` stack.)
   HeadlessLauncher, reports: NightReports, bull_argv: Sequence[str])`; worktree.py holds steps 5, 6
   and 11; schedule.py `LiveQueueSchedule(layouts, files, settings, launchd)`; launchd.py
   `Launchd(runner, files, env, bull_path)`; session_cmds.py `LiveNightSession(app, env, files,
-  clock, settings, store, queue: MergeQueue, git)`; report.py `LiveNightReports(layouts, files)` and
+  clock, settings, store, queue: MergeQueue, git, backlog: Backlog)` (`ask` returns the item to
+  `accepted` with `Backlog.set_state`); report.py `LiveNightReports(layouts, files)` and
   `render_report(record: NightRecord) -> str` (the Markdown report above); record.py
   `read_record(files, path) -> NightRecord` (a record that doesn't parse → `FileFormatError` naming
   it), `write_record(files, folder, record) -> Path` (writes `<name>.json` and, rendered from it,
