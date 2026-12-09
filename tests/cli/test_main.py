@@ -62,6 +62,7 @@ class _Wiring:
             parser = commands.add_parser(name)
             parser.add_argument("rest", nargs="*")
             parser.add_argument("--json", action="store_true")
+            parser.add_argument("--app")
             parser.set_defaults(run=self._recording(name, run))
 
     def _recording(self, name: str, run: _Run) -> _Run:
@@ -233,7 +234,13 @@ def test_apps_runs_outside_an_app() -> None:
     assert [name for name, _ in wiring.commands.ran] == ["apps"]
 
 
-_NIGHT_UNCHECKED = [["night"], ["night", "report"], ["night", "report", "--json"]]
+_NIGHT_UNCHECKED = [
+    ["night"],
+    ["night", "report"],
+    ["night", "report", "--json"],
+    ["night", "--app=/some/app"],
+    ["night", "--ap", "/some/app"],
+]
 
 
 @pytest.mark.parametrize("argv", _NIGHT_UNCHECKED)
@@ -275,7 +282,9 @@ def test_night_and_night_report_do_not_load_settings_in_an_app(
     assert wiring.settings_loader.calls == []  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("argv", [["night", "budget"], ["night", "seen"]])
+@pytest.mark.parametrize(
+    "argv", [["night", "budget"], ["night", "seen"], ["night", "seen", "--json"]]
+)
 def test_the_other_night_commands_check_formats_and_settings_in_an_app(
     argv: list[str],
 ) -> None:

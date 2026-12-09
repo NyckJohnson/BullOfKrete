@@ -1738,7 +1738,11 @@ def test_status_json_carries_the_night_object_and_apps_json_its_unseen_line(
     assert main(["apps", "--json"]) == 0
     apps = json.loads(capsys.readouterr().out)
 
-    assert status["night"] == {"name": "2026-12-08", "line": line, "seen": False}
+    assert status["night"] == {
+        "name": "2026-12-08",
+        "line": "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting",
+        "seen": False,
+    }
     assert [entry["night"] for entry in apps["apps"]] == [line]
 
 
@@ -1762,7 +1766,11 @@ def test_night_report_lists_the_app_and_night_seen_clears_it_everywhere(
 
     assert line in report or app.name in report
     assert "no unread night reports" in after
-    assert status["night"]["seen"] is True
+    assert status["night"] == {
+        "name": "2026-12-08",
+        "line": "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting",
+        "seen": True,
+    }
     assert [entry["night"] for entry in apps["apps"]] == [None]
 
 
@@ -1778,6 +1786,49 @@ def test_status_json_has_no_night_object_without_a_record(
     assert main(["status", "--json"]) == 0
 
     assert json.loads(capsys.readouterr().out)["night"] is None
+
+
+def test_status_json_night_line_carries_the_missed_flag_before_and_after_seen(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    record = {**_NIGHT_RECORD, "app": str(app), "outcome": "missed", "merged": []}
+    record["main_moved"] = False
+    record["reason"] = "started at 7"
+    path = app / ".bull" / "run" / "night" / "2026-12-08.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    expected = "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting, missed"
+
+    assert main(["status", "--json"]) == 0
+    before = json.loads(capsys.readouterr().out)["night"]
+    assert main(["night", "seen"]) == 0
+    capsys.readouterr()
+    assert main(["status", "--json"]) == 0
+    after = json.loads(capsys.readouterr().out)["night"]
+
+    assert before["line"] == expected and before["seen"] is False
+    assert after["line"] == expected and after["seen"] is True
+
+
+def test_status_json_with_an_unreadable_night_record_has_null_night_and_a_warning(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    (app / ".bull" / "run" / "night" / "2026-12-08.json").write_text(
+        "{oops", encoding="utf-8"
+    )
+
+    code = main(["status", "--json"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert json.loads(captured.out)["night"] is None
+    assert captured.err.strip() != ""
+    assert "night" in captured.err.lower()
 
 
 def test_night_report_runs_outside_an_app_and_in_a_broken_app(
