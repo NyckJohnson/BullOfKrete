@@ -90,6 +90,28 @@ def test_reports_mark_seen_returns_record_name_or_none() -> None:
     assert [c[0] for c in m.calls] == ["mark_seen", "mark_seen"]
 
 
+def test_reports_default_line_and_summary_agree_with_the_sample_record() -> None:
+    rec = sample_record()
+    counts = (
+        f"{len(rec.merged)} merged, {len(rec.fixed)} fixed, {len(rec.waiting)} waiting"
+    )
+    assert counts == "2 merged, 1 fixed, 1 waiting"
+    m = MockNightReports()
+    line = m.unseen_line(SAMPLE_APP)
+    assert line is not None
+    assert counts in line
+    assert counts in m.machine_summary()[0]
+
+
+def test_reports_mark_seen_clears_the_unseen_line_and_summary_entry() -> None:
+    m = MockNightReports()
+    assert m.mark_seen(SAMPLE_APP) == "2026-12-08"
+    assert m.unseen_line(SAMPLE_APP) is None
+    assert not any(
+        entry.startswith(f"{SAMPLE_APP.name}:") for entry in m.machine_summary()
+    )
+
+
 def test_reports_machine_summary_returns_configured_lines() -> None:
     m = MockNightReports()
     assert len(m.machine_summary()) == 2
