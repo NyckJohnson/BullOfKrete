@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 from bull.Modules.foundation.Contracts import Layouts
-from bull.Modules.gitrepo.Contracts import Git
+from bull.Modules.gitrepo.Contracts import Git, GitError
 
 _ODD = re.compile(r"[^A-Za-z0-9_-]")
 _HASH_DIGITS = 6
@@ -68,15 +68,20 @@ def start_night_branch(git: Git, path: Path, trunk: str, day: date) -> str:
     return name
 
 
-def close_worktree(git: Git, app: Path, path: Path) -> Path | None:
-    """Step 11: remove the worktree when it is clean; else keep it and return its path.
+def close_worktree(git: Git, app: Path, path: Path) -> tuple[Path | None, str | None]:
+    """Step 11: remove the worktree when it is clean; returns (the kept path, the failure).
 
-    Never forces a removal; the night and queue branches stay. Raises `GitError` when git fails.
+    A worktree with changes is kept (its path, no failure). A removal that fails keeps it too,
+    with git's message as the failure. Never forces a removal; the night and queue branches
+    stay. Raises `GitError` when git cannot tell whether the worktree is clean.
     """
     if not git.is_clean(path):
-        return path
-    git.worktree_remove(app, path)
-    return None
+        return path, None
+    try:
+        git.worktree_remove(app, path)
+    except GitError as e:
+        return path, e.message
+    return None, None
 
 
 def _same(a: Path, b: Path) -> bool:

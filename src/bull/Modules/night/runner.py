@@ -23,7 +23,7 @@ from bull.Modules.foundation.Contracts import (
     Layouts,
     Runner,
 )
-from bull.Modules.gitrepo.Contracts import Git
+from bull.Modules.gitrepo.Contracts import Git, GitError
 from bull.Modules.mergequeue.Contracts import QueueLock
 from bull.Modules.night.Contracts import (
     AfterMerge,
@@ -207,9 +207,8 @@ class LiveNight(Night):
         """
         listed = self._night_list()
         chosen = [Path(a).resolve() for a in apps] if apps is not None else listed
-        others = list(dict.fromkeys([*chosen, *listed]))
         ordered = sorted(chosen, key=self._runs_last)
-        return [self._run_app(app, scheduled, others) for app in ordered]
+        return [self._run_app(app, scheduled) for app in ordered]
 
     # the apps
 
@@ -232,7 +231,7 @@ class LiveNight(Night):
         except BullError:
             return False
 
-    def _run_app(self, app: Path, scheduled: bool, others: list[Path]) -> NightRecord:
+    def _run_app(self, app: Path, scheduled: bool) -> NightRecord:
         started = self._clock.now()
         day = started.astimezone().date()
         folder = self._layouts.at(app).run_dir / "night"
@@ -240,7 +239,7 @@ class LiveNight(Night):
         name = record_name(folder, day) if exists else day.isoformat()
         draft = _Draft(name=name, app=app, started=started)
         try:
-            self._night(draft, folder, day, scheduled, others)
+            self._night(draft, folder, day, scheduled)
         except BullError as e:
             draft.skip(e.message)
         record = draft.record(self._clock.now())
@@ -254,11 +253,14 @@ class LiveNight(Night):
         folder: Path,
         day: date,
         scheduled: bool,
-        others: list[Path],
     ) -> None:
         app = d.app
         if not app.is_dir():
             d.skip(f"{app} does not exist")
+            return
+        problem = self._app_problem(app)  # step 1 comes before the settings are read
+        if problem is not None:
+            d.skip(problem)
             return
         config = self._config(app)
         if scheduled:
@@ -270,11 +272,7 @@ class LiveNight(Night):
                     f"{config.stop_at:02d}:00"
                 )
                 return
-        problem = self._app_problem(app)
-        if problem is not None:
-            d.skip(problem)
-            return
-        sampled = self._usage_ok(d, others)
+        sampled = self._usage_ok(d)
         if sampled is None:
             return
         if not self._queued(app, config.trunk):
@@ -307,24 +305,12 @@ class LiveNight(Night):
             return "an adoption is active"
         return None
 
-    def _usage_ok(self, d: _Draft, others: list[Path]) -> bool | None:
+    def _usage_ok(self, d: _Draft) -> bool | None:
         """Step 2: None when usage says PAUSE (the app skipped); else whether a sample exists.
 
-        The newest sample among this app's and the other apps' is checked with this app's
-        thresholds: a newer sample from another app is recorded in this app's usage first.
+        Only this app's own sample is checked, with its own thresholds; nothing is written.
         """
-        own = self._usage_for(d.app)
-        mine = own.latest()
-        newest = mine
-        for other in others:
-            if other == d.app or not other.is_dir():
-                continue
-            sample = self._usage_for(other).latest()
-            if sample is not None and (newest is None or sample.time > newest.time):
-                newest = sample
-        if newest is not None and newest is not mine:
-            own.record(newest)
-        check = own.check()
+        check = self._usage_for(d.app).check()
         if check.verdict is UsageVerdict.PAUSE:
             d.skip(f"usage {check.reason}")
             return None
@@ -389,7 +375,23 @@ class LiveNight(Night):
             except BullError as e:
                 d.skip(e.message)
         finally:
-            d.worktree_kept = close_worktree(self._git, app, path)
+            self._close(d, path)
+
+    def _close(self, d: _Draft, path: Path) -> None:
+        """Step 11, never hiding an earlier reason.
+
+        A failing removal keeps the worktree and is noted. Any other error while closing keeps
+        it too and skips the app, its message added after any earlier reason.
+        """
+        try:
+            d.worktree_kept, failure = close_worktree(self._git, d.app, path)
+        except BullError as e:
+            d.worktree_kept = path
+            d.outcome = NightOutcome.SKIPPED
+            d.note(e.message)
+            return
+        if failure is not None:
+            d.note(f"removing the night worktree failed, so it was kept: {failure}")
 
     def _prepare(self, d: _Draft, path: Path) -> bool:
         """Step 6's checkout preparation; False (the app skipped) when an item failed."""
@@ -472,7 +474,12 @@ class LiveNight(Night):
         write_record(self._files, folder, d.record(None))
         merged_before = {m.slug for m in d.merged}
         d.session = self._launcher.run(path, _SESSION_COMMAND, env, timeout)
-        d.absorb(read_record(self._files, record_path))
+        try:
+            written = read_record(self._files, record_path)
+        except BullError as e:
+            d.note(f"the session left its night record unreadable: {e.message}")
+            return
+        d.absorb(written)
         if {m.slug for m in d.merged} - merged_before and d.waiting:
             d.add_results(self._queue_run(path, env))
 
@@ -495,7 +502,10 @@ class LiveNight(Night):
         self._git.fast_forward(app, trunk, night)
         d.main_moved = True
         for m in d.merged:
-            self._git.tag(app, m.tag, m.sha)
+            try:
+                self._git.tag(app, m.tag, m.sha)
+            except GitError as e:
+                d.note(f"tagging {m.tag} failed: {e.message}")
 
     def _why_not_move(self, app: Path, trunk: str, night: str) -> str | None:
         if not self._git.is_ancestor(app, trunk, night):
