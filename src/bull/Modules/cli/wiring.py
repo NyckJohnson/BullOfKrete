@@ -467,13 +467,31 @@ class _LiveWiring:
         `night` object in its JSON (feature night-run)."""
         store = self._store(app)
         reports = self._night_reports()
+        warned: list[str] = []
+
+        def unreadable(error: BullError | OSError) -> None:
+            # A broken night record never hides the status: warn once on stderr.
+            if not warned:
+                warned.append(describe_error(error))
+                sys.stderr.write(
+                    f"bull: night record unreadable, skipped: {warned[0]}\n"
+                )
 
         def notices() -> list[str]:
-            line = reports.unseen_line(app.root)
+            try:
+                line = reports.unseen_line(app.root)
+            except (BullError, OSError) as error:
+                unreadable(error)
+                return []
             return [] if line is None else [line]
 
         def extra_json() -> dict[str, object]:
-            return {"night": _night_json(reports, app.root)}
+            try:
+                night = _night_json(reports, app.root)
+            except (BullError, OSError) as error:
+                unreadable(error)
+                night = None
+            return {"night": night}
 
         return LiveProgress(
             app,
@@ -794,18 +812,18 @@ def _pid_alive(pid: int) -> bool:
 def _night_json(reports: NightReports, app: Path) -> dict[str, object] | None:
     """`bull status --json`'s `night`: `{name, line, seen}` of the latest record, or None.
 
-    `line` is the record's unseen line; once seen (the reports no longer give it) a short
-    line from the record's counts.
+    `line` is night's summary of the record, the same whether seen or not; `seen` is true
+    once the reports no longer give its unseen line. Raises what the reports raise for an
+    unreadable record (`BullError`, `OSError`).
     """
     record = reports.latest(app)
     if record is None:
         return None
-    unseen = reports.unseen_line(app)
-    line = unseen or (
-        f"Night {record.name}: {len(record.merged)} merged, {len(record.fixed)} fixed, "
-        f"{len(record.waiting)} waiting"
-    )
-    return {"name": record.name, "line": line, "seen": unseen is None}
+    return {
+        "name": record.name,
+        "line": reports.summary_line(app),
+        "seen": reports.unseen_line(app) is None,
+    }
 
 
 def _subcommands(parser: argparse.ArgumentParser) -> _Commands:
