@@ -400,7 +400,7 @@ def test_report_merged_lists_slug_short_sha_and_tag() -> None:
 def test_report_merged_says_not_tagged_when_the_trunk_did_not_move() -> None:
     m = Merged("dark-mode", "9a2b4c6d8e0f", "")
     text = render_report(rec(merged=(m,), main_moved=False, main_reason="main moved"))
-    assert "not tagged: main not moved" in text
+    assert "not tagged: the trunk not moved" in text
 
 
 def test_report_fixed_lists_the_slugs() -> None:
