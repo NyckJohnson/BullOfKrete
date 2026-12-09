@@ -306,12 +306,13 @@ def test_off_of_the_last_app_removes_the_job(rig: Rig) -> None:
 
 
 def test_off_of_an_unlisted_path_is_an_error(rig: Rig) -> None:
-    rig.schedule.on(rig.make_app("one"))
+    one = rig.make_app("one")
+    rig.schedule.on(one)
     other = rig.make_app("other")
     with pytest.raises(NightError) as caught:
         rig.schedule.off(other)
     assert caught.value.message == f"{other} does not take part in the night run"
-    assert rig.listed() == [str(rig.make_app("one"))]
+    assert rig.listed() == [str(one)]
 
 
 def test_off_with_no_list_at_all_is_an_error(rig: Rig) -> None:
