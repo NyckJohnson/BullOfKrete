@@ -267,6 +267,17 @@ class LiveGit(Git):
             )
         if self.current_branch(root) == branch:
             self._run(root, "merge", "--ff-only", "--quiet", new)
+            return
+        elsewhere = self._checked_out_elsewhere(root, branch)
+        if elsewhere is not None:
+            # The branch is checked out in another worktree: merge there, so its
+            # files follow; a folder with changes is left alone.
+            if not self.is_clean(elsewhere):
+                raise GitError(
+                    f"`git fast-forward {branch} {to}` refused: "
+                    f"{branch} is checked out with changes in {elsewhere}"
+                )
+            self._run(elsewhere, "merge", "--ff-only", "--quiet", new)
         else:
             # The old value makes update-ref a compare-and-swap: never a forced move.
             self._run(
@@ -278,6 +289,13 @@ class LiveGit(Git):
                 new,
                 old,
             )
+
+    def _checked_out_elsewhere(self, root: Path, branch: str) -> Path | None:
+        """The folder of another worktree that has `branch` checked out, or None."""
+        for worktree in self.worktrees(root):
+            if worktree.branch == branch:
+                return worktree.path
+        return None
 
     def is_ancestor(self, root: Path, a: str, b: str) -> bool:
         result = self._try(root, "merge-base", "--is-ancestor", a, b)
@@ -371,23 +389,49 @@ class LiveGit(Git):
         # git keeps the entry whenever the pop fails, so a failure loses nothing.
         self._run(root, "stash", "pop", "--quiet", "--index", ref)
 
-    # feature night-run:
+    # --- worktrees (feature night-run)
+
     def common_dir(self, root: Path) -> Path:
-        raise NotImplementedError(
-            f"{type(self).__name__}.common_dir (feature night-run)"
-        )
+        # git answers relative to `root` from the main folder, absolute from a worktree.
+        out = self._run(root, "rev-parse", "--git-common-dir").strip()
+        if not out:
+            raise GitError(
+                "`git rev-parse --git-common-dir` gave unexpected output: ''"
+            )
+        return Path(os.path.abspath(root / out))
 
     def worktrees(self, root: Path) -> list[Worktree]:
-        raise NotImplementedError(
-            f"{type(self).__name__}.worktrees (feature night-run)"
-        )
+        # Porcelain: one block per worktree, separated by blank lines, main folder
+        # first: "worktree <path>", "HEAD <sha>", then "branch refs/heads/<name>",
+        # "detached" or "bare", plus optional "locked"/"prunable" lines.
+        out = self._run(root, "worktree", "list", "--porcelain")
+        found: list[Worktree] = []
+        for block in out.split("\n\n"):
+            path: str | None = None
+            head: str | None = None
+            branch: str | None = None
+            for line in block.splitlines():
+                key, _, value = line.partition(" ")
+                if key == "worktree":
+                    path = value
+                elif key == "HEAD":
+                    head = value or None
+                elif key == "branch":
+                    branch = value.removeprefix("refs/heads/") or None
+            if path is not None:
+                found.append(Worktree(Path(path), head, branch))
+        return found
 
     def worktree_add(self, root: Path, path: Path, start: str) -> None:
-        raise NotImplementedError(
-            f"{type(self).__name__}.worktree_add (feature night-run)"
-        )
+        if path.exists():
+            raise GitError(f"`git worktree add {path}` refused: {path} already exists")
+        self._run(root, "worktree", "add", "--quiet", "--detach", str(path), start)
 
     def worktree_remove(self, root: Path, path: Path) -> None:
-        raise NotImplementedError(
-            f"{type(self).__name__}.worktree_remove (feature night-run)"
-        )
+        target = path.resolve()
+        listed = [w for w in self.worktrees(root) if w.path.resolve() == target]
+        if not listed:
+            return
+        # Never --force: git refuses a worktree with changes, and nothing is removed.
+        self._run(root, "worktree", "remove", str(listed[0].path))
+        self._run(root, "worktree", "prune")
