@@ -357,3 +357,16 @@ def test_park_store_methods_take_their_documented_parameters() -> None:
         "stash",
     ]
     assert list(inspect.signature(StatusStore.unpark_feature).parameters) == ["self"]
+
+
+def test_set_aside_and_restore_store_methods_are_declared() -> None:
+    assert list(inspect.signature(StatusStore.set_aside_feature).parameters) == ["self"]
+    assert list(inspect.signature(StatusStore.restore_feature).parameters) == [
+        "self",
+        "feature",
+    ]
+    aside = inspect.signature(StatusStore.set_aside_feature)
+    assert aside.return_annotation == "ActiveFeature | None"
+    restore = inspect.signature(StatusStore.restore_feature)
+    assert restore.return_annotation == "Status"
+    assert restore.parameters["feature"].annotation == "ActiveFeature"
