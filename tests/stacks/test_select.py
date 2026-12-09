@@ -1006,3 +1006,149 @@ def test_select_refuses_a_stack_line_inside_a_multi_line_string(
     assert app.config_file.read_text(encoding="utf-8") == original
     assert not (tmp_path / ".gitignore").exists()
     assert not (tmp_path / "src").exists()
+
+
+# ----------------------------------------------- prepare_checkout (night-run)
+
+PREPARE = ("{python}", "{stack_dir}/gates.py", "prepare", "{part_root}", "{module}")
+
+
+class PrepareRig:
+    def __init__(self, tmp_path: Path, prepare: tuple[str, ...] | None = PREPARE):
+        self.tmp = tmp_path
+        self.app = make_app(tmp_path, 'format = 1\nstack = "fixture"\n')
+        self.runner = MockRunner()
+        self.home = tmp_path / "stackhome"
+        self.home.mkdir()
+        base = stack_of(registry_with())
+        self.registry = registry_with(
+            self.home, gates=replace(base.manifest.gates, prepare=prepare)
+        )
+        self.settings = FakeSettings(
+            APP_VALUES, {"api": PART_VALUES, "web": PART_VALUES}
+        )
+
+    def ops(self) -> LiveStackOps:
+        return ops_for(self.registry, self.settings, self.runner)
+
+    def runs(self) -> list[tuple[tuple[str, ...], Path, dict[str, str]]]:
+        return [
+            (a[0], a[1], a[2])  # type: ignore[misc]
+            for name, a in self.runner.calls
+            if name == "run"
+        ]
+
+
+def test_prepare_checkout_runs_the_prepare_step_for_the_one_part_app(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path)
+    items = rig.ops().prepare_checkout(rig.app)
+    assert len(items) == 1
+    assert items[0].ok is True
+    assert items[0].item == "prepare app (fixture)"
+    ((argv, cwd, env),) = rig.runs()
+    assert argv == (PYTHON, f"{rig.home}/gates.py", "prepare", str(tmp_path), "")
+    assert cwd == tmp_path
+    assert env["BULL_PART"] == "app"
+    assert env["BULL_PART_ROOT"] == str(tmp_path)
+    assert env["BULL_APP_ROOT"] == str(tmp_path)
+    assert env["BULL_RESULTS"] == str(rig.app.results_dir / "app")
+    assert env["BULL_STACK_DIR"] == str(rig.home)
+    assert env["BULL_ADOPT_MODE"] == "0"
+    assert env["BULL_SCOPE_MODULE"] == ""
+    assert "source_dir" in json.loads(env["BULL_SETTINGS"])
+
+
+def test_prepare_checkout_accepts_the_implicit_part_name_app(tmp_path: Path) -> None:
+    rig = PrepareRig(tmp_path)
+    items = rig.ops().prepare_checkout(rig.app, "app")
+    assert [i.item for i in items] == ["prepare app (fixture)"]
+
+
+def test_prepare_checkout_without_a_part_prepares_every_part(tmp_path: Path) -> None:
+    rig = PrepareRig(tmp_path)
+    add_parts(rig.app, "api", "web")
+    items = rig.ops().prepare_checkout(rig.app)
+    assert [i.item for i in items] == [
+        "prepare api (fixture)",
+        "prepare web (fixture)",
+    ]
+    assert all(i.ok for i in items)
+    assert [cwd for _, cwd, _ in rig.runs()] == [
+        tmp_path / "services" / "api",
+        tmp_path / "services" / "api",
+    ]
+    assert [env["BULL_PART"] for _, _, env in rig.runs()] == ["api", "web"]
+
+
+def test_prepare_checkout_with_a_part_prepares_only_that_part(tmp_path: Path) -> None:
+    rig = PrepareRig(tmp_path)
+    add_parts(rig.app, "api", "web")
+    items = rig.ops().prepare_checkout(rig.app, "web")
+    assert [i.item for i in items] == ["prepare web (fixture)"]
+    ((argv, _, env),) = rig.runs()
+    assert env["BULL_PART"] == "web"
+    assert env["BULL_RESULTS"] == str(rig.app.results_dir / "web")
+    assert argv[3] == str(tmp_path / "services" / "api")
+
+
+def test_prepare_checkout_a_non_zero_exit_is_not_ok_and_does_not_raise(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path)
+    rig.runner.results[PYTHON] = RunResult((PYTHON,), 1, "npm ERR! boom\n", "", 0.1)
+    (item,) = rig.ops().prepare_checkout(rig.app)
+    assert item.ok is False
+    assert item.item == "prepare app (fixture)"
+    assert "npm ERR! boom" in item.fix
+
+
+def test_prepare_checkout_fix_is_the_last_twenty_output_lines(tmp_path: Path) -> None:
+    rig = PrepareRig(tmp_path)
+    out = "".join(f"line {n}\n" for n in range(1, 31))
+    rig.runner.results[PYTHON] = RunResult((PYTHON,), 2, out, "", 0.1)
+    (item,) = rig.ops().prepare_checkout(rig.app)
+    lines = item.fix.splitlines()
+    assert lines == [f"line {n}" for n in range(11, 31)]
+
+
+def test_prepare_checkout_a_passing_step_has_no_fix(tmp_path: Path) -> None:
+    rig = PrepareRig(tmp_path)
+    rig.runner.results[PYTHON] = RunResult((PYTHON,), 0, "prepared\n", "", 0.1)
+    (item,) = rig.ops().prepare_checkout(rig.app)
+    assert item.ok is True
+
+
+def test_prepare_checkout_continues_to_later_parts_after_a_failure(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path)
+    add_parts(rig.app, "api", "web")
+    rig.runner.results[PYTHON] = RunResult((PYTHON,), 1, "bad\n", "", 0.1)
+    items = rig.ops().prepare_checkout(rig.app)
+    assert [i.ok for i in items] == [False, False]
+    assert len(rig.runs()) == 2
+
+
+def test_prepare_checkout_without_a_prepare_step_is_ok_and_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path, prepare=None)
+    (item,) = rig.ops().prepare_checkout(rig.app)
+    assert item.ok is True
+    assert "nothing to prepare" in item.item
+    assert rig.runs() == []
+
+
+def test_prepare_checkout_of_an_unknown_part_names_the_known_parts(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path)
+    add_parts(rig.app, "api", "web")
+    with pytest.raises(StackError) as caught:
+        rig.ops().prepare_checkout(rig.app, "nope")
+    text = message(caught.value)
+    assert "nope" in text
+    assert "api" in text and "web" in text
+    assert rig.runs() == []
