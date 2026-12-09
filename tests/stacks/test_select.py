@@ -32,6 +32,7 @@ from bull.Modules.foundation.Contracts import (
     BullError,
     FileFormatError,
     RunResult,
+    ToolMissing,
 )
 from bull.Modules.foundation.mocks import MockRunner, sample_layout
 from bull.Modules.settings.Contracts import (
@@ -1128,6 +1129,44 @@ def test_prepare_checkout_continues_to_later_parts_after_a_failure(
     rig.runner.results[PYTHON] = RunResult((PYTHON,), 1, "bad\n", "", 0.1)
     items = rig.ops().prepare_checkout(rig.app)
     assert [i.ok for i in items] == [False, False]
+    assert len(rig.runs()) == 2
+
+
+def _missing_program_runner(rig: PrepareRig) -> None:
+    """Make the rig's runner raise ToolMissing for every run, as a missing executable does."""
+    original = rig.runner.run
+
+    def run(argv, cwd, env=None, timeout=None):  # type: ignore[no-untyped-def]
+        original(argv, cwd, env, timeout)  # keep the call record
+        raise ToolMissing(f"{argv[0]} is not installed", f"install {argv[0]}")
+
+    rig.runner.run = run  # type: ignore[method-assign]
+
+
+def test_prepare_checkout_a_missing_program_is_a_not_ok_item_and_does_not_raise(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path)
+    _missing_program_runner(rig)
+    (item,) = rig.ops().prepare_checkout(rig.app)
+    assert item.ok is False
+    assert item.item == "prepare app (fixture)"
+    assert PYTHON in item.fix
+
+
+def test_prepare_checkout_continues_to_later_parts_after_a_missing_program(
+    tmp_path: Path,
+) -> None:
+    rig = PrepareRig(tmp_path)
+    add_parts(rig.app, "api", "web")
+    _missing_program_runner(rig)
+    items = rig.ops().prepare_checkout(rig.app)
+    assert [i.item for i in items] == [
+        "prepare api (fixture)",
+        "prepare web (fixture)",
+    ]
+    assert [i.ok for i in items] == [False, False]
+    assert all(PYTHON in i.fix for i in items)
     assert len(rig.runs()) == 2
 
 
