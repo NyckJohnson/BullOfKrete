@@ -1862,3 +1862,128 @@ def test_queue_schedule_shows_the_night_list(
 
     assert code == 0
     assert str(app) in capsys.readouterr().out
+
+
+# --- feature night-run: coverage triage -------------------------------------------------
+
+
+def test_status_with_an_unreadable_night_record_shows_no_notice_and_warns_once(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    (app / ".bull" / "run" / "night" / "2026-12-08.json").write_text(
+        "{oops", encoding="utf-8"
+    )
+
+    code = main(["status"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "reset-button" not in captured.out
+    assert "night" in captured.err.lower()
+    assert len(captured.err.strip().splitlines()) == 1
+
+
+def test_status_json_with_an_unreadable_night_record_warns_only_once(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    (app / ".bull" / "run" / "night" / "2026-12-08.json").write_text(
+        "{oops", encoding="utf-8"
+    )
+
+    code = main(["status", "--json"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert json.loads(captured.out)["night"] is None
+    assert len(captured.err.strip().splitlines()) == 1
+
+
+def test_the_night_reads_each_apps_own_settings(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built, _ = _patch_night(monkeypatch)
+    here = _folder(isolated / "here", _FULL_STATUS)
+    other = _folder(isolated / "other", _FULL_STATUS)
+    (other / ".bull" / "config.toml").write_text(
+        "format = 1\nmax_attempts = 7\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(here)
+    main(["night"])
+
+    settings_for = built[0][1]["settings_for"]
+
+    assert settings_for(other).get("max_attempts") == 7  # type: ignore[operator]
+    assert settings_for(here).get("max_attempts") != 7  # type: ignore[operator]
+
+
+def test_the_night_cli_session_is_a_live_night_session_over_the_app_found(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _folder(isolated / "wt", _FULL_STATUS)
+    _git(app, "init", "-q", "-b", "main")
+    monkeypatch.chdir(app)
+    seen: list[object] = []
+    original = LiveNightSession.__init__
+
+    def init(self: LiveNightSession, *args: object, **kwargs: object) -> None:
+        seen.append(args[0])
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(LiveNightSession, "__init__", init)
+
+    session = wiring.get_wiring()._night_session()
+
+    assert isinstance(session, LiveNightSession)
+    assert [Path(str(a.root)).resolve() for a in seen] == [app.resolve()]  # type: ignore[attr-defined]
+
+
+def test_the_queue_locks_liveness_check_sees_this_process_as_alive() -> None:
+    assert wiring._pid_alive(os.getpid()) is True
+
+
+def test_the_queue_locks_liveness_check_sees_a_missing_process_as_dead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def kill(pid: int, sig: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", kill)
+
+    assert wiring._pid_alive(999_999) is False
+
+
+def test_the_queue_locks_liveness_check_counts_an_unsignallable_process_as_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def kill(pid: int, sig: int) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "kill", kill)
+
+    assert wiring._pid_alive(1) is True
+
+
+def test_app_ops_prepare_checkout_delegates_to_the_stack_and_returns_its_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from bull.Modules.foundation.mocks import MockRunner, sample_layout
+    from bull.Modules.settings.mocks import MockSettings
+    from bull.Modules.stacks.mocks import MockStackOps
+
+    ops = MockStackOps()
+    monkeypatch.setattr(wiring, "LiveStackOps", lambda *a: ops)
+    app = sample_layout()
+    adapter = wiring._AppOps(
+        MockStackRegistry(), MockRunner(), lambda a: MockSettings()
+    )
+
+    items = adapter.prepare_checkout(app, "web")
+
+    assert items == ops.prepared
+    assert ops.calls == [("prepare_checkout", (app, "web"))]
