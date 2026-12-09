@@ -490,7 +490,11 @@ class _LiveWiring:
 
     def _app_registry(self) -> AppRegistry:
         return LiveAppRegistry(
-            layouts=self.layouts, files=self.files, clock=self.clock, tmux=self._tmux()
+            layouts=self.layouts,
+            files=self.files,
+            clock=self.clock,
+            tmux=self._tmux(),
+            night=LiveNightReports(self.layouts, self.files),
         )
 
     def _doctor(self) -> Doctor:
