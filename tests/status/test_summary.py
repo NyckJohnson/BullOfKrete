@@ -6,6 +6,7 @@ look for the facts the spec lists (stage, checkpoints, units done/total, module 
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -573,7 +574,11 @@ def test_as_json_parked_stash_is_null_when_nothing_was_stashed() -> None:
 # --- feature night-run: notices and extra JSON keys --------------------------------------
 
 
-def _rig_with(**extra: object) -> Rig:
+def _rig_with(
+    *,
+    notices: Callable[[], Sequence[str]] = lambda: (),
+    extra_json: Callable[[], Mapping[str, object]] = dict,
+) -> Rig:
     rig = Rig()
     rig.progress = LiveProgress(
         app=APP,
@@ -582,7 +587,8 @@ def _rig_with(**extra: object) -> Rig:
         git=rig.git,
         usage=rig.usage,
         session=rig.session,
-        **extra,  # type: ignore[arg-type]
+        notices=notices,
+        extra_json=extra_json,
     )
     return rig
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 
 from bull.Modules.foundation.Contracts import AppLayout
@@ -96,6 +97,14 @@ def _mode_label(status: Status, mode: Mode) -> str:
     return mode.value
 
 
+def _no_notices() -> Sequence[str]:
+    return ()
+
+
+def _no_extra_json() -> Mapping[str, object]:
+    return {}
+
+
 def _parked_line(parked: Parked) -> str:
     """The summary's line for a parked feature: where it stopped, what was stashed, and
     how to bring it back."""
@@ -109,7 +118,11 @@ def _parked_line(parked: Parked) -> str:
 
 class LiveProgress(Progress):
     """Reads the status through `store`, the current branch and tags through `git`, the
-    latest usage sample through `usage` and the open question through `session`."""
+    latest usage sample through `usage` and the open question through `session`.
+
+    `notices` gives extra lines the summary prints after the next step (a source that
+    raises is skipped); `extra_json` gives extra top-level keys for `as_json`, which
+    never overwrite the existing ones."""
 
     def __init__(
         self,
@@ -119,6 +132,8 @@ class LiveProgress(Progress):
         git: Git,
         usage: Usage,
         session: SessionStore,
+        notices: Callable[[], Sequence[str]] = _no_notices,
+        extra_json: Callable[[], Mapping[str, object]] = _no_extra_json,
     ) -> None:
         self._app = app
         self._store = store
@@ -126,6 +141,16 @@ class LiveProgress(Progress):
         self._git = git
         self._usage = usage
         self._session = session
+        self._notices = notices
+        self._extra_json = extra_json
+
+    def _notice_lines(self) -> list[str]:
+        """The notice source's lines, or none when it raises: a notice is an extra, so a
+        broken source must never stop the summary from printing."""
+        try:
+            return list(self._notices())
+        except Exception:  # noqa: BLE001 - any failure of the opaque source skips it
+            return []
 
     def _current(self) -> tuple[Status, Mode, NextStep]:
         # One load; the mode comes from that status, never a second read.
@@ -194,6 +219,7 @@ class LiveProgress(Progress):
             )
             lines.append(f"plan {status.plan.label}: {items}")
         lines.append(f"next: {step.text}")
+        lines.extend(self._notice_lines())
         return "\n".join(lines) + "\n"
 
     def as_json(self) -> dict[str, object]:
@@ -211,6 +237,9 @@ class LiveProgress(Progress):
                 "session": _session_to_json(self._session.load()),
             }
         )
+        # Extra keys only add fields; an existing key always wins on a clash.
+        for key, value in self._extra_json().items():
+            data.setdefault(key, value)
         return data
 
     def tags(self) -> list[str]:
