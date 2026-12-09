@@ -52,6 +52,12 @@ class LiveNightReports(NightReports):
             return None
         return _line(record)
 
+    def summary_line(self, app: Path) -> str | None:
+        """The latest record's summary, seen or not (unit 3 implements it)."""
+        raise NotImplementedError(
+            "Not implemented: LiveNightReports.summary_line (feature night-run)"
+        )
+
     def mark_seen(self, app: Path) -> str | None:
         """Mark the latest record seen (`seen.json`); its name, or None when there is none."""
         record = self.latest(app)

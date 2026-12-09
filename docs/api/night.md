@@ -58,6 +58,7 @@ HeadlessLauncher.def run(worktree: Path, command: str, env: Mapping[str, str], t
 class NightReports(Protocol)
 NightReports.def latest(app: Path) -> NightRecord | None
 NightReports.def unseen_line(app: Path) -> str | None
+NightReports.def summary_line(app: Path) -> str | None
 NightReports.def mark_seen(app: Path) -> str | None
 NightReports.def machine_summary() -> list[str]
 class Night(Protocol)
