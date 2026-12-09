@@ -1,6 +1,254 @@
-"""Placeholder for `bull.Modules.night.record`; the test-writer replaces it."""
+"""Tests for `bull.Modules.night.record`, feature night-run.
+
+record.py names no public functions, so the record format (Data models) is checked through
+`NightReports.latest`: the record JSON is written by hand, the disk is real (a temporary folder).
+"""
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
+from pathlib import Path
 
-def test_placeholder() -> None: ...
+import pytest
+
+from bull.Modules.foundation.Contracts import FileFormatError, Files
+from bull.Modules.foundation.mocks import MockLayouts
+from bull.Modules.night.Contracts import (
+    AfterMerge,
+    Merged,
+    NightOutcome,
+    NightRecord,
+    Question,
+    SessionOutcome,
+    SessionRun,
+    Waiting,
+)
+from bull.Modules.night.report import LiveNightReports
+
+
+class DiskFiles(Files):
+    def read_text(self, path: Path) -> str | None:
+        return path.read_text() if path.exists() else None
+
+    def write_atomic(self, path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def read_json(self, path: Path) -> object | None:
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text())
+        except json.JSONDecodeError as e:
+            raise FileFormatError(f"{path}: invalid JSON: {e.msg}") from e
+
+    def write_json(self, path: Path, data: object) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+
+    def append_line(self, path: Path, line: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as f:
+            f.write(line + "\n")
+
+
+def night_dir(app: Path) -> Path:
+    return app / ".bull" / "run" / "night"
+
+
+def base_json(name: str = "2026-12-08", **over: object) -> dict[str, object]:
+    data: dict[str, object] = {
+        "format": 1,
+        "name": name,
+        "started": "2026-12-08T09:00:04Z",
+        "finished": None,
+        "outcome": "nothing-queued",
+        "reason": "",
+        "night_branch": None,
+        "main_moved": False,
+        "main_reason": "",
+        "merged": [],
+        "fixed": [],
+        "fixes_used": 0,
+        "waiting": [],
+        "questions": [],
+        "session": None,
+        "worktree_kept": None,
+        "after_merge": None,
+        "set_aside": None,
+    }
+    data.update(over)
+    return data
+
+
+def write_record(app: Path, data: dict[str, object]) -> Path:
+    path = night_dir(app) / f"{data['name']}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+    return path
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> Path:
+    root = tmp_path / "pomodoro"
+    root.mkdir()
+    return root
+
+
+@pytest.fixture
+def reports(tmp_path: Path) -> LiveNightReports:
+    return LiveNightReports(MockLayouts(tmp_path), DiskFiles())
+
+
+def test_reads_a_full_record_with_every_field(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(
+        app,
+        base_json(
+            finished="2026-12-08T11:42:37Z",
+            outcome="ran",
+            reason="all good",
+            night_branch="night/2026-12-08",
+            main_moved=True,
+            main_reason="",
+            merged=[{"slug": "a", "sha": "abc123", "tag": "feature/a/accepted"}],
+            fixed=["a"],
+            fixes_used=2,
+            waiting=[{"slug": "b", "outcome": "asks", "detail": ["x", "y"]}],
+            questions=[{"slug": "b", "text": "Where we are: ..."}],
+            session={"outcome": "usage-limit", "detail": "stopped"},
+            worktree_kept="/tmp/wt",
+            after_merge={"argv": ["make", "x"], "exit_code": 3, "output": "boom"},
+        ),
+    )
+    rec = reports.latest(app)
+    assert rec is not None
+    assert rec.name == "2026-12-08"
+    assert rec.started == datetime(2026, 12, 8, 9, 0, 4, tzinfo=UTC)
+    assert rec.finished == datetime(2026, 12, 8, 11, 42, 37, tzinfo=UTC)
+    assert rec.outcome is NightOutcome.RAN
+    assert rec.reason == "all good"
+    assert rec.night_branch == "night/2026-12-08"
+    assert rec.main_moved is True
+    assert rec.merged == (Merged("a", "abc123", "feature/a/accepted"),)
+    assert rec.fixed == ("a",)
+    assert rec.fixes_used == 2
+    assert rec.waiting == (Waiting("b", "asks", ("x", "y")),)
+    assert rec.questions == (Question("b", "Where we are: ..."),)
+    assert rec.session == SessionRun(SessionOutcome.USAGE_LIMIT, "stopped")
+    assert rec.worktree_kept == Path("/tmp/wt")
+    assert rec.after_merge == AfterMerge(("make", "x"), 3, "boom")
+    assert rec.set_aside is None
+
+
+def test_reads_null_fields_as_none(app: Path, reports: LiveNightReports) -> None:
+    write_record(app, base_json())
+    rec = reports.latest(app)
+    assert isinstance(rec, NightRecord)
+    assert rec.finished is None
+    assert rec.night_branch is None
+    assert rec.session is None
+    assert rec.worktree_kept is None
+    assert rec.after_merge is None
+    assert rec.set_aside is None
+    assert rec.merged == ()
+    assert rec.app == app
+
+
+def test_reads_the_set_aside_feature(app: Path, reports: LiveNightReports) -> None:
+    write_record(
+        app,
+        base_json(
+            set_aside={
+                "slug": "other",
+                "stage": 5,
+                "checkpoints": ["outline-approved"],
+                "applied_contracts": ["night"],
+                "standalone_tweak": True,
+            }
+        ),
+    )
+    rec = reports.latest(app)
+    assert rec is not None and rec.set_aside is not None
+    assert rec.set_aside.slug == "other"
+    assert rec.set_aside.track.stage == 5
+    assert rec.set_aside.track.checkpoints == ("outline-approved",)
+    assert rec.set_aside.applied_contracts == ("night",)
+    assert rec.set_aside.standalone_tweak is True
+
+
+@pytest.mark.parametrize(
+    ("text", "outcome"),
+    [
+        ("ran", NightOutcome.RAN),
+        ("nothing-queued", NightOutcome.NOTHING),
+        ("missed", NightOutcome.MISSED),
+        ("skipped", NightOutcome.SKIPPED),
+    ],
+)
+def test_reads_each_outcome(
+    app: Path, reports: LiveNightReports, text: str, outcome: NightOutcome
+) -> None:
+    write_record(app, base_json(outcome=text))
+    rec = reports.latest(app)
+    assert rec is not None and rec.outcome is outcome
+
+
+@pytest.mark.parametrize(
+    ("text", "outcome"),
+    [
+        ("finished", SessionOutcome.FINISHED),
+        ("usage-limit", SessionOutcome.USAGE_LIMIT),
+        ("cut-off", SessionOutcome.CUT_OFF),
+        ("failed", SessionOutcome.FAILED),
+    ],
+)
+def test_reads_each_session_outcome(
+    app: Path, reports: LiveNightReports, text: str, outcome: SessionOutcome
+) -> None:
+    write_record(app, base_json(session={"outcome": text, "detail": "d"}))
+    rec = reports.latest(app)
+    assert rec is not None and rec.session is not None
+    assert rec.session.outcome is outcome
+
+
+def test_a_record_that_is_not_json_raises_naming_the_file(
+    app: Path, reports: LiveNightReports
+) -> None:
+    path = night_dir(app) / "2026-12-08.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{not json")
+    with pytest.raises(FileFormatError) as e:
+        reports.latest(app)
+    assert "2026-12-08.json" in str(e.value)
+
+
+def test_a_record_missing_a_field_raises_naming_the_file(
+    app: Path, reports: LiveNightReports
+) -> None:
+    data = base_json()
+    del data["outcome"]
+    path = write_record(app, data)
+    with pytest.raises(FileFormatError) as e:
+        reports.latest(app)
+    assert path.name in str(e.value)
+
+
+def test_a_record_with_an_unknown_outcome_raises(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(app, base_json(outcome="exploded"))
+    with pytest.raises(FileFormatError):
+        reports.latest(app)
+
+
+def test_a_record_that_is_not_an_object_raises(
+    app: Path, reports: LiveNightReports
+) -> None:
+    path = night_dir(app) / "2026-12-08.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("[1, 2]")
+    with pytest.raises(FileFormatError):
+        reports.latest(app)

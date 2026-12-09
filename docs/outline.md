@@ -3428,7 +3428,12 @@ the `python_service` stack.)
   HeadlessLauncher, reports: NightReports, bull_argv: Sequence[str])`; worktree.py holds steps 5, 6
   and 11; schedule.py `LiveQueueSchedule(layouts, files, settings, launchd)`; launchd.py
   `Launchd(runner, files, env, bull_path)`; session_cmds.py `LiveNightSession(app, env, files,
-  clock, settings, store, queue: MergeQueue, git)`.
+  clock, settings, store, queue: MergeQueue, git)`; report.py `LiveNightReports(layouts, files)` and
+  `render_report(record: NightRecord) -> str` (the Markdown report above); record.py
+  `read_record(files, path) -> NightRecord` (a record that doesn't parse → `FileFormatError` naming
+  it), `write_record(files, folder, record) -> Path` (writes `<name>.json` and, rendered from it,
+  `<name>.md`, each atomically; returns the JSON path) and `record_name(folder, day: date) -> str`
+  (`YYYY-MM-DD`, then `-2`, `-3`, … when a record of that name exists).
 - Reference tests: none.
 - Contract: see `docs/api/night.md` (generated; do not edit by hand)
 
