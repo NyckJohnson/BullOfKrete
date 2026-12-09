@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from bull.Modules.gitrepo.Contracts import Git, GitError
+from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA, MockGit
 
 ROOT = Path("/tmp/apps/tally")
@@ -302,3 +302,58 @@ def test_mock_stash_pop_raises_the_configured_error() -> None:
     git.stash_pop_error = GitError("does not apply")
     with pytest.raises(GitError, match="does not apply"):
         git.stash_pop(ROOT, "stash@{0}")
+
+
+# --- feature night-run
+
+
+def test_mock_common_dir_answers_git_dir_and_records_the_call() -> None:
+    git = MockGit()
+    assert git.common_dir(ROOT) == git.git_dir
+    assert git.calls == [("common_dir", (ROOT,))]
+
+
+def test_mock_worktrees_lists_the_main_folder_first() -> None:
+    git = MockGit()
+    listed = git.worktrees(ROOT)
+    assert listed == git.worktree_list
+    assert listed[0].branch == "main"
+    assert git.calls == [("worktrees", (ROOT,))]
+
+
+def test_mock_worktrees_returns_a_copy() -> None:
+    git = MockGit()
+    git.worktrees(ROOT).clear()
+    assert len(git.worktrees(ROOT)) == 2
+
+
+def test_mock_worktree_add_adds_a_detached_worktree_at_start() -> None:
+    git = MockGit()
+    path = Path("/tmp/night/new")
+    git.worktree_add(ROOT, path, "main")
+    assert git.calls == [("worktree_add", (ROOT, path, "main"))]
+    assert git.worktrees(ROOT)[-1] == Worktree(path, SAMPLE_SHA, None)
+
+
+def test_mock_worktree_remove_drops_the_worktree() -> None:
+    git = MockGit()
+    path = git.worktree_list[1].path
+    git.worktree_remove(ROOT, path)
+    assert [w.path for w in git.worktrees(ROOT)] == [git.worktree_list[0].path]
+    assert git.calls[0] == ("worktree_remove", (ROOT, path))
+
+
+def test_mock_worktree_remove_of_an_unknown_path_changes_nothing() -> None:
+    git = MockGit()
+    git.worktree_remove(ROOT, Path("/nowhere"))
+    assert len(git.worktree_list) == 2
+
+
+def test_mock_worktree_methods_raise_the_configured_error() -> None:
+    git = MockGit()
+    git.worktree_error = GitError("has changes")
+    with pytest.raises(GitError, match="has changes"):
+        git.worktree_add(ROOT, Path("/x"), "main")
+    with pytest.raises(GitError, match="has changes"):
+        git.worktree_remove(ROOT, git.worktree_list[1].path)
+    assert len(git.worktree_list) == 2

@@ -13,7 +13,7 @@ import pytest
 from bull.Modules.foundation.Contracts import RunResult
 from bull.Modules.foundation.mocks import MockRunner
 from bull.Modules.foundation.runner import LiveRunner
-from bull.Modules.gitrepo.Contracts import GitError
+from bull.Modules.gitrepo.Contracts import GitError, Worktree
 from bull.Modules.gitrepo.git import LiveGit
 
 
@@ -1301,3 +1301,262 @@ def test_stash_pop_unknown_ref_keeps_existing_entries(git: LiveGit, repo: Path) 
     with pytest.raises(GitError):
         git.stash_pop(repo, "stash@{5}")
     assert git.find_stash(repo, "bull park x") == "stash@{0}"
+
+
+# --- feature night-run: common_dir, worktrees, worktree_add, worktree_remove
+
+
+def test_common_dir_from_the_main_folder_is_the_absolute_git_folder(
+    git: LiveGit, repo: Path
+) -> None:
+    found = git.common_dir(repo)
+    assert found.is_absolute()
+    assert found.resolve() == (repo / ".git").resolve()
+
+
+def test_common_dir_from_a_worktree_is_the_main_git_folder(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-common"
+    sh(repo, "worktree", "add", "--detach", str(work))
+    found = git.common_dir(work)
+    assert found.is_absolute()
+    assert found.resolve() == (repo / ".git").resolve()
+
+
+def test_common_dir_outside_a_repo_raises_git_error(
+    git: LiveGit, tmp_path: Path
+) -> None:
+    plain = tmp_path / "plain-common"
+    plain.mkdir()
+    with pytest.raises(GitError):
+        git.common_dir(plain)
+
+
+def test_worktrees_of_a_plain_repo_lists_only_the_main_folder(
+    git: LiveGit, repo: Path
+) -> None:
+    listed = git.worktrees(repo)
+    assert listed == [Worktree(listed[0].path, sh(repo, "rev-parse", "HEAD"), "main")]
+    assert listed[0].path.resolve() == repo.resolve()
+
+
+def test_worktrees_lists_the_main_folder_first_then_linked_ones(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-list"
+    sh(repo, "worktree", "add", "-b", "feature/x", str(work))
+    listed = git.worktrees(work)
+    assert [w.path.resolve() for w in listed] == [repo.resolve(), work.resolve()]
+    assert listed[1].branch == "feature/x"
+    assert listed[1].head == sh(work, "rev-parse", "HEAD")
+
+
+def test_worktrees_reports_a_detached_worktree_with_branch_none(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-detached"
+    sh(repo, "worktree", "add", "--detach", str(work))
+    listed = git.worktrees(repo)
+    assert listed[1].branch is None
+    assert listed[1].head == sh(repo, "rev-parse", "HEAD")
+
+
+def test_worktree_add_creates_a_detached_worktree_at_start(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "night" / "wt-add"
+    git.worktree_add(repo, work, "main")
+    assert (work / "a.txt").read_text() == "one\n"
+    assert sh(work, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+    assert sh(work, "rev-parse", "HEAD") == sh(repo, "rev-parse", "main")
+    assert git.worktrees(repo)[1].branch is None
+
+
+def test_worktree_add_at_a_branch_leaves_it_free_to_check_out_elsewhere(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-add-free"
+    git.worktree_add(repo, work, "main")
+    assert git.current_branch(repo) == "main"
+    assert git.current_branch(work) is None
+
+
+def test_worktree_add_at_an_existing_path_raises_before_anything_runs(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    with pytest.raises(GitError):
+        git.worktree_add(repo, taken, "main")
+    assert len(git.worktrees(repo)) == 1
+    assert list(taken.iterdir()) == []
+
+
+def test_worktree_add_existing_path_never_calls_git() -> None:
+    import tempfile
+
+    runner = MockRunner()
+    with tempfile.TemporaryDirectory() as d, pytest.raises(GitError):
+        LiveGit(runner).worktree_add(Path(d), Path(d), "main")
+    assert runner.calls == []
+
+
+def test_worktree_add_with_an_unknown_start_raises_git_error(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    with pytest.raises(GitError):
+        git.worktree_add(repo, tmp_path / "wt-bad", "no-such-ref")
+    assert len(git.worktrees(repo)) == 1
+
+
+def test_worktree_remove_removes_the_folder_and_the_listing(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-rm"
+    git.worktree_add(repo, work, "main")
+    git.worktree_remove(repo, work)
+    assert not work.exists()
+    assert len(git.worktrees(repo)) == 1
+    assert sh(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_worktree_remove_prunes_a_worktree_whose_folder_is_gone(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-rm-gone"
+    git.worktree_add(repo, work, "main")
+    shutil.rmtree(work)
+    git.worktree_remove(repo, work)
+    assert len(git.worktrees(repo)) == 1
+    assert not (repo / ".git" / "worktrees").exists() or not list(
+        (repo / ".git" / "worktrees").iterdir()
+    )
+
+
+def test_worktree_remove_of_an_unknown_path_is_a_no_op(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    git.worktree_remove(repo, tmp_path / "never-added")
+    assert len(git.worktrees(repo)) == 1
+
+
+def test_worktree_remove_with_changes_raises_and_removes_nothing(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-rm-dirty"
+    git.worktree_add(repo, work, "main")
+    write(work, "a.txt", "edited\n")
+    with pytest.raises(GitError):
+        git.worktree_remove(repo, work)
+    assert (work / "a.txt").read_text() == "edited\n"
+    assert len(git.worktrees(repo)) == 2
+
+
+def test_worktree_remove_with_untracked_files_raises_and_removes_nothing(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    work = tmp_path / "wt-rm-untracked"
+    git.worktree_add(repo, work, "main")
+    write(work, "new.txt", "n\n")
+    with pytest.raises(GitError):
+        git.worktree_remove(repo, work)
+    assert (work / "new.txt").exists()
+    assert len(git.worktrees(repo)) == 2
+
+
+# --- feature night-run: fast_forward into a branch checked out in a worktree
+
+
+def _side_ahead(repo: Path) -> str:
+    sh(repo, "switch", "-c", "side")
+    write(repo, "b.txt", "two\n")
+    sh(repo, "add", "-A")
+    sh(repo, "commit", "-m", "second")
+    tip = sh(repo, "rev-parse", "HEAD")
+    sh(repo, "switch", "main")
+    return tip
+
+
+def test_fast_forward_into_a_branch_checked_out_in_another_worktree(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    tip = _side_ahead(repo)
+    work = tmp_path / "wt-ff"
+    sh(repo, "branch", "target", "main")
+    sh(repo, "worktree", "add", str(work), "target")
+    git.fast_forward(repo, "target", "side")
+    assert sh(repo, "rev-parse", "target") == tip
+    assert (work / "b.txt").read_text() == "two\n"
+    assert sh(repo, "rev-parse", "main") != tip
+
+
+def test_fast_forward_into_a_worktree_branch_works_from_the_worktree_folder(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    tip = _side_ahead(repo)
+    work = tmp_path / "wt-ff-from"
+    sh(repo, "branch", "target", "main")
+    sh(repo, "worktree", "add", str(work), "target")
+    git.fast_forward(work, "main", "side")
+    assert sh(repo, "rev-parse", "main") == tip
+    assert (repo / "b.txt").read_text() == "two\n"
+    assert sh(work, "rev-parse", "HEAD") != tip
+
+
+def test_fast_forward_into_a_dirty_worktree_raises_naming_branch_and_path(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    _side_ahead(repo)
+    work = tmp_path / "wt-ff-dirty"
+    sh(repo, "branch", "target", "main")
+    sh(repo, "worktree", "add", str(work), "target")
+    before = sh(repo, "rev-parse", "target")
+    write(work, "a.txt", "dirty\n")
+    with pytest.raises(GitError) as caught:
+        git.fast_forward(repo, "target", "side")
+    assert "target is checked out with changes in" in caught.value.message
+    assert str(work.resolve()) in caught.value.message or str(work) in (
+        caught.value.message
+    )
+    assert sh(repo, "rev-parse", "target") == before
+    assert (work / "a.txt").read_text() == "dirty\n"
+    assert not (work / "b.txt").exists()
+
+
+def test_fast_forward_into_a_worktree_with_untracked_files_raises_and_moves_nothing(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    _side_ahead(repo)
+    work = tmp_path / "wt-ff-untracked"
+    sh(repo, "branch", "target", "main")
+    sh(repo, "worktree", "add", str(work), "target")
+    before = sh(repo, "rev-parse", "target")
+    write(work, "scratch.txt", "s\n")
+    with pytest.raises(GitError, match="target is checked out with changes in"):
+        git.fast_forward(repo, "target", "side")
+    assert sh(repo, "rev-parse", "target") == before
+
+
+def test_fast_forward_ignores_a_dirty_main_folder_when_the_branch_is_elsewhere(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    tip = _side_ahead(repo)
+    work = tmp_path / "wt-ff-night"
+    sh(repo, "branch", "target", "main")
+    sh(repo, "worktree", "add", str(work), "target")
+    write(repo, "a.txt", "dirty main\n")
+    git.fast_forward(repo, "target", "side")
+    assert sh(repo, "rev-parse", "target") == tip
+    assert (repo / "a.txt").read_text() == "dirty main\n"
+
+
+def test_fast_forward_of_a_branch_free_in_every_worktree_moves_the_ref(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    tip = _side_ahead(repo)
+    work = tmp_path / "wt-ff-detached"
+    sh(repo, "worktree", "add", "--detach", str(work))
+    sh(repo, "branch", "free", "main")
+    git.fast_forward(repo, "free", "side")
+    assert sh(repo, "rev-parse", "free") == tip
