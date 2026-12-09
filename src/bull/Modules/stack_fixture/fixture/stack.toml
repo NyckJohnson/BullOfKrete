@@ -42,6 +42,7 @@ description = "Globs of sources left out of coverage (the fixture language has n
 [gates]
 preflight = ["{python}", "-m", "bull.Modules.stack_fixture.tool", "preflight"]
 setup = ["{python}", "-m", "bull.Modules.stack_fixture.tool", "setup"]
+prepare = ["{python}", "-m", "bull.Modules.stack_fixture.tool", "prepare"]
 build_test = ["{python}", "-m", "bull.Modules.stack_fixture.tool", "build-test"]
 build_test_fast = ["{python}", "-m", "bull.Modules.stack_fixture.tool", "build-test-fast", "{module}"]
 lint = ["{python}", "-m", "bull.Modules.stack_fixture.tool", "lint", "{module}"]
