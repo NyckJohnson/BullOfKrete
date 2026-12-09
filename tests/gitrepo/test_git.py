@@ -1333,6 +1333,15 @@ def test_common_dir_outside_a_repo_raises_git_error(
         git.common_dir(plain)
 
 
+@pytest.mark.parametrize("printed", ["", "\n", "  \n"])
+def test_common_dir_rejects_empty_output_from_git(
+    git: LiveGit, repo: Path, monkeypatch: pytest.MonkeyPatch, printed: str
+) -> None:
+    monkeypatch.setattr(LiveGit, "_run", lambda self, cwd, *args: printed)
+    with pytest.raises(GitError, match="unexpected output"):
+        git.common_dir(repo)
+
+
 def test_worktrees_of_a_plain_repo_lists_only_the_main_folder(
     git: LiveGit, repo: Path
 ) -> None:
