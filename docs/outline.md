@@ -864,19 +864,38 @@ the `python_service` stack.)
   ```python
   class BullError(Exception):
       """An error bull reports to the user: what went wrong and, when known, how to fix it."""
+
       def __init__(self, message: str, fix: str = "") -> None: ...
+
       message: str
       fix: str
 
-  class ToolMissing(BullError): ...        # an executable isn't on PATH
-  class FileFormatError(BullError): ...    # unreadable JSON/TOML; message names the path
+
+  class ToolMissing(BullError): ...  # an executable isn't on PATH
+
+
+  class FileFormatError(BullError): ...  # unreadable JSON/TOML; message names the path
+
 
   @dataclass(frozen=True)
   class AppLayout:
-      root: Path; bull_dir: Path; config_file: Path; parts_dir: Path; status_file: Path
-      backlog_file: Path; usage_file: Path; events_file: Path; passes_dir: Path
-      results_dir: Path; plugin_dir: Path; run_dir: Path; memo_file: Path; api_dir: Path
-      features_dir: Path; interfaces_dir: Path
+      root: Path
+      bull_dir: Path
+      config_file: Path
+      parts_dir: Path
+      status_file: Path
+      backlog_file: Path
+      usage_file: Path
+      events_file: Path
+      passes_dir: Path
+      results_dir: Path
+      plugin_dir: Path
+      run_dir: Path
+      memo_file: Path
+      api_dir: Path
+      features_dir: Path
+      interfaces_dir: Path
+
 
   class Layouts(Protocol):
       def at(self, root: Path) -> AppLayout: ...
@@ -885,6 +904,7 @@ the `python_service` stack.)
       def user_data_dir(self) -> Path: ...
       def machine_local_ignores(self) -> list[str]: ...
 
+
   class Files(Protocol):
       def read_text(self, path: Path) -> str | None: ...
       def write_atomic(self, path: Path, text: str) -> None: ...
@@ -892,21 +912,40 @@ the `python_service` stack.)
       def write_json(self, path: Path, data: object) -> None: ...
       def append_line(self, path: Path, line: str) -> None: ...
 
+
   @dataclass(frozen=True)
   class RunResult:
-      argv: tuple[str, ...]; returncode: int; stdout: str; stderr: str; seconds: float
+      argv: tuple[str, ...]
+      returncode: int
+      stdout: str
+      stderr: str
+      seconds: float
+
 
   class Spawned(Protocol):
       pid: int
+
       def alive(self) -> bool: ...
       def stop(self, grace: float = 5.0) -> None: ...
 
+
   class Runner(Protocol):
-      def run(self, argv: Sequence[str], cwd: Path, env: Mapping[str, str] | None = None,
-              timeout: float | None = None) -> RunResult: ...
-      def spawn(self, argv: Sequence[str], cwd: Path, env: Mapping[str, str] | None = None,
-                log: Path | None = None) -> Spawned: ...
+      def run(
+          self,
+          argv: Sequence[str],
+          cwd: Path,
+          env: Mapping[str, str] | None = None,
+          timeout: float | None = None,
+      ) -> RunResult: ...
+      def spawn(
+          self,
+          argv: Sequence[str],
+          cwd: Path,
+          env: Mapping[str, str] | None = None,
+          log: Path | None = None,
+      ) -> Spawned: ...
       def which(self, tool: str) -> Path | None: ...
+
 
   class Clock(Protocol):
       def now(self) -> datetime: ...
@@ -965,6 +1004,7 @@ the `python_service` stack.)
   ```python
   class GitError(BullError): ...
 
+
   class Git(Protocol):
       def is_repo(self, path: Path) -> bool: ...
       def toplevel(self, path: Path) -> Path | None: ...
@@ -973,7 +1013,9 @@ the `python_service` stack.)
       def head(self, root: Path, ref: str = "HEAD") -> str | None: ...
       def is_clean(self, root: Path) -> bool: ...
       def branch_exists(self, root: Path, name: str) -> bool: ...
-      def create_branch(self, root: Path, name: str, start: str, switch: bool = True) -> None: ...
+      def create_branch(
+          self, root: Path, name: str, start: str, switch: bool = True
+      ) -> None: ...
       def switch(self, root: Path, name: str) -> None: ...
       def commit_all(self, root: Path, message: str) -> str | None: ...
       def tag(self, root: Path, name: str, ref: str = "HEAD") -> None: ...
@@ -986,7 +1028,9 @@ the `python_service` stack.)
       # feature merge-queue-and-night-run:
       def merge(self, root: Path, ref: str) -> list[str]: ...
       def abort_merge(self, root: Path) -> None: ...
-      def merge_text(self, root: Path, base: str, ours: str, theirs: str) -> tuple[str, bool]: ...
+      def merge_text(
+          self, root: Path, base: str, ours: str, theirs: str
+      ) -> tuple[str, bool]: ...
       def fast_forward(self, root: Path, branch: str, to: str) -> None: ...
       def is_ancestor(self, root: Path, a: str, b: str) -> bool: ...
       def merge_base(self, root: Path, a: str, b: str) -> str | None: ...
@@ -1003,9 +1047,12 @@ the `python_service` stack.)
       def worktree_add(self, root: Path, path: Path, start: str) -> None: ...
       def worktree_remove(self, root: Path, path: Path) -> None: ...
 
+
   @dataclass(frozen=True)
-  class Worktree:                 # feature night-run
-      path: Path; head: str | None; branch: str | None   # branch None: detached
+  class Worktree:  # feature night-run
+      path: Path
+      head: str | None
+      branch: str | None  # branch None: detached
   ```
 - Behavior spec:
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
@@ -1074,14 +1121,24 @@ the `python_service` stack.)
   ```python
   EventValue = str | int | float | bool | None
 
+
   class EventKind(Enum):
-      STATUS = "status"; GATE_STEP = "gate_step"; AGENT_START = "agent_start"
-      AGENT_END = "agent_end"; HOOK_BLOCK = "hook_block"; PAUSE = "pause"; RESUME = "resume"
+      STATUS = "status"
+      GATE_STEP = "gate_step"
+      AGENT_START = "agent_start"
+      AGENT_END = "agent_end"
+      HOOK_BLOCK = "hook_block"
+      PAUSE = "pause"
+      RESUME = "resume"
       DECISION = "decision"
+
 
   @dataclass(frozen=True)
   class Event:
-      time: datetime; kind: EventKind; data: Mapping[str, EventValue]
+      time: datetime
+      kind: EventKind
+      data: Mapping[str, EventValue]
+
 
   class EventLog(Protocol):
       def append(self, kind: EventKind, **data: EventValue) -> None: ...
@@ -1108,42 +1165,77 @@ the `python_service` stack.)
   ```python
   SettingValue = int | bool | str | tuple[str, ...]
 
-  class SettingType(Enum): INT = "int"; BOOL = "bool"; STR = "str"; CHOICE = "choice"; STR_LIST = "list"
+
+  class SettingType(Enum):
+      INT = "int"
+      BOOL = "bool"
+      STR = "str"
+      CHOICE = "choice"
+      STR_LIST = "list"
+
+
   class Layer(Enum):
-      BULL = "bull default"; STACK = "stack"; USER = "user"; APP = "app"; PART = "part"
-      ENV = "environment"   # feature night-run: `BULL_BASE_BRANCH` only
+      BULL = "bull default"
+      STACK = "stack"
+      USER = "user"
+      APP = "app"
+      PART = "part"
+      ENV = "environment"  # feature night-run: `BULL_BASE_BRANCH` only
+
 
   @dataclass(frozen=True)
   class Setting:
-      key: str; type: SettingType; default: SettingValue | None; description: str
-      choices: tuple[str, ...] = (); minimum: int | None = None; maximum: int | None = None
+      key: str
+      type: SettingType
+      default: SettingValue | None
+      description: str
+      choices: tuple[str, ...] = ()
+      minimum: int | None = None
+      maximum: int | None = None
       layers: frozenset[Layer] = frozenset(Layer)
+
 
   @dataclass(frozen=True)
   class Resolved:
-      key: str; value: SettingValue; layer: Layer; source: Path | None
+      key: str
+      value: SettingValue
+      layer: Layer
+      source: Path | None
+
 
   @dataclass(frozen=True)
   class ConfigProblem:
-      file: Path; line: int; key: str; message: str
+      file: Path
+      line: int
+      key: str
+      message: str
+
 
   class ConfigError(BullError):
       problems: list[ConfigProblem]
 
+
   @dataclass(frozen=True)
   class StackLayer:
       """A stack's own settings (schema) and its defaults for any key."""
-      schema: tuple[Setting, ...]; values: Mapping[str, SettingValue]
+
+      schema: tuple[Setting, ...]
+      values: Mapping[str, SettingValue]
+
 
   class Settings(Protocol):
       def schema(self) -> list[Setting]: ...
       def get(self, key: str, part: str | None = None) -> SettingValue: ...
       def show(self, part: str | None = None) -> list[Resolved]: ...
-      def set(self, key: str, raw: str, layer: Layer = Layer.APP, part: str | None = None) -> Resolved: ...
+      def set(
+          self, key: str, raw: str, layer: Layer = Layer.APP, part: str | None = None
+      ) -> Resolved: ...
+
 
   class SettingsLoader(Protocol):
-      def load(self, app: AppLayout | None,
-               stack_layer: Callable[[str], StackLayer]) -> Settings: ...
+      def load(
+          self, app: AppLayout | None, stack_layer: Callable[[str], StackLayer]
+      ) -> Settings: ...
   ```
 - Behavior spec:
   - schema: bull's keys per the **config.toml** table, plus each loaded stack's `[settings]`.
@@ -1189,15 +1281,23 @@ the `python_service` stack.)
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class FormatTooOld(BullError): ...
+
+
   class FormatTooNew(BullError): ...
+
 
   @dataclass(frozen=True)
   class FileFormat:
-      path: Path; found: int | None; current: int
+      path: Path
+      found: int | None
+      current: int
+
 
   class Migration(Protocol):
       source: int  # migrates files from `source` to `source + 1`
+
       def apply(self, app: AppLayout) -> list[Path]: ...
+
 
   class Formats(Protocol):
       def current(self) -> int: ...
@@ -1229,51 +1329,84 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class ModuleEntry:
-      name: str; line: int; part: str | None; depends: tuple[str, ...]
+      name: str
+      line: int
+      part: str | None
+      depends: tuple[str, ...]
       units: tuple[tuple[str, ...], ...]
-      legacy_files: tuple[str, ...]; legacy_tests: tuple[str, ...]; callers: tuple[str, ...]
+      legacy_files: tuple[str, ...]
+      legacy_tests: tuple[str, ...]
+      callers: tuple[str, ...]
       reference_tests: tuple[str, ...]
-      changes: Mapping[str, tuple[str, ...]]       # slug → files
-      contract_changes: Mapping[str, str]           # slug → description
+      changes: Mapping[str, tuple[str, ...]]  # slug → files
+      contract_changes: Mapping[str, str]  # slug → description
+
 
   @dataclass(frozen=True)
   class BuildEntry:
-      name: str; depends: tuple[str, ...]; line: int
+      name: str
+      depends: tuple[str, ...]
+      line: int
+
 
   @dataclass(frozen=True)
   class Journey:
-      number: int; title: str; part: str | None
+      number: int
+      title: str
+      part: str | None
+
 
   @dataclass(frozen=True)
   class SideRef:
-      part: str; module: str
+      part: str
+      module: str
+
 
   @dataclass(frozen=True)
   class InterfaceEntry:
-      name: str; file: str; format: str; provider: SideRef; consumers: tuple[SideRef, ...]
+      name: str
+      file: str
+      format: str
+      provider: SideRef
+      consumers: tuple[SideRef, ...]
       contract_changes: Mapping[str, str]
+
 
   @dataclass(frozen=True)
   class LegacySection:
-      app_shell: tuple[str, ...]; app_shell_tests: tuple[str, ...]
-      legacy_folders: tuple[str, ...]; renames: Mapping[str, str]
+      app_shell: tuple[str, ...]
+      app_shell_tests: tuple[str, ...]
+      legacy_folders: tuple[str, ...]
+      renames: Mapping[str, str]
+
 
   @dataclass(frozen=True)
   class Memo:
-      build_order: tuple[BuildEntry, ...]; modules: tuple[ModuleEntry, ...]
-      journeys: tuple[Journey, ...]; interfaces: tuple[InterfaceEntry, ...]
-      parts: tuple[str, ...]; unmapped_reference_tests: tuple[str, ...]
+      build_order: tuple[BuildEntry, ...]
+      modules: tuple[ModuleEntry, ...]
+      journeys: tuple[Journey, ...]
+      interfaces: tuple[InterfaceEntry, ...]
+      parts: tuple[str, ...]
+      unmapped_reference_tests: tuple[str, ...]
       legacy: LegacySection | None
-      parse_problems: tuple[MemoProblem, ...] = ()   # found while parsing (e.g. duplicate sections)
+      parse_problems: tuple[
+          MemoProblem, ...
+      ] = ()  # found while parsing (e.g. duplicate sections)
+
 
   @dataclass(frozen=True)
   class MemoProblem:
-      line: int; message: str
+      line: int
+      message: str
+
 
   class MemoReader(Protocol):
       def parse(self, text: str) -> Memo: ...
       def section_items(self, text: str, heading: str) -> list[str]: ...
-      def problems(self, memo: Memo, known_parts: Sequence[str], max_files: int) -> list[MemoProblem]: ...
+      def problems(
+          self, memo: Memo, known_parts: Sequence[str], max_files: int
+      ) -> list[MemoProblem]: ...
+
 
   class Templates(Protocol):
       def names(self) -> list[str]: ...
@@ -1324,17 +1457,28 @@ the `python_service` stack.)
   `context: float | None = None` (the session's context-window use, 0–100).
 - Protocol (draft; lives in `Contracts/`):
   ```python
-  class UsageVerdict(Enum): OK = "OK"; PAUSE = "PAUSE"; UNKNOWN = "UNKNOWN"
+  class UsageVerdict(Enum):
+      OK = "OK"
+      PAUSE = "PAUSE"
+      UNKNOWN = "UNKNOWN"
+
 
   @dataclass(frozen=True)
   class UsageSample:
-      time: datetime; five_hour: float | None; weekly: float | None
-      five_hour_resets: datetime | None; weekly_resets: datetime | None
+      time: datetime
+      five_hour: float | None
+      weekly: float | None
+      five_hour_resets: datetime | None
+      weekly_resets: datetime | None
       context: float | None = None
+
 
   @dataclass(frozen=True)
   class UsageCheck:
-      verdict: UsageVerdict; reason: str; resets_at: datetime | None
+      verdict: UsageVerdict
+      reason: str
+      resets_at: datetime | None
+
 
   class Usage(Protocol):
       def record(self, sample: UsageSample) -> None: ...
@@ -1366,75 +1510,153 @@ the `python_service` stack.)
   declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
-  class StackKind(Enum): APP = "app"; SERVICE = "service"; TOOL = "tool"
-  class Maturity(Enum): EXPERIMENTAL = "experimental"; VERIFIED = "verified"; TEST = "test"
-  class IssueLevel(Enum): BLOCK = "block"; FIX = "fix"; NOTE = "note"
-  class Role(Enum): PROVIDER = "provider"; CONSUMER = "consumer"
+  class StackKind(Enum):
+      APP = "app"
+      SERVICE = "service"
+      TOOL = "tool"
+
+
+  class Maturity(Enum):
+      EXPERIMENTAL = "experimental"
+      VERIFIED = "verified"
+      TEST = "test"
+
+
+  class IssueLevel(Enum):
+      BLOCK = "block"
+      FIX = "fix"
+      NOTE = "note"
+
+
+  class Role(Enum):
+      PROVIDER = "provider"
+      CONSUMER = "consumer"
+
+
   class StackError(BullError): ...
+
 
   @dataclass(frozen=True)
   class Requirement:
-      tool: str; hint: str
+      tool: str
+      hint: str
+
 
   @dataclass(frozen=True)
   class GateCommands:
-      preflight: tuple[str, ...]; setup: tuple[str, ...]; build_test: tuple[str, ...]
-      build_test_fast: tuple[str, ...]; lint: tuple[str, ...]; rerun_failed: tuple[str, ...]
+      preflight: tuple[str, ...]
+      setup: tuple[str, ...]
+      build_test: tuple[str, ...]
+      build_test_fast: tuple[str, ...]
+      lint: tuple[str, ...]
+      rerun_failed: tuple[str, ...]
       journeys: tuple[str, ...] | None
-      prepare: tuple[str, ...] | None = None   # feature night-run: readies a fresh checkout
+      prepare: tuple[str, ...] | None = (
+          None  # feature night-run: readies a fresh checkout
+      )
+
 
   @dataclass(frozen=True)
   class RunCommands:
-      start: tuple[str, ...]; ready: tuple[str, ...]; stop: tuple[str, ...]; ready_timeout: float
+      start: tuple[str, ...]
+      ready: tuple[str, ...]
+      stop: tuple[str, ...]
+      ready_timeout: float
+
 
   @dataclass(frozen=True)
   class StackManifest:
-      name: str; title: str; description: str; language: str; kind: StackKind
-      maturity: Maturity; source_glob: str; test_glob: tuple[str, ...]; comment: str
-      scaffold: tuple[str, ...]; gitignore: tuple[str, ...]; agents: tuple[str, ...]
-      requires: tuple[Requirement, ...]; settings: StackLayer; gates: GateCommands
-      run: RunCommands | None; interface_formats: tuple[str, ...]
+      name: str
+      title: str
+      description: str
+      language: str
+      kind: StackKind
+      maturity: Maturity
+      source_glob: str
+      test_glob: tuple[str, ...]
+      comment: str
+      scaffold: tuple[str, ...]
+      gitignore: tuple[str, ...]
+      agents: tuple[str, ...]
+      requires: tuple[Requirement, ...]
+      settings: StackLayer
+      gates: GateCommands
+      run: RunCommands | None
+      interface_formats: tuple[str, ...]
       commands: Mapping[str, tuple[str, ...]]
-      tweak_glob: tuple[str, ...] = ()   # feature tweak-flow: look files, relative to source_dir
+      tweak_glob: tuple[
+          str, ...
+      ] = ()  # feature tweak-flow: look files, relative to source_dir
+
 
   @dataclass(frozen=True)
   class CheckItem:
-      ok: bool; item: str; fix: str
+      ok: bool
+      item: str
+      fix: str
+
 
   @dataclass(frozen=True)
   class TestRun:
-      count: int; failed: tuple[str, ...]
+      count: int
+      failed: tuple[str, ...]
+
 
   @dataclass(frozen=True)
   class CoverageData:
-      uncovered: Mapping[Path, tuple[int, ...]]; no_data: tuple[Path, ...]
+      uncovered: Mapping[Path, tuple[int, ...]]
+      no_data: tuple[Path, ...]
+
 
   @dataclass(frozen=True)
   class Issue:
-      level: IssueLevel; item: str; fix: str
+      level: IssueLevel
+      item: str
+      fix: str
+
 
   @dataclass(frozen=True)
   class Detection:
-      confidence: float; summary: str; settings: Mapping[str, str]; issues: tuple[Issue, ...]
+      confidence: float
+      summary: str
+      settings: Mapping[str, str]
+      issues: tuple[Issue, ...]
+
 
   class StackReaders(Protocol):
       """Functions every stack's readers.py defines."""
+
       def contract_declarations(self, path: Path) -> list[str]: ...
       def test_results(self, results: Path) -> TestRun | None: ...
-      def uncovered(self, part_root: Path, sources: Sequence[Path], results: Path) -> CoverageData: ...
-      def check(self, part_root: Path, settings: Mapping[str, SettingValue], adopting: bool) -> list[CheckItem]: ...
+      def uncovered(
+          self, part_root: Path, sources: Sequence[Path], results: Path
+      ) -> CoverageData: ...
+      def check(
+          self, part_root: Path, settings: Mapping[str, SettingValue], adopting: bool
+      ) -> list[CheckItem]: ...
+
 
   @dataclass(frozen=True)
   class OptionalReaders:
       detect: Callable[[Path], Detection] | None
       inventory: Callable[[Path, Mapping[str, SettingValue]], str] | None
       legacy_declarations: Callable[[Path], list[str]] | None
-      interface_check: Callable[[Path, Mapping[str, SettingValue], Path, str, Role, str], list[CheckItem]] | None
+      interface_check: (
+          Callable[
+              [Path, Mapping[str, SettingValue], Path, str, Role, str], list[CheckItem]
+          ]
+          | None
+      )
+
 
   @dataclass(frozen=True)
   class Stack:
-      manifest: StackManifest; home: Path; builtin: bool
-      readers: StackReaders; optional: OptionalReaders
+      manifest: StackManifest
+      home: Path
+      builtin: bool
+      readers: StackReaders
+      optional: OptionalReaders
+
 
   class StackRegistry(Protocol):
       def all(self, include_test: bool = False) -> list[Stack]: ...
@@ -1442,13 +1664,18 @@ the `python_service` stack.)
       def load_path(self, path: Path) -> Stack: ...
       def install(self, path: Path) -> Stack: ...
 
+
   class StackOps(Protocol):
       def select(self, app: AppLayout, name: str) -> None: ...
       def rules(self, stack: Stack, agent: str) -> str: ...
       def setup_guide(self, stack: Stack, section: str | None = None) -> str: ...
       def check(self, app: AppLayout, part: str | None = None) -> list[CheckItem]: ...
-      def run_command(self, app: AppLayout, command: str, part: str | None = None) -> int: ...
-      def prepare_checkout(self, app: AppLayout, part: str | None = None) -> list[CheckItem]: ...  # night-run
+      def run_command(
+          self, app: AppLayout, command: str, part: str | None = None
+      ) -> int: ...
+      def prepare_checkout(
+          self, app: AppLayout, part: str | None = None
+      ) -> list[CheckItem]: ...  # night-run
   ```
 - Behavior spec:
   - manifest: parses `stack.toml` per **Data models**; missing required key, bad enum value, a
@@ -1512,12 +1739,20 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class Part:
-      name: str; stack: str; dir: str; root: Path; source_dir: Path; test_dir: Path
+      name: str
+      stack: str
+      dir: str
+      root: Path
+      source_dir: Path
+      test_dir: Path
+
 
   class Parts(Protocol):
       def all(self, app: AppLayout) -> list[Part]: ...
       def get(self, app: AppLayout, name: str | None = None) -> Part: ...
-      def add(self, app: AppLayout, name: str, stack: str, dir: str | None = None) -> Part: ...
+      def add(
+          self, app: AppLayout, name: str, stack: str, dir: str | None = None
+      ) -> Part: ...
       def check(self, app: AppLayout) -> list[str]: ...
       def module_src(self, part: Part, module: str) -> Path: ...
       def module_tests(self, part: Part, module: str) -> Path: ...
@@ -1577,77 +1812,151 @@ the `python_service` stack.)
   `mocks` gains a `MockSessionStore`. Existing declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
-  class Mode(Enum): APP = "app"; FEATURE = "feature"; ADOPT = "adopt"
-  class UnitState(Enum): PENDING = "pending"; TESTS = "tests"; CODE = "code"; DONE = "done"; BLOCKED = "blocked"
-  class ModuleState(Enum): PENDING = "pending"; IN_PROGRESS = "in_progress"; DONE = "done"; BLOCKED = "blocked"
-  class UnitKind(Enum): CODE = "code"; SWITCH_OVER = "switch-over"
+  class Mode(Enum):
+      APP = "app"
+      FEATURE = "feature"
+      ADOPT = "adopt"
+
+
+  class UnitState(Enum):
+      PENDING = "pending"
+      TESTS = "tests"
+      CODE = "code"
+      DONE = "done"
+      BLOCKED = "blocked"
+
+
+  class ModuleState(Enum):
+      PENDING = "pending"
+      IN_PROGRESS = "in_progress"
+      DONE = "done"
+      BLOCKED = "blocked"
+
+
+  class UnitKind(Enum):
+      CODE = "code"
+      SWITCH_OVER = "switch-over"
+
+
   class StatusError(BullError): ...
+
 
   @dataclass(frozen=True)
   class Unit:
-      number: int; files: tuple[str, ...]; kind: UnitKind; state: UnitState; attempts: int
+      number: int
+      files: tuple[str, ...]
+      kind: UnitKind
+      state: UnitState
+      attempts: int
+
 
   @dataclass(frozen=True)
   class ScanRecord:
-      time: datetime; covered: int; missed: int; contradicts: int; not_in_spec: int
+      time: datetime
+      covered: int
+      missed: int
+      contradicts: int
+      not_in_spec: int
+
 
   @dataclass(frozen=True)
   class ModuleStatus:
-      name: str; part: str; depends: tuple[str, ...]; state: ModuleState
-      units: tuple[Unit, ...]; reference_tests: bool; scan: ScanRecord | None
+      name: str
+      part: str
+      depends: tuple[str, ...]
+      state: ModuleState
+      units: tuple[Unit, ...]
+      reference_tests: bool
+      scan: ScanRecord | None
+
 
   @dataclass(frozen=True)
   class Track:
-      stage: int; checkpoints: tuple[str, ...]
+      stage: int
+      checkpoints: tuple[str, ...]
+
 
   @dataclass(frozen=True)
   class Pause:
-      reason: str; since: datetime; unit: str | None
+      reason: str
+      since: datetime
+      unit: str | None
+
 
   @dataclass(frozen=True)
   class Waiting:
-      module: str; what: str; since: datetime
+      module: str
+      what: str
+      since: datetime
+
 
   @dataclass(frozen=True)
   class Approval:
-      module: str; note: str; time: datetime
+      module: str
+      note: str
+      time: datetime
+
 
   @dataclass(frozen=True)
   class PlanItem:
-      name: str; done: bool
+      name: str
+      done: bool
+
 
   @dataclass(frozen=True)
   class Plan:
-      label: str; items: tuple[PlanItem, ...]
+      label: str
+      items: tuple[PlanItem, ...]
+
 
   @dataclass(frozen=True)
   class ActiveFeature:
-      slug: str; track: Track; applied_contracts: tuple[str, ...]
-      standalone_tweak: bool = False   # feature tweak-flow
+      slug: str
+      track: Track
+      applied_contracts: tuple[str, ...]
+      standalone_tweak: bool = False  # feature tweak-flow
+
 
   @dataclass(frozen=True)
-  class TweakRound:                    # feature tweak-flow
-      before: str; what: str           # before: the head sha before the round
+  class TweakRound:  # feature tweak-flow
+      before: str
+      what: str  # before: the head sha before the round
+
 
   @dataclass(frozen=True)
-  class Tweak:                         # feature tweak-flow: open tweak rounds
-      start: str; part: str; rounds: tuple[TweakRound, ...]
+  class Tweak:  # feature tweak-flow: open tweak rounds
+      start: str
+      part: str
+      rounds: tuple[TweakRound, ...]
+
 
   @dataclass(frozen=True)
-  class Parked:                        # feature park-and-unpark
-      feature: ActiveFeature; branch: str; stash: str | None   # stash: its label, None when nothing was stashed
+  class Parked:  # feature park-and-unpark
+      feature: ActiveFeature
+      branch: str
+      stash: str | None  # stash: its label, None when nothing was stashed
+
 
   @dataclass(frozen=True)
   class Status:
-      format: int; app: Track; modules: tuple[ModuleStatus, ...]; pause: Pause | None
-      waiting: Waiting | None; approvals: tuple[Approval, ...]; plan: Plan | None
-      feature: ActiveFeature | None; adoption: Track | None
-      tweak: Tweak | None = None       # feature tweak-flow
-      parked: Parked | None = None     # feature park-and-unpark
+      format: int
+      app: Track
+      modules: tuple[ModuleStatus, ...]
+      pause: Pause | None
+      waiting: Waiting | None
+      approvals: tuple[Approval, ...]
+      plan: Plan | None
+      feature: ActiveFeature | None
+      adoption: Track | None
+      tweak: Tweak | None = None  # feature tweak-flow
+      parked: Parked | None = None  # feature park-and-unpark
+
 
   @dataclass(frozen=True)
   class NextStep:
-      text: str; mode: Mode
+      text: str
+      mode: Mode
+
 
   class StatusStore(Protocol):
       def load(self) -> Status: ...
@@ -1665,15 +1974,21 @@ the `python_service` stack.)
       def wait(self, module: str, what: str) -> Status: ...
       def approve(self, module: str, note: str) -> Status: ...
       def take_approval(self, module: str) -> Approval | None: ...
-      def record_scan(self, module: str, covered: int, missed: int, contradicts: int, not_in_spec: int) -> Status: ...
+      def record_scan(
+          self, module: str, covered: int, missed: int, contradicts: int, not_in_spec: int
+      ) -> Status: ...
       def set_plan(self, label: str, items: Sequence[str]) -> Status: ...
       def tick(self, item: str) -> Status: ...
       def clear_plan(self) -> Status: ...
       # used by features and adoption:
       def start_feature(self, slug: str, tweak: bool = False) -> Status: ...
       def end_feature(self) -> Status: ...
-      def resume_feature(self, slug: str, track: Track | None = None) -> Status: ...   # merge-queue-and-night-run; track: reopen-finished-units
-      def reopen_unit(self, module: str, number: int, reason: str) -> Status: ...   # feature reopen-finished-units
+      def resume_feature(
+          self, slug: str, track: Track | None = None
+      ) -> Status: ...  # merge-queue-and-night-run; track: reopen-finished-units
+      def reopen_unit(
+          self, module: str, number: int, reason: str
+      ) -> Status: ...  # feature reopen-finished-units
       def mark_contract_applied(self, module: str) -> Status: ...
       def reopen(self, module: str, files: Sequence[str]) -> Status: ...
       def add_modules(self, entries: Sequence[ModuleEntry]) -> Status: ...
@@ -1685,11 +2000,14 @@ the `python_service` stack.)
       def set_rounds(self, rounds: Sequence[TweakRound]) -> Status: ...
       def close_tweak(self) -> Status: ...
       # feature park-and-unpark, used by features:
-      def park_feature(self, feature: ActiveFeature, branch: str, stash: str | None) -> Status: ...
+      def park_feature(
+          self, feature: ActiveFeature, branch: str, stash: str | None
+      ) -> Status: ...
       def unpark_feature(self) -> Status: ...
       # feature night-run, used by night:
       def set_aside_feature(self) -> ActiveFeature | None: ...
       def restore_feature(self, feature: ActiveFeature) -> Status: ...
+
 
   class Refs(Protocol):
       def trunk(self) -> str: ...
@@ -1697,8 +2015,9 @@ the `python_service` stack.)
       def module_branch(self, module: str) -> str: ...
       def tag(self, label: str) -> str: ...
       def module_for_branch(self, branch: str) -> str | None: ...
-      def fix_branch(self, module: str) -> str: ...    # feature reopen-finished-units
-      def work_branch(self, module: str) -> str: ...   # feature reopen-finished-units
+      def fix_branch(self, module: str) -> str: ...  # feature reopen-finished-units
+      def work_branch(self, module: str) -> str: ...  # feature reopen-finished-units
+
 
   class Progress(Protocol):
       def next_step(self) -> NextStep: ...
@@ -1706,22 +2025,33 @@ the `python_service` stack.)
       def as_json(self) -> dict[str, object]: ...
       def tags(self) -> list[str]: ...
 
+
   # feature gui: the session's state, machine-local (`.bull/run/session.json`)
-  class Activity(Enum): IDLE = "idle"; WORKING = "working"
+  class Activity(Enum):
+      IDLE = "idle"
+      WORKING = "working"
+
 
   @dataclass(frozen=True)
   class Asking:
-      what: str; since: datetime
+      what: str
+      since: datetime
+
 
   @dataclass(frozen=True)
   class SessionState:
-      asking: Asking | None; activity: Activity | None; activity_since: datetime | None
+      asking: Asking | None
+      activity: Activity | None
+      activity_since: datetime | None
+
 
   class SessionStore(Protocol):
       def load(self) -> SessionState: ...
       def ask(self, what: str) -> SessionState: ...
       def clear_asking(self) -> SessionState: ...
-      def set_activity(self, activity: Activity, clear_asking: bool = False) -> SessionState: ...
+      def set_activity(
+          self, activity: Activity, clear_asking: bool = False
+      ) -> SessionState: ...
   ```
 - Behavior spec:
   - Every change: validate, write `status.json` atomically, append a `status` event (`what`,
@@ -2001,57 +2331,93 @@ the `python_service` stack.)
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class ItemState(Enum):
-      QUEUED = "queued"; ACTIVE = "active"; ACCEPTED = "accepted"; ABANDONED = "abandoned"; DROPPED = "dropped"
-      MERGED = "merged"     # feature merge-queue-and-night-run
+      QUEUED = "queued"
+      ACTIVE = "active"
+      ACCEPTED = "accepted"
+      ABANDONED = "abandoned"
+      DROPPED = "dropped"
+      MERGED = "merged"  # feature merge-queue-and-night-run
+
 
   @dataclass(frozen=True)
   class BacklogItem:
-      slug: str; title: str; description: str; state: ItemState; added: datetime; brief: str
-      base: str | None = None   # feature merge-queue-and-night-run: the queued feature it started from
-      tweak: bool = False       # feature tweak-flow: a stand-alone tweak
+      slug: str
+      title: str
+      description: str
+      state: ItemState
+      added: datetime
+      brief: str
+      base: str | None = (
+          None  # feature merge-queue-and-night-run: the queued feature it started from
+      )
+      tweak: bool = False  # feature tweak-flow: a stand-alone tweak
+
 
   @dataclass(frozen=True)
   class Idea:
-      title: str; description: str
+      title: str
+      description: str
+
 
   @dataclass(frozen=True)
   class FeaturePlan:
-      reopened: Mapping[str, tuple[int, ...]]; new_modules: tuple[str, ...]
-      contract_changes: tuple[str, ...]; skeleton_needed: bool
+      reopened: Mapping[str, tuple[int, ...]]
+      new_modules: tuple[str, ...]
+      contract_changes: tuple[str, ...]
+      skeleton_needed: bool
+
 
   class Backlog(Protocol):
       def items(self) -> list[BacklogItem]: ...
-      def add(self, idea: Idea, top: bool = False, tweak: bool = False) -> BacklogItem: ...
+      def add(
+          self, idea: Idea, top: bool = False, tweak: bool = False
+      ) -> BacklogItem: ...
       def import_ideas(self, ideas: Sequence[Idea]) -> list[BacklogItem]: ...
       def move(self, slug: str, position: int) -> None: ...
       def drop(self, slug: str) -> None: ...
       # feature merge-queue-and-night-run:
-      def set_state(self, slug: str, state: ItemState, base: str | None = None) -> BacklogItem: ...
+      def set_state(
+          self, slug: str, state: ItemState, base: str | None = None
+      ) -> BacklogItem: ...
       def place(self, slug: str, after: str | None) -> None: ...
+
 
   class IdeaReader(Protocol):
       def read(self, text: str, section: str | None = None) -> list[Idea]: ...
       def slug(self, title: str, taken: Collection[str]) -> str: ...
 
+
   class FeatureCycle(Protocol):
-      def start(self, slug: str | None = None, base: str | None = None, tweak: bool = False) -> BacklogItem: ...
+      def start(
+          self, slug: str | None = None, base: str | None = None, tweak: bool = False
+      ) -> BacklogItem: ...
       def plan(self) -> FeaturePlan: ...
       def accept(self) -> BacklogItem: ...
       def abandon(self) -> BacklogItem: ...
-      def merge_queue(self) -> list[BacklogItem]: ...   # feature merge-queue-and-night-run
+      def merge_queue(self) -> list[BacklogItem]: ...  # feature merge-queue-and-night-run
+
 
   # feature reopen-finished-units
   @dataclass(frozen=True)
   class ResumeResult:
-      slug: str; branch: str; stage: int; conflicts: tuple[str, ...]
+      slug: str
+      branch: str
+      stage: int
+      conflicts: tuple[str, ...]
+
 
   class FeatureResumer(Protocol):
       def resume(self, slug: str) -> ResumeResult: ...
 
+
   # feature park-and-unpark
   @dataclass(frozen=True)
   class ParkResult:
-      slug: str; branch: str; stage: int; stash: str | None   # stash: the label, None when nothing was stashed
+      slug: str
+      branch: str
+      stage: int
+      stash: str | None  # stash: the label, None when nothing was stashed
+
 
   class FeatureParker(Protocol):
       def park(self) -> ParkResult: ...
@@ -2205,23 +2571,41 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class Exemption:
-      path: Path; lines: tuple[int, ...] | None; reason: str  # None: whole file (no-data only)
+      path: Path
+      lines: tuple[int, ...] | None
+      reason: str  # None: whole file (no-data only)
+
 
   @dataclass(frozen=True)
   class MarkerScan:
-      exemptions: tuple[Exemption, ...]; invalid: tuple[str, ...]
+      exemptions: tuple[Exemption, ...]
+      invalid: tuple[str, ...]
+
 
   @dataclass(frozen=True)
   class CoverageReport:
-      module: str; uncovered: Mapping[Path, tuple[int, ...]]; no_data: tuple[Path, ...]
-      exempted: tuple[Exemption, ...]; invalid_markers: tuple[str, ...]
+      module: str
+      uncovered: Mapping[Path, tuple[int, ...]]
+      no_data: tuple[Path, ...]
+      exempted: tuple[Exemption, ...]
+      invalid_markers: tuple[str, ...]
+
       @property
       def clean(self) -> bool: ...
 
+
   class CoverageTriage(Protocol):
       def markers(self, path: Path, comment: str) -> MarkerScan: ...
-      def sources(self, module_dir: Path, part_root: Path, source_glob: str, exclude: Sequence[str]) -> list[Path]: ...
-      def report(self, module: str, sources: Sequence[Path], data: CoverageData, comment: str) -> CoverageReport: ...
+      def sources(
+          self,
+          module_dir: Path,
+          part_root: Path,
+          source_glob: str,
+          exclude: Sequence[str],
+      ) -> list[Path]: ...
+      def report(
+          self, module: str, sources: Sequence[Path], data: CoverageData, comment: str
+      ) -> CoverageReport: ...
       def render(self, report: CoverageReport) -> str: ...
   ```
 - Behavior spec:
@@ -2254,20 +2638,31 @@ the `python_service` stack.)
   ```python
   class ApprovalNeeded(BullError): ...
 
+
   @dataclass(frozen=True)
   class Snapshot:
-      name: str; files: Mapping[str, tuple[str, ...]]   # relative path → declarations
+      name: str
+      files: Mapping[str, tuple[str, ...]]  # relative path → declarations
+
 
   @dataclass(frozen=True)
   class ApiCheck:
-      name: str; ok: bool; stored: bool; diff: str
+      name: str
+      ok: bool
+      stored: bool
+      diff: str
+
 
   class ApiSnapshots(Protocol):
       def current(self, app: AppLayout, module: str) -> Snapshot: ...
       def check(self, app: AppLayout, module: str) -> ApiCheck: ...
-      def write(self, app: AppLayout, module: str, approved: str | None = None) -> Path | None: ...
+      def write(
+          self, app: AppLayout, module: str, approved: str | None = None
+      ) -> Path | None: ...
       def check_interface(self, app: AppLayout, name: str) -> ApiCheck: ...
-      def write_interface(self, app: AppLayout, name: str, approved: str | None = None) -> Path | None: ...
+      def write_interface(
+          self, app: AppLayout, name: str, approved: str | None = None
+      ) -> Path | None: ...
       def render(self, snapshot: Snapshot) -> str: ...
       def parse(self, text: str) -> Snapshot: ...
   ```
@@ -2330,14 +2725,24 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class InterfaceResult:
-      interface: str; part: str; module: str; role: Role; items: tuple[CheckItem, ...]
+      interface: str
+      part: str
+      module: str
+      role: Role
+      items: tuple[CheckItem, ...]
+
       @property
       def ok(self) -> bool: ...
 
+
   class Interfaces(Protocol):
-      def for_module(self, memo: Memo, module: str) -> list[tuple[InterfaceEntry, Role]]: ...
+      def for_module(
+          self, memo: Memo, module: str
+      ) -> list[tuple[InterfaceEntry, Role]]: ...
       def problems(self, app: AppLayout, memo: Memo) -> list[str]: ...
-      def check_module(self, app: AppLayout, memo: Memo, module: str) -> list[InterfaceResult]: ...
+      def check_module(
+          self, app: AppLayout, memo: Memo, module: str
+      ) -> list[InterfaceResult]: ...
       def parts_to_run(self, memo: Memo, part: str) -> list[str]: ...
   ```
 - Behavior spec:
@@ -2382,19 +2787,30 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class DetectionReport:
-      stack: str | None; detection: Detection | None; issues: tuple[Issue, ...]
+      stack: str | None
+      detection: Detection | None
+      issues: tuple[Issue, ...]
+
       @property
       def blocked(self) -> bool: ...
 
+
   @dataclass(frozen=True)
   class LegacyLeft:
-      files: tuple[str, ...]; declarations: tuple[str, ...]; tests: tuple[str, ...]; memo_files: tuple[str, ...]
+      files: tuple[str, ...]
+      declarations: tuple[str, ...]
+      tests: tuple[str, ...]
+      memo_files: tuple[str, ...]
+
       @property
       def empty(self) -> bool: ...
 
+
   class Adoption(Protocol):
       def detect(self, root: Path) -> DetectionReport: ...
-      def apply(self, app: AppLayout, report: DetectionReport, stack: str | None = None) -> None: ...
+      def apply(
+          self, app: AppLayout, report: DetectionReport, stack: str | None = None
+      ) -> None: ...
       def start(self, app: AppLayout) -> None: ...
       def legacy(self, app: AppLayout) -> LegacyLeft: ...
       def finish(self, app: AppLayout) -> None: ...
@@ -2503,42 +2919,95 @@ the `python_service` stack.)
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Gate(Enum):
-      PREFLIGHT = "preflight"; SETUP = "setup"; BUILD = "build"; TESTS = "tests"; LINT = "lint"
-      API = "api"; COVERAGE = "coverage"; INTERFACE = "interface"; JOURNEYS = "journeys"
-  class Verdict(Enum): PASS = "pass"; FAIL = "fail"; ABORTED = "aborted"
+      PREFLIGHT = "preflight"
+      SETUP = "setup"
+      BUILD = "build"
+      TESTS = "tests"
+      LINT = "lint"
+      API = "api"
+      COVERAGE = "coverage"
+      INTERFACE = "interface"
+      JOURNEYS = "journeys"
+
+
+  class Verdict(Enum):
+      PASS = "pass"
+      FAIL = "fail"
+      ABORTED = "aborted"
+
+
   class GateMode(Enum):
-      MODULE = "module"; FAST = "fast"; FAILED = "failed"; COVERAGE_REPORT = "coverage-report"
-      ALL = "all"; AFTER_MERGE = "after-merge"; JOURNEYS = "journeys"
+      MODULE = "module"
+      FAST = "fast"
+      FAILED = "failed"
+      COVERAGE_REPORT = "coverage-report"
+      ALL = "all"
+      AFTER_MERGE = "after-merge"
+      JOURNEYS = "journeys"
+
 
   @dataclass(frozen=True)
   class GateRequest:
-      mode: GateMode; module: str | None = None; branch: str | None = None; skip_coverage: bool = False
+      mode: GateMode
+      module: str | None = None
+      branch: str | None = None
+      skip_coverage: bool = False
+
 
   @dataclass(frozen=True)
   class StepResult:
-      gate: Gate; part: str; module: str | None; verdict: Verdict
-      labels: tuple[str, ...]; seconds: float; output_tail: str
+      gate: Gate
+      part: str
+      module: str | None
+      verdict: Verdict
+      labels: tuple[str, ...]
+      seconds: float
+      output_tail: str
+
 
   @dataclass(frozen=True)
   class GateRun:
-      request: GateRequest; verdict: Verdict; steps: tuple[StepResult, ...]
-      tests_run: int; failed_ids: Mapping[str, tuple[str, ...]]
-      coverage: tuple[CoverageReport, ...]; recorded: bool; note: str
+      request: GateRequest
+      verdict: Verdict
+      steps: tuple[StepResult, ...]
+      tests_run: int
+      failed_ids: Mapping[str, tuple[str, ...]]
+      coverage: tuple[CoverageReport, ...]
+      recorded: bool
+      note: str
 
-  class PassScope(Enum): FULL = "full"; MODULE = "module"     # feature faster-gates-for-low-risk-changes
+
+  class PassScope(Enum):
+      FULL = "full"
+      MODULE = "module"  # feature faster-gates-for-low-risk-changes
+
 
   @dataclass(frozen=True)
   class PassRecord:
-      sha: str; branch: str | None; command: str; time: datetime; parts: tuple[str, ...]
+      sha: str
+      branch: str | None
+      command: str
+      time: datetime
+      parts: tuple[str, ...]
       scope: PassScope = PassScope.FULL
+
 
   class Gates(Protocol):
       def run(self, app: AppLayout, request: GateRequest) -> GateRun: ...
       def coverage(self, app: AppLayout, module: str) -> CoverageReport: ...
       def render(self, run: GateRun) -> str: ...
 
+
   class PassRecords(Protocol):
-      def record(self, app: AppLayout, sha: str, branch: str | None, command: str, parts: Sequence[str], scope: PassScope = PassScope.FULL) -> None: ...
+      def record(
+          self,
+          app: AppLayout,
+          sha: str,
+          branch: str | None,
+          command: str,
+          parts: Sequence[str],
+          scope: PassScope = PassScope.FULL,
+      ) -> None: ...
       def get(self, app: AppLayout, sha: str) -> PassRecord | None: ...
   ```
 - Behavior spec:
@@ -2761,59 +3230,100 @@ the `python_service` stack.)
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class Outcome(Enum):
-      MERGED = "merged"; FAILED = "failed"; CONFLICT = "conflict"; HELD = "held"
+      MERGED = "merged"
+      FAILED = "failed"
+      CONFLICT = "conflict"
+      HELD = "held"
+
 
   @dataclass(frozen=True)
   class QueueEntry:
-      position: int; slug: str; title: str; branch: str; base: str | None
+      position: int
+      slug: str
+      title: str
+      branch: str
+      base: str | None
+
 
   @dataclass(frozen=True)
   class EntryResult:
-      slug: str; outcome: Outcome
-      queue_branch: str | None   # the queue/<date>/<slug> branch it was merged and tested on
-      sha: str | None            # MERGED: the trunk's new head
-      detail: tuple[str, ...]    # FAILED: "<gate>: <label>" lines; CONFLICT: paths; HELD: the reason
+      slug: str
+      outcome: Outcome
+      queue_branch: (
+          str | None
+      )  # the queue/<date>/<slug> branch it was merged and tested on
+      sha: str | None  # MERGED: the trunk's new head
+      detail: tuple[
+          str, ...
+      ]  # FAILED: "<gate>: <label>" lines; CONFLICT: paths; HELD: the reason
+
 
   @dataclass(frozen=True)
   class QueueRun:
       results: tuple[EntryResult, ...]
 
+
   @dataclass(frozen=True)
   class FixResult:
-      slug: str; branch: str; conflicts: tuple[str, ...]
+      slug: str
+      branch: str
+      conflicts: tuple[str, ...]
+
 
   @dataclass(frozen=True)
   class MergedFile:
-      text: str; conflicts: tuple[str, ...]   # empty when clean; memo: "docs/outline.md § <heading>"
+      text: str
+      conflicts: tuple[str, ...]  # empty when clean; memo: "docs/outline.md § <heading>"
+
 
   class Bookkeeping(Protocol):
       def paths(self) -> tuple[str, ...]: ...
-      def merge(self, path: str, base: str | None, ours: str | None, theirs: str | None,
-                memo: str | None = None) -> MergedFile: ...
+      def merge(
+          self,
+          path: str,
+          base: str | None,
+          ours: str | None,
+          theirs: str | None,
+          memo: str | None = None,
+      ) -> MergedFile: ...
+
 
   class MergeQueue(Protocol):
       def entries(self) -> list[QueueEntry]: ...
       def move(self, slug: str, position: int) -> None: ...
       def remove(self, slug: str) -> list[str]: ...
-      def run(self, slug: str | None = None, tag: bool = True) -> QueueRun: ...   # tag: night-run
+      def run(
+          self, slug: str | None = None, tag: bool = True
+      ) -> QueueRun: ...  # tag: night-run
       def fix(self, slug: str) -> FixResult: ...
       def render(self, run: QueueRun) -> str: ...
+
 
   # feature night-run
   class QueueLockedError(BullError): ...
 
+
   @dataclass(frozen=True)
   class LockInfo:
-      holder: str; pid: int; host: str; since: datetime   # holder: "night" | "queue run"
+      holder: str
+      pid: int
+      host: str
+      since: datetime  # holder: "night" | "queue run"
+
 
   class QueueLock(Protocol):
-      def acquire(self, root: Path, holder: str) -> str: ...   # the token
+      def acquire(self, root: Path, holder: str) -> str: ...  # the token
       def release(self, root: Path, token: str) -> None: ...
       def holder(self, root: Path) -> LockInfo | None: ...
 
+
   @dataclass(frozen=True)
   class ScheduleInfo:
-      hour: int; stop_at: int; apps: tuple[Path, ...]; installed: bool
+      hour: int
+      stop_at: int
+      apps: tuple[Path, ...]
+      installed: bool
+
 
   class QueueSchedule(Protocol):
       def on(self, app: Path) -> ScheduleInfo: ...
@@ -3003,20 +3513,27 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class TweakInfo:
-      slug: str | None; part: str; standalone: bool; start: str   # slug None: the first build
-      rounds: tuple[TweakRound, ...]          # status.Contracts.TweakRound
-      touched: tuple[str, ...]                # look files changed since start, app-relative POSIX
+      slug: str | None
+      part: str
+      standalone: bool
+      start: str  # slug None: the first build
+      rounds: tuple[TweakRound, ...]  # status.Contracts.TweakRound
+      touched: tuple[str, ...]  # look files changed since start, app-relative POSIX
+
 
   @dataclass(frozen=True)
   class TweakAccepted:
-      slug: str | None; touched: tuple[str, ...]
-      reopened: Mapping[str, tuple[int, ...]] # module -> reopened unit numbers
-      outside_modules: tuple[str, ...]        # touched look files in no module folder (no unit)
-      stage: int                              # the feature's (first build: the app's) stage afterwards
+      slug: str | None
+      touched: tuple[str, ...]
+      reopened: Mapping[str, tuple[int, ...]]  # module -> reopened unit numbers
+      outside_modules: tuple[str, ...]  # touched look files in no module folder (no unit)
+      stage: int  # the feature's (first build: the app's) stage afterwards
+
 
   class LookFiles(Protocol):
       def patterns(self, app: AppLayout, part: str) -> tuple[str, ...]: ...
       def is_look_file(self, app: AppLayout, path: Path, part: str) -> bool: ...
+
 
   class Tweaks(Protocol):
       def start(self, title: str | None = None, part: str | None = None) -> TweakInfo: ...
@@ -3024,7 +3541,7 @@ the `python_service` stack.)
       def undo(self) -> TweakInfo: ...
       def restart(self) -> TweakInfo: ...
       def accept(self) -> TweakAccepted: ...
-      def discard(self) -> str | None: ...     # the slug (None in the first build)
+      def discard(self) -> str | None: ...  # the slug (None in the first build)
       def info(self) -> TweakInfo | None: ...
   ```
 - Behavior spec:
@@ -3139,22 +3656,39 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py | cases.py, static.py | runner.py, cli.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
-  class CaseVerdict(Enum): PASS = "pass"; FAIL = "fail"; NOT_RUN = "not run"
+  class CaseVerdict(Enum):
+      PASS = "pass"
+      FAIL = "fail"
+      NOT_RUN = "not run"
+
 
   @dataclass(frozen=True)
   class Case:
-      id: str; change: Mapping[str, object]; run: tuple[str, ...]
-      expect: Mapping[str, object]; then: "Case | None"
+      id: str
+      change: Mapping[str, object]
+      run: tuple[str, ...]
+      expect: Mapping[str, object]
+      then: "Case | None"
+
 
   @dataclass(frozen=True)
   class CaseResult:
-      id: str; verdict: CaseVerdict; expected: str; got: str
+      id: str
+      verdict: CaseVerdict
+      expected: str
+      got: str
+
 
   @dataclass(frozen=True)
   class StackTestReport:
-      stack: str; static: bool; problems: tuple[str, ...]; cases: tuple[CaseResult, ...]
+      stack: str
+      static: bool
+      problems: tuple[str, ...]
+      cases: tuple[CaseResult, ...]
+
       @property
       def ok(self) -> bool: ...
+
 
   class StackTester(Protocol):
       def load_cases(self, stack: Stack) -> list[Case]: ...
@@ -3198,12 +3732,23 @@ the `python_service` stack.)
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class StackStage(IntEnum):
-      DISCUSS = 1; SCAFFOLD = 2; FIXTURE = 3; GATE_CODE = 4; REVIEW = 5; ACCEPTED = 6
+      DISCUSS = 1
+      SCAFFOLD = 2
+      FIXTURE = 3
+      GATE_CODE = 4
+      REVIEW = 5
+      ACCEPTED = 6
+
 
   @dataclass(frozen=True)
   class StackRepoStatus:
-      format: int; name: str; stage: StackStage; checkpoints: tuple[str, ...]
-      static_pass: str | None; test_pass: str | None   # sha of the last passing run
+      format: int
+      name: str
+      stage: StackStage
+      checkpoints: tuple[str, ...]
+      static_pass: str | None
+      test_pass: str | None  # sha of the last passing run
+
 
   class StackWorkflow(Protocol):
       def init(self, path: Path) -> StackRepoStatus: ...
@@ -3213,6 +3758,7 @@ the `python_service` stack.)
       def record_test(self, path: Path, report: StackTestReport) -> StackRepoStatus: ...
       def next_step(self, path: Path) -> str: ...
       def ref(self, kind: str, name: str) -> str: ...
+
 
   class StackInstaller(Protocol):
       def install(self, path: Path) -> Stack: ...
@@ -3259,56 +3805,101 @@ the `python_service` stack.)
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class NightOutcome(Enum):
-      RAN = "ran"; NOTHING = "nothing-queued"; MISSED = "missed"; SKIPPED = "skipped"
+      RAN = "ran"
+      NOTHING = "nothing-queued"
+      MISSED = "missed"
+      SKIPPED = "skipped"
+
+
   class SessionOutcome(Enum):
-      FINISHED = "finished"; USAGE_LIMIT = "usage-limit"; CUT_OFF = "cut-off"; FAILED = "failed"
+      FINISHED = "finished"
+      USAGE_LIMIT = "usage-limit"
+      CUT_OFF = "cut-off"
+      FAILED = "failed"
+
+
   class NightError(BullError): ...
+
 
   @dataclass(frozen=True)
   class Merged:
-      slug: str; sha: str; tag: str
+      slug: str
+      sha: str
+      tag: str
+
+
   @dataclass(frozen=True)
   class Waiting:
-      slug: str; outcome: str; detail: tuple[str, ...]   # failed | conflict | held | asks
+      slug: str
+      outcome: str
+      detail: tuple[str, ...]  # failed | conflict | held | asks
+
+
   @dataclass(frozen=True)
   class Question:
-      slug: str; text: str
+      slug: str
+      text: str
+
+
   @dataclass(frozen=True)
   class SessionRun:
-      outcome: SessionOutcome; detail: str
+      outcome: SessionOutcome
+      detail: str
+
+
   @dataclass(frozen=True)
   class AfterMerge:
-      argv: tuple[str, ...]; exit_code: int; output: str
+      argv: tuple[str, ...]
+      exit_code: int
+      output: str
+
 
   @dataclass(frozen=True)
   class NightRecord:
-      name: str; app: Path; started: datetime; finished: datetime | None
-      outcome: NightOutcome; reason: str; night_branch: str | None
-      main_moved: bool; main_reason: str
-      merged: tuple[Merged, ...]; fixed: tuple[str, ...]; fixes_used: int
-      waiting: tuple[Waiting, ...]; questions: tuple[Question, ...]
-      session: SessionRun | None; worktree_kept: Path | None; after_merge: AfterMerge | None
-      set_aside: ActiveFeature | None          # status.Contracts; held during a fix
+      name: str
+      app: Path
+      started: datetime
+      finished: datetime | None
+      outcome: NightOutcome
+      reason: str
+      night_branch: str | None
+      main_moved: bool
+      main_reason: str
+      merged: tuple[Merged, ...]
+      fixed: tuple[str, ...]
+      fixes_used: int
+      waiting: tuple[Waiting, ...]
+      questions: tuple[Question, ...]
+      session: SessionRun | None
+      worktree_kept: Path | None
+      after_merge: AfterMerge | None
+      set_aside: ActiveFeature | None  # status.Contracts; held during a fix
 
-  class HeadlessLauncher(Protocol):           # implemented by the provider (claude_code)
+
+  class HeadlessLauncher(Protocol):  # implemented by the provider (claude_code)
       def prepare(self, app: Path, worktree: Path) -> None: ...
-      def run(self, worktree: Path, command: str, env: Mapping[str, str],
-              timeout: float) -> SessionRun: ...
+      def run(
+          self, worktree: Path, command: str, env: Mapping[str, str], timeout: float
+      ) -> SessionRun: ...
+
 
   class NightReports(Protocol):
       def latest(self, app: Path) -> NightRecord | None: ...
       def unseen_line(self, app: Path) -> str | None: ...
-      def mark_seen(self, app: Path) -> str | None: ...       # the record's name, None if none
+      def mark_seen(self, app: Path) -> str | None: ...  # the record's name, None if none
       def machine_summary(self) -> list[str]: ...
 
-  class Night(Protocol):
-      def run(self, apps: Sequence[Path] | None = None,
-              scheduled: bool = False) -> list[NightRecord]: ...
 
-  class NightSession(Protocol):               # the commands /bull:night runs in the worktree
-      def budget(self) -> str | None: ...       # None: go on; else why to stop
-      def fix(self, slug: str) -> FixResult: ...          # mergequeue.Contracts
-      def merge(self, slug: str) -> QueueRun: ...         # mergequeue.Contracts
+  class Night(Protocol):
+      def run(
+          self, apps: Sequence[Path] | None = None, scheduled: bool = False
+      ) -> list[NightRecord]: ...
+
+
+  class NightSession(Protocol):  # the commands /bull:night runs in the worktree
+      def budget(self) -> str | None: ...  # None: go on; else why to stop
+      def fix(self, slug: str) -> FixResult: ...  # mergequeue.Contracts
+      def merge(self, slug: str) -> QueueRun: ...  # mergequeue.Contracts
       def ask(self, slug: str, text: str) -> None: ...
   ```
 - Behavior spec:
@@ -3452,20 +4043,32 @@ the `python_service` stack.)
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class HookKind(Enum):
-      SESSION_START = "session-start"; BEFORE_AGENT = "before-agent"; BEFORE_SHELL = "before-shell"
-      BEFORE_EDIT = "before-edit"; BEFORE_READ = "before-read"; AGENT_END = "agent-end"
-      HUMAN_REPLY = "human-reply"; STOP = "stop"     # feature gui
+      SESSION_START = "session-start"
+      BEFORE_AGENT = "before-agent"
+      BEFORE_SHELL = "before-shell"
+      BEFORE_EDIT = "before-edit"
+      BEFORE_READ = "before-read"
+      AGENT_END = "agent-end"
+      HUMAN_REPLY = "human-reply"
+      STOP = "stop"  # feature gui
+
 
   @dataclass(frozen=True)
   class HookEvent:
-      kind: HookKind; cwd: Path
-      agent: str | None          # subagent making the call; None for the orchestrator
-      target_agent: str | None   # BEFORE_AGENT: the subagent type being launched
-      prompt: str | None; command: str | None; paths: tuple[Path, ...]
+      kind: HookKind
+      cwd: Path
+      agent: str | None  # subagent making the call; None for the orchestrator
+      target_agent: str | None  # BEFORE_AGENT: the subagent type being launched
+      prompt: str | None
+      command: str | None
+      paths: tuple[Path, ...]
+
 
   @dataclass(frozen=True)
   class HookDecision:
-      allow: bool; message: str   # block reason, or context text (session start)
+      allow: bool
+      message: str  # block reason, or context text (session start)
+
 
   class Hooks(Protocol):
       def handle(self, event: HookEvent) -> HookDecision: ...
@@ -3569,11 +4172,17 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class PluginFile:
-      path: str; text: str      # path relative to the plugin root, e.g. "agents/reviewer.md"
+      path: str
+      text: str  # path relative to the plugin root, e.g. "agents/reviewer.md"
+
 
   @dataclass(frozen=True)
   class AgentDoc:
-      name: str; description: str; tools: tuple[str, ...]; model_setting: str  # "models.<name>"
+      name: str
+      description: str
+      tools: tuple[str, ...]
+      model_setting: str  # "models.<name>"
+
 
   class PluginText(Protocol):
       def files(self) -> list[PluginFile]: ...
@@ -3824,14 +4433,20 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class HookOutput:
-      stdout: str; stderr: str; exit_code: int
+      stdout: str
+      stderr: str
+      exit_code: int
+
 
   @dataclass(frozen=True)
   class StatusLineInput:
-      cwd: Path; usage: UsageSample | None
+      cwd: Path
+      usage: UsageSample | None
+
 
   class Provider(Protocol):
       name: str
+
       def render_plugin(self, dest: Path, settings: Settings, version: str) -> Path: ...
       def launch_argv(self, app: AppLayout, extra: Sequence[str]) -> list[str]: ...
       def tool_check(self) -> CheckItem: ...
@@ -3936,34 +4551,55 @@ the `python_service` stack.)
   ```python
   @dataclass(frozen=True)
   class InitResult:
-      root: Path; created: bool; relinked: bool; adopting: bool
+      root: Path
+      created: bool
+      relinked: bool
+      adopting: bool
+
 
   @dataclass(frozen=True)
   class DoctorReport:
-      items: tuple[CheckItem, ...]; stacks: tuple[tuple[str, tuple[CheckItem, ...]], ...]
-      optional: tuple[CheckItem, ...] = ()     # feature gui
+      items: tuple[CheckItem, ...]
+      stacks: tuple[tuple[str, tuple[CheckItem, ...]], ...]
+      optional: tuple[CheckItem, ...] = ()  # feature gui
+
       @property
       def ok(self) -> bool: ...
 
+
   class AppInit(Protocol):
       def init(self, path: Path, adopt: bool = False) -> InitResult: ...
-      def open_argv(self, path: Path, extra: Sequence[str], tmux: bool = False) -> list[str]: ...
+      def open_argv(
+          self, path: Path, extra: Sequence[str], tmux: bool = False
+      ) -> list[str]: ...
+
 
   class Doctor(Protocol):
       def run(self) -> DoctorReport: ...
 
+
   # feature gui
-  class AppKind(Enum): APP = "app"; STACK = "stack"
+  class AppKind(Enum):
+      APP = "app"
+      STACK = "stack"
+
 
   @dataclass(frozen=True)
   class AppEntry:
-      name: str; path: Path; kind: AppKind; exists: bool; tmux_session: str; running: bool
-      night: str | None = None      # feature night-run: the unseen night line
+      name: str
+      path: Path
+      kind: AppKind
+      exists: bool
+      tmux_session: str
+      running: bool
+      night: str | None = None  # feature night-run: the unseen night line
+
 
   class AppRegistry(Protocol):
-      def record(self, root: Path, kind: AppKind) -> bool: ...   # True when it wrote
+      def record(self, root: Path, kind: AppKind) -> bool: ...  # True when it wrote
       def entries(self) -> list[AppEntry]: ...
       def forget(self, path: Path) -> None: ...
+
 
   class Tmux(Protocol):
       def available(self) -> bool: ...
