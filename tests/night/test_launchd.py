@@ -278,3 +278,29 @@ def test_an_unreadable_plist_counts_as_not_installed_and_on_installs_it_again(
     rig.schedule.on(app)
     assert len(rig.verbs("bootstrap")) == 2
     assert rig.plist()["Label"] == "bull.night"
+
+
+class _NoPlistText(DiskFiles):
+    """Reads of the plist give no text, as for an unreadable file."""
+
+    def read_text(self, path: Path) -> str | None:
+        return None if path.suffix == ".plist" else super().read_text(path)
+
+
+def test_installed_hour_is_none_when_the_plist_gives_no_text(rig: Rig) -> None:
+    rig.schedule.on(rig.make_app("tally"))
+    launchd = Launchd(rig.runner, _NoPlistText(), rig.env, BULL)
+    assert launchd.installed_hour() is None
+
+
+def test_on_installs_again_when_the_plist_gives_no_text(rig: Rig) -> None:
+    app = rig.make_app("tally")
+    rig.schedule.on(app)
+    schedule = LiveQueueSchedule(
+        DiskLayouts(rig.base),
+        DiskFiles(),
+        rig.settings,  # type: ignore[arg-type]
+        Launchd(rig.runner, _NoPlistText(), rig.env, BULL),
+    )
+    schedule.on(app)
+    assert len(rig.verbs("bootstrap")) == 2

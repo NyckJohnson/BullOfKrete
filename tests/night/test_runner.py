@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from bull.Modules.foundation.Contracts import BullError
+from bull.Modules.foundation.Contracts import BullError, FileFormatError
 from bull.Modules.gitrepo.Contracts import GitError, Worktree
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA
 from bull.Modules.night.Contracts import (
@@ -1122,3 +1122,17 @@ def test_an_after_merge_that_cannot_start_is_minus_one_with_the_reason(
     assert record.outcome is NightOutcome.RAN
     assert record.main_moved is True
     assert "feature/alpha/accepted" in rig.git.tag_names
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[]", '{"format": 1}', '{"format": 1, "apps": "a"}', '{"format": 1, "apps": [3]}'],
+)
+def test_a_night_list_that_is_not_a_night_list_is_a_format_error_in_the_run(
+    rig: Rig, text: str
+) -> None:
+    rig.set_queue([])
+    rig.files.write_atomic(rig.tmp / "config" / "night.json", text)
+    with pytest.raises(FileFormatError, match="night.json") as caught:
+        rig.night.run()
+    assert "fix or delete the file" in str(caught.value)

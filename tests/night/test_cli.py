@@ -195,6 +195,23 @@ def test_report_json_of_nothing_unread_has_no_apps(rig: Rig) -> None:
     assert json.loads(text) == {"apps": []}
 
 
+def test_report_prints_an_entry_without_a_folder_prefix_as_is(rig: Rig) -> None:
+    rig.reports.summary = ["no colon here"]
+    code, text = rig.run("report")
+    assert code == 0
+    assert text.strip().splitlines() == ["no colon here"]
+
+
+def test_report_json_keeps_an_entry_without_a_folder_prefix_as_its_line(
+    rig: Rig,
+) -> None:
+    rig.reports.summary = ["no colon here"]
+    _, text = rig.run("report", "--json")
+    apps = json.loads(text)["apps"]
+    assert len(apps) == 1
+    assert apps[0]["line"] == "no colon here"
+
+
 # --- night seen ----------------------------------------------------------------------------
 
 
