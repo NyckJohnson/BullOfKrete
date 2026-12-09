@@ -15,6 +15,7 @@ _TABLE_ORDER = [
     "status",
     "feature",
     "queue",
+    "night",
     "tweak",
     "adopt",
     "gates",
@@ -141,3 +142,25 @@ def test_help_lists_feature_park_and_unpark() -> None:
     assert any(
         "park" in line and "unpark [--no-stash]" in line for line in feature_lines
     )
+
+
+def test_help_lists_queue_schedule() -> None:
+    queue_lines = [line for line in render_help().splitlines() if "bull queue" in line]
+
+    assert any("schedule [on|off]" in line for line in queue_lines)
+
+
+def test_help_lists_a_night_line_right_after_queue() -> None:
+    tokens = _first_tokens(render_help())
+
+    last_queue = len(tokens) - 1 - tokens[::-1].index("queue")
+    assert tokens.index("night") == last_queue + 1
+    assert tokens.index("night") < tokens.index("tweak")
+
+
+def test_help_night_line_lists_its_options_and_subcommands() -> None:
+    night_lines = [line for line in render_help().splitlines() if "bull night" in line]
+    text = "\n".join(night_lines)
+
+    for word in ("--app", "--scheduled", "report", "seen"):
+        assert word in text

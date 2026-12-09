@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
+import socket
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -16,6 +18,7 @@ from bull.Modules.adoption.adopt import LiveAdoption
 from bull.Modules.api.snapshots import LiveApiSnapshots
 from bull.Modules.appinit.doctor import LiveDoctor
 from bull.Modules.appinit.init import LiveAppInit
+from bull.Modules.claude_code.headless import LiveHeadless
 from bull.Modules.claude_code.mocks import MockProvider
 from bull.Modules.cli import wiring
 from bull.Modules.cli.main import main
@@ -29,7 +32,11 @@ from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
 from bull.Modules.hooks.dispatch import LiveHooks
 from bull.Modules.hooks.mocks import MockHooks
 from bull.Modules.interfaces.interfaces import LiveInterfaces
+from bull.Modules.mergequeue.lock import LiveQueueLock
 from bull.Modules.mergequeue.queue import LiveMergeQueue
+from bull.Modules.night.report import LiveNightReports
+from bull.Modules.night.runner import LiveNight
+from bull.Modules.night.session_cmds import LiveNightSession
 from bull.Modules.settings.loader import LiveSettingsLoader
 from bull.Modules.stackflow.mocks import MockStackWorkflow
 from bull.Modules.stacks.Contracts import Stack
@@ -49,6 +56,7 @@ _COMMANDS = [
     "status",
     "feature",
     "queue",
+    "night",
     "tweak",
     "adopt",
     "gates",
@@ -1423,3 +1431,559 @@ def test_feature_list_marks_nothing_parked_when_the_status_has_no_parked_feature
     assert main(["feature", "list", "--json"]) == 0
     items = json.loads(capsys.readouterr().out)
     assert items[0]["parked"] is False
+
+
+# --- feature night-run ------------------------------------------------------------------
+
+
+def _all_args(args: tuple[object, ...], kwargs: dict[str, object]) -> list[object]:
+    return [*args, *kwargs.values()]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["night", "--help"],
+        ["night", "report", "--help"],
+        ["night", "seen", "--help"],
+        ["night", "budget", "--help"],
+        ["night", "fix", "--help"],
+        ["night", "merge", "--help"],
+        ["night", "ask", "--help"],
+        ["queue", "schedule", "--help"],
+    ],
+)
+def test_the_night_commands_and_queue_schedule_are_registered(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    parser = argparse.ArgumentParser(prog="bull")
+    commands = parser.add_subparsers(dest="command")
+    wiring.get_wiring().register_commands(commands)
+
+    with pytest.raises(SystemExit) as raised:
+        parser.parse_args(argv)
+
+    assert raised.value.code == 0
+    assert capsys.readouterr().out != ""
+
+
+def test_night_takes_app_and_scheduled_options() -> None:
+    parser = argparse.ArgumentParser(prog="bull")
+    commands = parser.add_subparsers(dest="command")
+    wiring.get_wiring().register_commands(commands)
+
+    args = parser.parse_args(["night", "--app", "/tmp/x", "--scheduled"])
+
+    assert callable(args.run)
+    assert args.scheduled is True
+    assert Path(args.app) == Path("/tmp/x")
+
+
+def test_building_the_night_commands_does_not_build_the_night(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _folder(isolated / "app", _APP_STATUS)
+    monkeypatch.chdir(app)
+    built: list[object] = []
+    original_night = LiveNight.__init__
+    original_session = LiveNightSession.__init__
+
+    def night_init(self: LiveNight, *args: object, **kwargs: object) -> None:
+        built.append(self)
+        original_night(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    def session_init(self: LiveNightSession, *args: object, **kwargs: object) -> None:
+        built.append(self)
+        original_session(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(LiveNight, "__init__", night_init)
+    monkeypatch.setattr(LiveNightSession, "__init__", session_init)
+
+    _table()
+
+    assert built == []
+
+
+def _patch_night(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[tuple[tuple[object, ...], dict[str, object]]], list[object]]:
+    """Record what `LiveNight` is built with and what its `run` is asked; `run` does nothing."""
+    built: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    runs: list[object] = []
+
+    def init(self: LiveNight, *args: object, **kwargs: object) -> None:
+        built.append((args, kwargs))
+
+    def run(
+        self: LiveNight, apps: object = None, scheduled: bool = False
+    ) -> list[object]:
+        runs.append((apps, scheduled))
+        return []
+
+    monkeypatch.setattr(LiveNight, "__init__", init)
+    monkeypatch.setattr(LiveNight, "run", run)
+    return built, runs
+
+
+def test_the_night_command_runs_the_live_night_for_the_apps_it_names(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(isolated)
+    built, runs = _patch_night(monkeypatch)
+    target = isolated / "tally"
+
+    code = main(["night", "--app", str(target), "--scheduled"])
+
+    assert code == 0
+    assert len(built) == 1
+    assert runs == [([target], True)]
+
+
+def test_the_night_command_without_app_runs_every_opted_in_app(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(isolated)
+    _, runs = _patch_night(monkeypatch)
+
+    code = main(["night"])
+
+    assert code == 0
+    assert runs == [(None, False)]
+
+
+def test_the_night_is_given_the_headless_launcher_of_claude_code_and_a_queue_lock(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(isolated)
+    built, _ = _patch_night(monkeypatch)
+
+    main(["night"])
+
+    args, kwargs = built[0]
+    given = _all_args(args, kwargs)
+    assert any(isinstance(value, LiveHeadless) for value in given)
+    assert any(isinstance(value, LiveQueueLock) for value in given)
+
+
+def test_the_merge_queue_is_given_the_queue_lock(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    original = LiveMergeQueue.__init__
+
+    def recording(self: LiveMergeQueue, *args: object, **kwargs: object) -> None:
+        built.append((args, kwargs))
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(LiveMergeQueue, "__init__", recording)
+    wiring.get_wiring()._queue()
+
+    given = _all_args(*built[0])
+    assert any(isinstance(value, LiveQueueLock) for value in given)
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+        },
+    )
+
+
+def test_queue_run_is_refused_while_a_night_holds_the_queue_lock(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _folder(isolated / "app", _APP_STATUS)
+    _git(app, "init", "-q", "-b", "main")
+    _git(app, "add", "-A")
+    _git(app, "commit", "-q", "-m", "start")
+    monkeypatch.chdir(app)
+    monkeypatch.delenv("BULL_QUEUE_LOCK", raising=False)
+    lock = app / ".git" / "bull-queue.lock"
+    lock.write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "token": "t0k3n",
+                "holder": "night",
+                "pid": os.getpid(),
+                "host": socket.gethostname(),
+                "since": "2026-12-09T01:00:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code = main(["queue", "run"])
+
+    assert code == 1
+    assert "night run is merging" in capsys.readouterr().err
+    assert lock.exists()
+
+
+_FULL_STATUS = {
+    **_APP_STATUS,
+    "stage": 0,
+    "checkpoints": [],
+    "modules": [],
+    "pause": None,
+    "waiting": None,
+    "approvals": [],
+    "plan": None,
+    "feature": None,
+    "adoption": None,
+}
+
+_NIGHT_RECORD = {
+    "format": 1,
+    "name": "2026-12-08",
+    "started": "2026-12-08T01:00:00+00:00",
+    "finished": "2026-12-08T01:20:00+00:00",
+    "outcome": "ran",
+    "reason": "",
+    "night_branch": "night/2026-12-08",
+    "main_moved": True,
+    "main_reason": "",
+    "merged": [{"slug": "reset-button", "sha": "abc1234", "tag": "t"}],
+    "fixed": [],
+    "fixes_used": 0,
+    "waiting": [],
+    "questions": [],
+    "session": None,
+    "worktree_kept": None,
+    "after_merge": None,
+    "set_aside": None,
+}
+
+
+def _night_app(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str]:
+    """An app with an unseen night record, opted in and registered; its summary line."""
+    app = _folder(isolated / "app", _FULL_STATUS)
+    _git(app, "init", "-q", "-b", "main")
+    monkeypatch.chdir(app)
+    folder = app / ".bull" / "run" / "night"
+    folder.mkdir(parents=True)
+    record = {**_NIGHT_RECORD, "app": str(app)}
+    (folder / "2026-12-08.json").write_text(json.dumps(record), encoding="utf-8")
+    layouts = wiring.get_wiring().layouts
+    config = layouts.user_config_dir()
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "night.json").write_text(
+        json.dumps({"format": 1, "apps": [str(app)]}), encoding="utf-8"
+    )
+    (config / "apps.json").write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "apps": [
+                    {
+                        "path": str(app),
+                        "kind": "app",
+                        "added": "2026-12-01T00:00:00+00:00",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    line = LiveNightReports(layouts, wiring.get_wiring().files).unseen_line(app)
+    assert line
+    return app, line
+
+
+def test_the_session_start_hook_shows_the_nights_line(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, line = _night_app(isolated, monkeypatch)
+
+    code = _run_real_hook("session-start", app, monkeypatch)
+
+    assert code == 0
+    assert line in capsys.readouterr().out.replace('\\"', '"')
+
+
+def test_status_shows_the_nights_line_among_its_notices(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, line = _night_app(isolated, monkeypatch)
+
+    code = main(["status"])
+
+    assert code == 0
+    assert line in capsys.readouterr().out
+
+
+def test_status_json_carries_the_night_object_and_apps_json_its_unseen_line(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _app, line = _night_app(isolated, monkeypatch)
+
+    assert main(["status", "--json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert main(["apps", "--json"]) == 0
+    apps = json.loads(capsys.readouterr().out)
+
+    assert status["night"] == {
+        "name": "2026-12-08",
+        "line": "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting",
+        "seen": False,
+    }
+    assert [entry["night"] for entry in apps["apps"]] == [line]
+
+
+def test_night_report_lists_the_app_and_night_seen_clears_it_everywhere(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, line = _night_app(isolated, monkeypatch)
+
+    assert main(["night", "report"]) == 0
+    report = capsys.readouterr().out
+    assert main(["night", "seen"]) == 0
+    capsys.readouterr()
+    assert main(["night", "report"]) == 0
+    after = capsys.readouterr().out
+    assert main(["status", "--json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert main(["apps", "--json"]) == 0
+    apps = json.loads(capsys.readouterr().out)
+
+    assert line in report or app.name in report
+    assert "no unread night reports" in after
+    assert status["night"] == {
+        "name": "2026-12-08",
+        "line": "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting",
+        "seen": True,
+    }
+    assert [entry["night"] for entry in apps["apps"]] == [None]
+
+
+def test_status_json_has_no_night_object_without_a_record(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _folder(isolated / "app", _FULL_STATUS)
+    _git(app, "init", "-q", "-b", "main")
+    monkeypatch.chdir(app)
+
+    assert main(["status", "--json"]) == 0
+
+    assert json.loads(capsys.readouterr().out)["night"] is None
+
+
+def test_status_json_night_line_carries_the_missed_flag_before_and_after_seen(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    record = {**_NIGHT_RECORD, "app": str(app), "outcome": "missed", "merged": []}
+    record["main_moved"] = False
+    record["reason"] = "started at 7"
+    path = app / ".bull" / "run" / "night" / "2026-12-08.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    expected = "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting, missed"
+
+    assert main(["status", "--json"]) == 0
+    before = json.loads(capsys.readouterr().out)["night"]
+    assert main(["night", "seen"]) == 0
+    capsys.readouterr()
+    assert main(["status", "--json"]) == 0
+    after = json.loads(capsys.readouterr().out)["night"]
+
+    assert before["line"] == expected and before["seen"] is False
+    assert after["line"] == expected and after["seen"] is True
+
+
+def test_status_json_with_an_unreadable_night_record_has_null_night_and_a_warning(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    (app / ".bull" / "run" / "night" / "2026-12-08.json").write_text(
+        "{oops", encoding="utf-8"
+    )
+
+    code = main(["status", "--json"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert json.loads(captured.out)["night"] is None
+    assert captured.err.strip() != ""
+    assert "night" in captured.err.lower()
+
+
+def test_night_report_runs_outside_an_app_and_in_a_broken_app(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(isolated)
+    assert main(["night", "report"]) == 0
+    assert "no unread night reports" in capsys.readouterr().out
+    app = _folder(isolated / "broken", {"format": 99, "kind": "app"})
+    (app / ".bull" / "config.toml").write_text("pause_5h = [[[\n", encoding="utf-8")
+    monkeypatch.chdir(app)
+    assert main(["config", "show"]) == 1  # the app really is broken
+    capsys.readouterr()
+
+    code = main(["night", "report", "--json"])
+
+    assert code == 0
+    assert "apps" in json.loads(capsys.readouterr().out)
+
+
+def test_queue_schedule_shows_the_night_list(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+
+    code = main(["queue", "schedule", "--json"])
+
+    assert code == 0
+    assert str(app) in capsys.readouterr().out
+
+
+# --- feature night-run: coverage triage -------------------------------------------------
+
+
+def test_status_with_an_unreadable_night_record_shows_no_notice_and_warns_once(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    (app / ".bull" / "run" / "night" / "2026-12-08.json").write_text(
+        "{oops", encoding="utf-8"
+    )
+
+    code = main(["status"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "reset-button" not in captured.out
+    assert "night" in captured.err.lower()
+    assert len(captured.err.strip().splitlines()) == 1
+
+
+def test_status_json_with_an_unreadable_night_record_warns_only_once(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    (app / ".bull" / "run" / "night" / "2026-12-08.json").write_text(
+        "{oops", encoding="utf-8"
+    )
+
+    code = main(["status", "--json"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert json.loads(captured.out)["night"] is None
+    assert len(captured.err.strip().splitlines()) == 1
+
+
+def test_the_night_reads_each_apps_own_settings(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built, _ = _patch_night(monkeypatch)
+    here = _folder(isolated / "here", _FULL_STATUS)
+    other = _folder(isolated / "other", _FULL_STATUS)
+    (other / ".bull" / "config.toml").write_text(
+        "format = 1\nmax_attempts = 7\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(here)
+    main(["night"])
+
+    settings_for = built[0][1]["settings_for"]
+
+    assert settings_for(other).get("max_attempts") == 7  # type: ignore[operator]
+    assert settings_for(here).get("max_attempts") != 7  # type: ignore[operator]
+
+
+def test_the_night_cli_session_is_a_live_night_session_over_the_app_found(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _folder(isolated / "wt", _FULL_STATUS)
+    _git(app, "init", "-q", "-b", "main")
+    monkeypatch.chdir(app)
+    seen: list[object] = []
+    original = LiveNightSession.__init__
+
+    def init(self: LiveNightSession, *args: object, **kwargs: object) -> None:
+        seen.append(args[0])
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(LiveNightSession, "__init__", init)
+
+    session = wiring.get_wiring()._night_session()
+
+    assert isinstance(session, LiveNightSession)
+    assert [Path(str(a.root)).resolve() for a in seen] == [app.resolve()]  # type: ignore[attr-defined]
+
+
+def test_the_queue_locks_liveness_check_sees_this_process_as_alive() -> None:
+    assert wiring._pid_alive(os.getpid()) is True
+
+
+def test_the_queue_locks_liveness_check_sees_a_missing_process_as_dead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def kill(pid: int, sig: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", kill)
+
+    assert wiring._pid_alive(999_999) is False
+
+
+def test_the_queue_locks_liveness_check_counts_an_unsignallable_process_as_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def kill(pid: int, sig: int) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(os, "kill", kill)
+
+    assert wiring._pid_alive(1) is True
+
+
+def test_app_ops_prepare_checkout_delegates_to_the_stack_and_returns_its_items(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from bull.Modules.foundation.mocks import MockRunner, sample_layout
+    from bull.Modules.settings.mocks import MockSettings
+    from bull.Modules.stacks.mocks import MockStackOps
+
+    ops = MockStackOps()
+    monkeypatch.setattr(wiring, "LiveStackOps", lambda *a: ops)
+    app = sample_layout()
+    adapter = wiring._AppOps(
+        MockStackRegistry(), MockRunner(), lambda a: MockSettings()
+    )
+
+    items = adapter.prepare_checkout(app, "web")
+
+    assert items == ops.prepared
+    assert ops.calls == [("prepare_checkout", (app, "web"))]

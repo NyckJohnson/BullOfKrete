@@ -31,6 +31,7 @@ from bull.Modules.appinit.init import LiveAppInit
 from bull.Modules.appinit.registry import LiveAppRegistry
 from bull.Modules.appinit.tmux import LiveTmux
 from bull.Modules.claude_code.Contracts import Provider
+from bull.Modules.claude_code.headless import LiveHeadless
 from bull.Modules.claude_code.plugin import LiveProvider
 from bull.Modules.cli.statusline import run_statusline
 from bull.Modules.coverage.triage import LiveCoverageTriage
@@ -84,13 +85,17 @@ from bull.Modules.memo.parser import LiveMemoReader
 from bull.Modules.memo.templates import LiveTemplates
 from bull.Modules.mergequeue import cli as mergequeue_cli
 from bull.Modules.mergequeue.bookkeeping import LiveBookkeeping
-from bull.Modules.mergequeue.Contracts import MergeQueue, QueueSchedule
+from bull.Modules.mergequeue.Contracts import MergeQueue, QueueLock, QueueSchedule
 from bull.Modules.mergequeue.fix import LiveFeatureResumer
 from bull.Modules.mergequeue.lock import LiveQueueLock
 from bull.Modules.mergequeue.queue import LiveMergeQueue
+from bull.Modules.night import cli as night_cli
+from bull.Modules.night.Contracts import Night, NightReports, NightSession
 from bull.Modules.night.launchd import Launchd
 from bull.Modules.night.report import LiveNightReports
+from bull.Modules.night.runner import LiveNight
 from bull.Modules.night.schedule import LiveQueueSchedule
+from bull.Modules.night.session_cmds import LiveNightSession
 from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
 from bull.Modules.parts.parts import LiveParts
@@ -283,7 +288,7 @@ class _LiveWiring:
                 commands,
                 store=lambda: self._store(self._app()),
                 refs=lambda: self._refs(self._app()),
-                progress=lambda: self._progress(self._app()),
+                progress=lambda: self._status_progress(self._app()),
                 usage=lambda: self._usage(self._app()),
                 memo=lambda: self._memo(self._app()),
                 session=lambda: LiveSessionStore(self._app(), self.files, self.clock),
@@ -306,6 +311,12 @@ class _LiveWiring:
             queue=self._queue,
             schedule=self._schedule,
             app_root=lambda: self._app().root,
+        )
+        night_cli.register(
+            commands,
+            night=self._night,
+            reports=self._night_reports,
+            session=self._night_session,
         )
         tweak_cli.register(commands, tweaks=self._tweaks)
         adoption_cli.register(commands, self._adoption, self.layouts)
@@ -451,6 +462,48 @@ class _LiveWiring:
             LiveSessionStore(app, self.files, self.clock),
         )
 
+    def _status_progress(self, app: AppLayout) -> Progress:
+        """`bull status`'s progress: the app's unseen night line among its notices and the
+        `night` object in its JSON (feature night-run)."""
+        store = self._store(app)
+        reports = self._night_reports()
+        warned: list[str] = []
+
+        def unreadable(error: BullError | OSError) -> None:
+            # A broken night record never hides the status: warn once on stderr.
+            if not warned:
+                warned.append(describe_error(error))
+                sys.stderr.write(
+                    f"bull: night record unreadable, skipped: {warned[0]}\n"
+                )
+
+        def notices() -> list[str]:
+            try:
+                line = reports.unseen_line(app.root)
+            except (BullError, OSError) as error:
+                unreadable(error)
+                return []
+            return [] if line is None else [line]
+
+        def extra_json() -> dict[str, object]:
+            try:
+                night = _night_json(reports, app.root)
+            except (BullError, OSError) as error:
+                unreadable(error)
+                night = None
+            return {"night": night}
+
+        return LiveProgress(
+            app,
+            store,
+            LiveRefs(self._settings(app), store, self.git, app.root),
+            self.git,
+            self._usage(app),
+            LiveSessionStore(app, self.files, self.clock),
+            notices=notices,
+            extra_json=extra_json,
+        )
+
     def _usage(self, app: AppLayout) -> Usage:
         return LiveUsage(app, self.files, self._settings(app), self.clock)
 
@@ -494,7 +547,7 @@ class _LiveWiring:
             files=self.files,
             clock=self.clock,
             tmux=self._tmux(),
-            night=LiveNightReports(self.layouts, self.files),
+            night=self._night_reports(),
         )
 
     def _doctor(self) -> Doctor:
@@ -550,14 +603,63 @@ class _LiveWiring:
             self._cycle(),
             self._gates(),
             LiveBookkeeping(self.git, app.root, self.memo_reader),
-            LiveQueueLock(
-                self.git,
-                self.files,
-                self.clock,
-                env=os.environ,
-                pid_alive=_pid_alive,
-                host=socket.gethostname(),
+            self._queue_lock(),
+        )
+
+    def _queue_lock(self) -> QueueLock:
+        """The queue lock shared by `bull queue run` and the night run."""
+        return LiveQueueLock(
+            self.git,
+            self.files,
+            self.clock,
+            env=os.environ,
+            pid_alive=_pid_alive,
+            host=socket.gethostname(),
+        )
+
+    def _night_reports(self) -> NightReports:
+        return LiveNightReports(self.layouts, self.files)
+
+    def _night(self) -> Night:
+        """The night run over the apps it is given (each app's collaborators by path)."""
+
+        def settings_for(path: Path) -> Settings:
+            return self._settings(self.layouts.at(path))
+
+        return LiveNight(
+            self.layouts,
+            self.git,
+            self.files,
+            self.runner,
+            self.clock,
+            settings_for=settings_for,
+            usage_for=lambda path: self._usage(self.layouts.at(path)),
+            store_for=lambda path: self._store(self.layouts.at(path)),
+            session_for=lambda path: LiveSessionStore(
+                self.layouts.at(path), self.files, self.clock
             ),
+            stacks_for=lambda path: self._ops(),
+            lock=self._queue_lock(),
+            launcher=LiveHeadless(
+                LivePluginText(), self.runner, self.files, self.git, settings_for
+            ),
+            reports=self._night_reports(),
+            bull_argv=(sys.executable, "-m", "bull"),
+        )
+
+    def _night_session(self) -> NightSession:
+        """The commands the night's session runs, for the app found (a night worktree)."""
+        app = self._app()
+        return LiveNightSession(
+            app,
+            os.environ,
+            self.files,
+            self.clock,
+            self._settings(app),
+            self._store(app),
+            self._queue(),
+            self.git,
+            self._backlog(),
         )
 
     def _schedule(self) -> QueueSchedule:
@@ -678,7 +780,7 @@ class _LiveWiring:
                 store,
                 progress,
                 sessions,
-                LiveNightReports(self.layouts, self.files),
+                self._night_reports(),
             ),
             UsageGuard(usage, store, settings, events),
             MergeGuard(
@@ -705,6 +807,23 @@ def _pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _night_json(reports: NightReports, app: Path) -> dict[str, object] | None:
+    """`bull status --json`'s `night`: `{name, line, seen}` of the latest record, or None.
+
+    `line` is night's summary of the record, the same whether seen or not; `seen` is true
+    once the reports no longer give its unseen line. Raises what the reports raise for an
+    unreadable record (`BullError`, `OSError`).
+    """
+    record = reports.latest(app)
+    if record is None:
+        return None
+    return {
+        "name": record.name,
+        "line": reports.summary_line(app),
+        "seen": reports.unseen_line(app) is None,
+    }
 
 
 def _subcommands(parser: argparse.ArgumentParser) -> _Commands:

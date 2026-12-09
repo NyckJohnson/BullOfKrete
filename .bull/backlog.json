@@ -402,6 +402,14 @@
       "slug": "usage-log",
       "state": "queued",
       "title": "Usage log"
+    },
+    {
+      "added": "2026-12-09T19:41:44Z",
+      "brief": "docs/features/merge-guard-module-branch-deadlock.md",
+      "description": "merging the base into a module branch needs a full pass on the base, which can fail on that same module's unfinished coverage; accept the base's after-merge records (or a module-scoped pass) for merges into a module branch",
+      "slug": "merge-guard-module-branch-deadlock",
+      "state": "queued",
+      "title": "Merge guard module-branch deadlock"
     }
   ]
 }
