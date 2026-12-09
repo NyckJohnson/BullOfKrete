@@ -352,6 +352,14 @@ merge queue instead of merging it, so a new feature can start while accepted bra
   stays queued and the trunk is untouched. `bull queue fix <slug>` reopens it as the active feature
   at verify. Its fix follows verify's rules; then accept it again.
 
+**Night run.** `bull queue schedule on|off` opts the app in or out of the scheduled night run. The
+settings `night.*` set its hours and limits. The night tests and merges the queue in its own
+worktree, fixes failed branches through `/bull:night`, and leaves a report that the session start
+shows. When the session start shows an unseen night line, tell the human what the night did before
+anything else. Take its questions to them as **Asking the human** says, and run `bull night seen`
+once they have read it. When the report says the trunk wasn't moved, `bull queue run` on the trunk
+finishes the work. Never run `bull night budget|fix|merge|ask` outside a night.
+
 **Tweaks.** A tweak is a quick series of look-only changes: the views and styles the stack's
 `tweak_glob` names. Each round is one change and one commit, with no gates between rounds. Start
 rounds in one of three ways: inside the active feature (stage 4, or stage 6 before acceptance)
@@ -420,3 +428,4 @@ a fresh session; run `/bull:resume` there." A new session rebuilds its picture f
 - Never merge a feature branch into the trunk by hand. Use `bull queue run`.
 - Never run a gate between tweak rounds. The gates run after `bull tweak accept`.
 - Never tweak logic. A tweak changes only look files; anything else is a feature.
+- Never run `bull night budget|fix|merge|ask` outside a night.

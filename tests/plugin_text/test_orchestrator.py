@@ -1359,7 +1359,12 @@ def test_night_run_says_queue_run_on_the_trunk_finishes_when_trunk_not_moved() -
 
 
 @pytest.mark.parametrize("sub", ["budget", "fix", "merge", "ask"])
-def test_never_run_night_subcommands_outside_a_night(sub: str) -> None:
-    text = _norm(section(r"^never") + "\n" + _night_paragraph())
-    assert sub in text
-    has_all(text, "never run bull night budget|fix|merge|ask outside a night")
+def test_never_list_forbids_each_night_subcommand_outside_a_night(sub: str) -> None:
+    lines = [_norm(x) for x in section(r"^never").split("\n")]
+    assert any(
+        "never run" in x
+        and "bull night" in x
+        and re.search(rf"\b{sub}\b", x)
+        and "outside a night" in x
+        for x in lines
+    ), f"no Never line forbids bull night {sub} outside a night"
