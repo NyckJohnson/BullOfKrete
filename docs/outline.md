@@ -3929,8 +3929,8 @@ the `python_service` stack.)
     else. By hand (`scheduled` False) there is no window and no stop time. Per app, in order:
     1. The folder missing, not a bull app, not accepted, or an adoption active → SKIPPED with
        that reason. A `formats` or settings problem → SKIPPED naming it.
-    2. Usage: the newest sample among the app's and the other listed apps' `usage.json`
-       (`Usage` for each), checked with this app's thresholds: PAUSE → SKIPPED "usage <reason>";
+    2. Usage: this app's own sample (`Usage.check()` for the app; nothing is written), with its
+       thresholds: PAUSE → SKIPPED "usage <reason>";
        UNKNOWN → the night runs without a session (the report says "no usage sample: no fixes
        tried").
     3. The merge queue on the trunk empty → NOTHING (no worktree).
@@ -3969,7 +3969,12 @@ the `python_service` stack.)
        `worktree_kept` set, and the report asks. Night and queue branches are never deleted.
     12. The record finished and written, and its report.
     An error inside one app (a `BullError`) ends that app's night as SKIPPED with the message;
-    the next app still runs. Exit code of `bull night`: 0 when every app RAN with nothing waiting,
+    the next app still runs, and what the night already did (merged, the trunk moved) stays in the
+    record. Step 1 is checked before the app's settings are read. Removing the worktree (step 11)
+    that fails keeps it (`worktree_kept`, the failure noted) without hiding the earlier reason. A
+    record the session left unreadable is noted, and the night carries on with what it knew. A tag
+    that fails after the trunk moved is noted by name; the other tags are still made.
+    Exit code of `bull night`: 0 when every app RAN with nothing waiting,
     or was NOTHING; else 1.
   - The session's commands (session_cmds.py; `NightSession`): each needs `BULL_NIGHT_RECORD` set
     (else `NightError` "only the night run uses this"), and loads and saves that record.
@@ -5315,3 +5320,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-08: feature night-run, stacks unit 3 review — `prepare_checkout` "never raises for a failing step" read to include a step whose program isn't installed (the runner's `ToolMissing`): a not-ok item naming the program, so the night reports a failed preparation instead of stopping; a clarification within the agreed scope (a failed preparation skips the app and is reported), no contract change
 - 2026-12-08: feature night-run, mergequeue coverage triage — the queue lock's acquire refuses with "taken and released by another run" (`QueueLockedError`, "try again") when it loses the create race to a run that already released — auto-approved (defensive)
 - 2026-12-08: feature night-run, mergequeue coverage triage — an unparseable queue lock file that vanishes before its modification time is read counts as no lock — auto-approved (defensive)
+- 2026-12-09: feature night-run, night unit 4 review — the night checks usage on each app's own sample only (`Usage.check()`, no write into the app folder); it no longer looks for a newer sample in other apps. Known gap: an app's own weekly figure can be days old and miss other apps' use (bounded by `night.max_fixes` and a usage-limit error ending the night; merging uses no AI). A temporary fix: the queued feature usage-log (one cross-app record of usage samples) replaces it, and the night will read its usage from that — human decided

@@ -394,6 +394,14 @@
       "slug": "park-and-unpark",
       "state": "merged",
       "title": "Park and unpark"
+    },
+    {
+      "added": "2026-12-09T17:13:29Z",
+      "brief": "docs/features/usage-log.md",
+      "description": "one cross-app, timestamped record of usage samples for later analytics; the night run reads its usage from it instead of each app's own sample",
+      "slug": "usage-log",
+      "state": "queued",
+      "title": "Usage log"
     }
   ]
 }
