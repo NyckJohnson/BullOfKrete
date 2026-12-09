@@ -53,10 +53,9 @@ class LiveNightReports(NightReports):
         return _line(record)
 
     def summary_line(self, app: Path) -> str | None:
-        """The latest record's summary, seen or not (unit 3 implements it)."""
-        raise NotImplementedError(
-            "Not implemented: LiveNightReports.summary_line (feature night-run)"
-        )
+        """The latest record's summary (the unseen line without its tail), seen or not."""
+        record = self.latest(app)
+        return None if record is None else _summary(record)
 
     def mark_seen(self, app: Path) -> str | None:
         """Mark the latest record seen (`seen.json`); its name, or None when there is none."""
@@ -109,7 +108,15 @@ def _with_app(record: NightRecord, app: Path) -> NightRecord:
 
 
 def _line(record: NightRecord) -> str:
-    """`Night <name>: <n> merged, <m> fixed, <k> waiting[, …] — <where>; <how to clear>`."""
+    """`<summary> — <where>; <how to clear>`: the summary plus where to read and clear it."""
+    return (
+        f"{_summary(record)}"
+        f" — `.bull/run/night/{record.name}.md`; `bull night seen` when read"
+    )
+
+
+def _summary(record: NightRecord) -> str:
+    """`Night <name>: <n> merged, <m> fixed, <k> waiting[, …]`; the one place the wording lives."""
     parts = [
         f"{len(record.merged)} merged",
         f"{len(record.fixed)} fixed",
@@ -121,10 +128,7 @@ def _line(record: NightRecord) -> str:
         parts.append("missed")
     elif record.outcome is NightOutcome.SKIPPED:
         parts.append(f"skipped: {record.reason}")
-    return (
-        f"Night {record.name}: {', '.join(parts)}"
-        f" — `.bull/run/night/{record.name}.md`; `bull night seen` when read"
-    )
+    return f"Night {record.name}: {', '.join(parts)}"
 
 
 def render_report(record: NightRecord) -> str:
