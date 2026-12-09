@@ -13,7 +13,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from bull.Modules.foundation.Contracts import AppLayout, FileFormatError, Runner
+from bull.Modules.foundation.Contracts import (
+    AppLayout,
+    FileFormatError,
+    Runner,
+    ToolMissing,
+)
 from bull.Modules.settings.Contracts import Settings, SettingValue
 from bull.Modules.stacks import docs
 from bull.Modules.stacks.Contracts import (
@@ -164,8 +169,9 @@ class LiveStackOps(StackOps):
         """Run each part's stack `prepare` step (or only `part`'s); one item per part.
 
         The step runs in the part folder like a gate step with no module. A failing step gives a
-        not-ok item whose `fix` is its last 20 output lines (stdout, then stderr); it never
-        raises for a failing step. Raises StackError for an unknown part or a part without a
+        not-ok item whose `fix` is its last 20 output lines (stdout, then stderr); a step whose
+        program isn't installed (the runner's ToolMissing) gives a not-ok item whose `fix` names
+        the program. It never raises for a failing step. Raises StackError for an unknown part or a part without a
         stack.
         """
         names: list[str | None] = [part]
@@ -180,7 +186,14 @@ class LiveStackOps(StackOps):
                 items.append(CheckItem(True, f"{label}: nothing to prepare", ""))
                 continue
             argv, env = self._step(app, where, step)
-            result = self._runner.run(argv, where.root, env, None)
+            try:
+                result = self._runner.run(argv, where.root, env, None)
+            except ToolMissing as missing:
+                fix = f"`{argv[0]}` is not installed: {missing.message}"
+                if missing.fix:
+                    fix += f" ({missing.fix})"
+                items.append(CheckItem(False, label, fix))
+                continue
             if result.returncode == 0:
                 items.append(CheckItem(True, label, ""))
                 continue
