@@ -1605,7 +1605,11 @@
     }
   ],
   "parked": null,
-  "pause": null,
+  "pause": {
+    "reason": "night coverage triage: next is code-writer for the queue-run --json messages (see last commit message)",
+    "since": "2026-12-09T17:28:50.851674Z",
+    "unit": null
+  },
   "plan": null,
   "stage": 6,
   "tweak": null,
