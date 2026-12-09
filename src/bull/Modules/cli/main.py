@@ -16,6 +16,12 @@ from bull.Modules.settings.Contracts import ConfigError, ConfigProblem
 # Commands that run without the formats check and settings load (help and --version are
 # answered before parsing).
 _EXEMPT = frozenset({"init", "apps", "doctor", "help", "hook", "statusline", "migrate"})
+# `bull night` (the run, which checks each app itself) and `bull night report` run anywhere
+# without the checks; the other night subcommands check as usual (feature night-run).
+_NIGHT = "night"
+_NIGHT_EXEMPT = frozenset({None, "report"})
+# `bull night` options that take a value (skipped when finding the subcommand).
+_NIGHT_VALUED = frozenset({"--app"})
 _HELP = frozenset({"help", "-h", "--help"})
 # Commands that must never fail the Claude Code session, whatever goes wrong.
 _SHIELDED = frozenset({"hook", "statusline"})
@@ -29,8 +35,8 @@ def main(argv: Sequence[str] | None = None, *, wiring: Wiring | None = None) -> 
     """Run the `bull` command line `argv` (default: `sys.argv[1:]`); return the exit code.
 
     No arguments or `help` prints the command list; `--version` the version. Inside an app,
-    every command but `init`, `apps`, `doctor`, `hook`, `statusline` and `migrate` first checks file
-    formats and loads settings. A `BullError` prints `bull: <message>` and `  fix: <fix>` on
+    every command but `init`, `apps`, `doctor`, `hook`, `statusline`, `migrate`, `night` (the run)
+    and `night report` first checks file formats and loads settings. A `BullError` prints `bull: <message>` and `  fix: <fix>` on
     stderr (exit 1); any other exception a one-line summary (exit 70). `hook` and `statusline`
     never fail the session: they exit 0 (the status line printing `bull`), details on stderr.
     `wiring` replaces the real composition root (tests).
@@ -65,12 +71,32 @@ def main(argv: Sequence[str] | None = None, *, wiring: Wiring | None = None) -> 
         if run is None:
             sys.stderr.write(render_help())
             return 2
-        if command not in _EXEMPT:
+        if not _exempt(command, words):
             _preamble(built)
         code: int = run(args, sys.stdout)
         return code
     except Exception as error:  # noqa: BLE001 - every failure is reported; none escapes as a traceback
         return _failed(command, error)
+
+
+def _exempt(command: str | None, words: list[str]) -> bool:
+    """Whether `command` (as typed in `words`) skips the formats check and settings load."""
+    if command == _NIGHT:
+        return _night_subcommand(words[1:]) in _NIGHT_EXEMPT
+    return command in _EXEMPT
+
+
+def _night_subcommand(rest: list[str]) -> str | None:
+    """The subcommand after `bull night` (its first positional word), or None for the run."""
+    skip = False
+    for word in rest:
+        if skip:
+            skip = False
+        elif word.startswith("-"):
+            skip = word in _NIGHT_VALUED
+        else:
+            return word
+    return None
 
 
 class _UsageError(Exception):
