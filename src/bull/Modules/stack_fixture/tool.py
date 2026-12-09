@@ -5,6 +5,8 @@ Runs with the part root as cwd and bull's step environment (`BULL_PART_ROOT`, `B
 
 - `preflight`: exit 2 when `fixture.toml` says `broken_toolchain = true`.
 - `setup`: `bull-fail: fixture.toml missing` when the part root has no `fixture.toml`.
+- `prepare`: prints `prepared`; fails (exit 1) with `prepare failed: marker file` when the part
+  root holds `.fixture-prepare-fails` (lets journeys exercise a failed checkout preparation).
 - `build-test`: every `WARN` line in a source `*.fx` file fails the build
   (`bull-fail: warning <file>:<line>`; ignored outside `Modules/` in adopt mode); then runs the
   module tests (all, or only `BULL_SCOPE_MODULE`) and writes `tests.json` and `coverage.json`.
@@ -30,6 +32,7 @@ from pathlib import Path
 
 _JOURNEY = "journey"
 _SERVE_MODULE = "bull.Modules.stack_fixture.fixture_service.serve"
+_PREPARE_FAILS_MARKER = ".fixture-prepare-fails"
 
 
 _Step = Callable[["_Env", list[str]], int]
@@ -218,6 +221,14 @@ def _setup(env: _Env, args: list[str]) -> int:
     return 0
 
 
+def _prepare(env: _Env, args: list[str]) -> int:
+    if (env.root / _PREPARE_FAILS_MARKER).exists():
+        print("prepare failed: marker file")
+        return 1
+    print("prepared")
+    return 0
+
+
 def _warnings(env: _Env) -> list[str]:
     """`warning <file>:<line>` for each `WARN` source line (outside `Modules/` skipped in adopt mode)."""
     if not env.source_dir.is_dir():
@@ -317,6 +328,7 @@ def _service(step: str) -> _Step:
 _STEPS: dict[str, _Step] = {
     "preflight": _preflight,
     "setup": _setup,
+    "prepare": _prepare,
     "build-test": _build_test,
     "build-test-fast": _build_test_fast,
     "lint": _lint,
