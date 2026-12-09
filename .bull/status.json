@@ -1008,7 +1008,13 @@
       "name": "plugin_text",
       "part": "app",
       "reference_tests": true,
-      "scan": null,
+      "scan": {
+        "contradicts": 0,
+        "covered": 0,
+        "missed": 0,
+        "not_in_spec": 0,
+        "time": "2026-12-09T17:41:37.483904Z"
+      },
       "state": "in_progress",
       "units": [
         {
