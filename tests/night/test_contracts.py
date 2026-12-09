@@ -136,6 +136,7 @@ def test_headless_launcher_methods() -> None:
 def test_night_reports_methods() -> None:
     assert list(_params(c.NightReports.latest)) == ["app"]
     assert list(_params(c.NightReports.unseen_line)) == ["app"]
+    assert list(_params(c.NightReports.summary_line)) == ["app"]
     assert list(_params(c.NightReports.mark_seen)) == ["app"]
     assert list(_params(c.NightReports.machine_summary)) == []
 
