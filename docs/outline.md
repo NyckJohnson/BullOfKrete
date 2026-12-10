@@ -3925,7 +3925,9 @@ the `python_service` stack.)
     the job is in place). launchd runs a job missed while the Mac slept when it wakes; the missed
     check below handles that.
   - run(apps, scheduled) (runner.py): the apps given (`bull night --app <path>`), else the night
-    list; those whose `night.after_merge` is set run last; one after another, never in parallel;
+    list; those whose `night.after_merge` is set run last (the key has no default: unset, which
+    `Settings.get` reports as "has no value", means none — it is no settings problem); one after
+    another, never in parallel;
     one `NightRecord` each. `scheduled` (what launchd runs): the window is from `night.hour` to
     the app's `night.stop_at` (wrapping past midnight); started outside it → outcome MISSED,
     reason "started at HH:MM, after the night's stop at HH:00" (the Mac was asleep), and nothing
@@ -5349,3 +5351,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-09: feature night-run, cli unit 2 review — (1) `bull status --json`'s `night.line` is the latest record's summary whether seen or not: night's `NightReports` gains `summary_line(app) -> str | None` (unseen_line's text without the " — <report>; `bull night seen`" tail; the mock follows), so cli never rebuilds report wording; night reopened (units 1 and 3) for it. Contract change — approved by Nicholas Johnson. (2) A night record that can't be read makes `night` null in `bull status --json`, with a warning on stderr, so a broken morning report never hides the status — approved by Nicholas Johnson. Also (no spec change): main reads the night subcommand from the parsed arguments, not the typed words.
 - 2026-12-09: feature night-run, cli unit 2 — the merge guard refused merging feature/night-run/main into the cli branch (no full pass on the base: cli's own coverage of its partial wiring, lines 564, 701-707, 802, fails until cli is built). Instead, night's merged fix files (contract, mock, report.py, their tests, docs/api/night.md and this memo) were copied onto the cli branch with `git checkout feature/night-run/main -- <files>`; they had passed night's full module gates and the after-merge check, and are identical on both branches. One-off guard bypass; bull fix queued as merge-guard-module-branch-deadlock — approved by Nicholas Johnson
 - 2026-12-09: feature night-run, stack_react_web unit 3 construction (set by test-writer; spec left open) — `gates.py prepare` with `npm` missing from PATH exits 1 with a fix naming npm (a prepare failure exits 1, unlike preflight's 2); `prepare` given arguments is a usage error (exit 2) like the other no-argument steps; no `package.json` gets no special case (`npm ci` fails and takes the normal exit-1 path). Internal behavior, no contract change.
+- 2026-12-09: feature night-run, verify journey 20 — an app that never set `night.after_merge` was skipped ("night.after_merge has no value"): unset means none, as the settings schema's "no default" and "those whose night.after_merge is set" already said; clarifying line added to night's run() spec, night unit 4 (runner.py) reopened. No contract change
