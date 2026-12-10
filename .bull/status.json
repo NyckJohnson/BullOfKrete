@@ -8,25 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [
-      "gitrepo",
-      "settings",
-      "stacks",
-      "status",
-      "mergequeue",
-      "appinit"
-    ],
-    "checkpoints": [
-      "outline-approved",
-      "setup",
-      "skeleton",
-      "ui-approved",
-      "accepted"
-    ],
-    "slug": "night-run",
-    "stage": 6
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
