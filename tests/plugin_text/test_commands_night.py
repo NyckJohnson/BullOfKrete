@@ -141,5 +141,18 @@ def test_never_list_covers_edits_approvals_merging_and_pushing() -> None:
     has_all("never", "push", "by hand")
 
 
-def test_usage_check_pause_ends_the_session() -> None:
-    has_all("usage-check", "pause", "ends the session")
+def test_usage_check_in_the_worktree_reports_unknown_for_lack_of_a_sample() -> None:
+    has_all("usage-check", "unknown", "worktree", "sample")
+
+
+def test_unknown_usage_is_a_warning_not_a_stop() -> None:
+    has_all("unknown", "warning", "not a stop")
+
+
+def test_a_usage_limit_error_ends_the_session() -> None:
+    has_all("usage-limit error", "ends the session")
+
+
+def test_a_usage_check_pause_is_not_promised_to_end_the_session() -> None:
+    assert "usage-check pause ends the session" not in _norm(_body())
+    assert "a pause ends the session" not in _norm(_body())

@@ -984,3 +984,15 @@ def test_resume_handles_the_night_report_before_continuing_the_stage() -> None:
     assert cont >= 0, "continue step missing"
     for term in ("unseen night report", "bull night seen"):
         assert 0 <= norm.find(term) < cont, f"{term!r} not before the continue step"
+
+
+def test_status_ties_other_apps_reports_to_the_session_start() -> None:
+    norm = _norm(_body("status"))
+    idx = norm.find("bull night report")
+    assert idx >= 0, "status: no bull night report"
+    window = norm[max(0, idx - 250) : idx + 250]
+    assert "session start" in window, "status: night report not tied to session start"
+
+
+def test_status_says_bull_status_shows_only_this_apps_line() -> None:
+    has_all("status", "only this app")
