@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from bull.Modules.foundation.Contracts import AppLayout, BullError
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent
 from bull.Modules.night.Contracts import NightReports
@@ -23,23 +25,39 @@ def _active_stage(status: Status) -> int:
     return status.app.stage
 
 
+def _error_text(error: Exception) -> str:
+    """The error as cli.wiring's `describe_error` words it (hooks may not import cli).
+
+    A `BullError` reads `message (fix)` when it has a fix, else `message`; any other
+    error reads `<TypeName>: <text>`.
+    """
+    if isinstance(error, BullError):
+        return f"{error.message} ({error.fix})" if error.fix else error.message
+    return f"{type(error).__name__}: {error}"
+
+
 def _night_lines(night: NightReports, app: AppLayout) -> list[str]:
     """The app's unseen night line, then the other apps' line; each best effort.
 
     `machine_summary` entries read "<folder>: <unseen line>"; the current app's own
     entry is left out of the other-apps line, since its line is already shown. A
-    `BullError` or `OSError` from either read skips only that line.
+    `BullError` or `OSError` from either read skips only that line, and the run writes
+    one warning line to stderr naming the first such error (night-run verify fix).
     """
     lines: list[str] = []
+    first_error: BullError | OSError | None = None
     try:
         line = night.unseen_line(app.root)
-    except (BullError, OSError):
+    except (BullError, OSError) as error:
+        first_error = error
         line = None
     if line is not None:
         lines.append(line)
     try:
         summary = night.machine_summary()
-    except (BullError, OSError):
+    except (BullError, OSError) as error:
+        if first_error is None:
+            first_error = error
         summary = []
     others = [
         folder
@@ -49,6 +67,12 @@ def _night_lines(night: NightReports, app: AppLayout) -> list[str]:
     if others:
         lines.append(
             f"Night reports for other apps: {', '.join(others)} (`bull night report`)"
+        )
+    if first_error is not None:
+        # sys.stderr is looked up here, at call time, so redirection (and capsys) holds.
+        print(
+            f"bull: night record unreadable, skipped: {_error_text(first_error)}",
+            file=sys.stderr,
         )
     return lines
 
