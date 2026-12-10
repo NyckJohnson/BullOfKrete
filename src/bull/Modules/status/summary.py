@@ -6,7 +6,7 @@ import fnmatch
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 
-from bull.Modules.foundation.Contracts import AppLayout
+from bull.Modules.foundation.Contracts import AppLayout, BullError
 from bull.Modules.gitrepo.Contracts import Git
 from bull.Modules.status.Contracts import (
     Mode,
@@ -145,11 +145,12 @@ class LiveProgress(Progress):
         self._extra_json = extra_json
 
     def _notice_lines(self) -> list[str]:
-        """The notice source's lines, or none when it raises: a notice is an extra, so a
-        broken source must never stop the summary from printing."""
+        """The notice source's lines, or none when it raises `BullError` or `OSError`: a
+        notice is an extra, so a source that cannot read its state must never stop the
+        summary from printing. Any other error is a bug and propagates."""
         try:
             return list(self._notices())
-        except Exception:  # noqa: BLE001 - any failure of the opaque source skips it
+        except (BullError, OSError):
             return []
 
     def _current(self) -> tuple[Status, Mode, NextStep]:
