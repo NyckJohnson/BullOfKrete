@@ -1774,6 +1774,28 @@ def test_night_report_lists_the_app_and_night_seen_clears_it_everywhere(
     assert [entry["night"] for entry in apps["apps"]] == [None]
 
 
+def test_night_seen_from_a_subfolder_marks_the_apps_report(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app, _ = _night_app(isolated, monkeypatch)
+    sub = app / "src" / "deep"
+    sub.mkdir(parents=True)
+    monkeypatch.chdir(sub)
+
+    code = main(["night", "seen"])
+    captured = capsys.readouterr()
+    monkeypatch.chdir(app)
+    assert main(["night", "report"]) == 0
+    after = capsys.readouterr().out
+
+    assert code == 0
+    assert "marked 2026-12-08 as read" in captured.out
+    assert "no night report" not in captured.out + captured.err
+    assert "no unread night reports" in after
+
+
 def test_status_json_has_no_night_object_without_a_record(
     isolated: Path,
     monkeypatch: pytest.MonkeyPatch,
