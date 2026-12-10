@@ -1423,3 +1423,111 @@ def test_a_fix_the_session_closed_with_merge_gets_no_extra_commit(rig: Rig) -> N
     assert commits(rig) == []
     assert record.fixed == ("beta",)
     assert not any(CUT_OFF in w.detail for w in record.waiting)
+
+
+# step 8: an open fix nobody can name, an unreadable record, a git failure
+
+
+@pytest.mark.parametrize(
+    "branch", [None, "other"], ids=["detached HEAD", "other branch"]
+)
+def merged_beta_failed_alpha(rig: Rig) -> None:
+    """beta merges, alpha fails: the night branch is ahead of the trunk, so it could move."""
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [result("beta", "merged", SHA1), result("alpha", "failed", detail=("red",))]
+    )
+
+
+@pytest.mark.parametrize(
+    "branch", [None, "other"], ids=["detached HEAD", "other branch"]
+)
+def test_a_worktree_left_on_a_stray_branch_goes_back_to_the_night_branch(
+    rig: Rig, branch: str | None
+) -> None:
+    merged_beta_failed_alpha(rig)
+    committing_cleans(rig)
+
+    def effect(path: Path) -> None:
+        rig.git.branch = branch  # type: ignore[assignment]
+        rig.git.clean_paths[rig.worktree_path()] = True
+
+    rig.launcher.effect = effect
+    record = rig.run()
+    switches = [a for n, a in rig.git.calls if n == "switch"]
+    assert (rig.worktree_path(), NIGHT) in switches
+    assert rig.git.branch == NIGHT
+    assert not any("cut off mid-fix" in m for m in commits(rig))
+    assert [w.slug for w in record.waiting] == ["alpha"]
+    assert not any(CUT_OFF in w.detail for w in record.waiting)
+    assert record.main_moved is True
+    assert "fast_forward" in calls_log(rig)
+
+
+def unreadable_after_open_fix(rig: Rig, aside: ActiveFeature | None) -> None:
+    fix_opened(rig, aside=aside)
+    opened = rig.launcher.effect
+    assert opened is not None
+
+    def effect(path: Path) -> None:
+        opened(path)
+        path.write_text("{ this is not json")
+
+    rig.launcher.effect = effect
+
+
+@pytest.mark.parametrize(
+    "setup",
+    ["branch", "active"],
+    ids=["worktree on the feature branch", "feature active in the worktree"],
+)
+def test_an_open_fix_with_an_unreadable_record_does_not_move_the_trunk(
+    rig: Rig, setup: str
+) -> None:
+    merged_beta_failed_alpha(rig)
+    unreadable_after_open_fix(rig, GAMMA)
+    if setup == "active":
+        inner = rig.launcher.effect
+        assert inner is not None
+
+        def effect(path: Path) -> None:
+            inner(path)
+            rig.git.branch = NIGHT  # on the night branch, but a feature is active
+
+        rig.launcher.effect = effect
+    record = rig.run()
+    assert record.main_moved is False
+    assert "fast_forward" not in calls_log(rig)
+    assert rig.git.tag_names == set() or not any(
+        t.endswith("/accepted") for t in rig.git.tag_names
+    )
+    assert "ended mid-fix" in record.main_reason
+    assert "record can't be read" in record.main_reason
+    report = (rig.record_dir() / "2026-12-08.md").read_text()
+    assert "record can't be read" in report
+    assert (
+        rig.stores[rig.app].status.feature is None
+    )  # the app's own store is untouched
+
+
+@pytest.mark.parametrize("failing", ["switch", "commit_all"])
+def test_a_git_failure_closing_an_open_fix_skips_the_app_and_moves_no_trunk(
+    rig: Rig, failing: str
+) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=GAMMA)
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise GitError(f"{failing} failed: no way")
+
+    setattr(rig.git, failing, boom)
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert f"{failing} failed: no way" in record.reason
+    assert record.main_moved is False
+    assert "fast_forward" not in calls_log(rig)
+    # step 11: a worktree with changes is kept; a clean one is removed
+    dirty = not rig.git.clean_paths[rig.worktree_path()]
+    assert (record.worktree_kept == rig.worktree_path()) is dirty
+    assert rig.on_disk() == record
+    assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls
