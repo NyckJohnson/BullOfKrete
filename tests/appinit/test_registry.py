@@ -240,6 +240,82 @@ def test_entries_night_is_none_when_reading_the_line_fails(
     assert entry.name == "tally"
 
 
+_WARNING = "bull: night record unreadable, skipped: "
+
+
+class _FailingFor(MockNightReports):
+    """Raises `error` for the apps named in `failing`; reads normally for the rest."""
+
+    def __init__(self, error: Exception, failing: set[str]) -> None:
+        super().__init__()
+        self._error = error
+        self._failing = failing
+
+    def unseen_line(self, app: Path) -> str | None:
+        if app.name in self._failing:
+            raise self._error
+        return super().unseen_line(app)
+
+
+_NIGHT_ERRORS = [
+    (BullError("bad record"), "bad record"),
+    (BullError("bad record", "run it again"), "bad record (run it again)"),
+    (OSError("unreadable"), "OSError: unreadable"),
+]
+
+
+@pytest.mark.parametrize(("error", "text"), _NIGHT_ERRORS)
+def test_an_unreadable_night_record_warns_on_stderr_and_skips_only_that_app(
+    s: Setup,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+    text: str,
+) -> None:
+    for name in ("alpha", "broken", "omega"):
+        s.registry.record(s.folder(name), AppKind.APP)
+    entries = night_registry(s, _FailingFor(error, {"broken"})).entries()
+    by_name = {e.name: e for e in entries}
+    assert by_name["broken"].night is None
+    assert by_name["alpha"].night == SAMPLE_LINE
+    assert by_name["omega"].night == SAMPLE_LINE
+    captured = capsys.readouterr()
+    assert captured.err == f"{_WARNING}{text}\n"
+    assert captured.out == ""
+
+
+def test_each_failing_app_gets_its_own_warning_line(
+    s: Setup, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("one", "two", "fine"):
+        s.registry.record(s.folder(name), AppKind.APP)
+    night = _FailingFor(BullError("bad record"), {"one", "two"})
+    entries = night_registry(s, night).entries()
+    assert {e.name: e.night for e in entries}["fine"] == SAMPLE_LINE
+    err_lines = capsys.readouterr().err.splitlines()
+    assert err_lines == [f"{_WARNING}bad record"] * 2
+
+
+def test_a_readable_night_record_writes_nothing_to_stderr(
+    s: Setup, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    night_registry(s, MockNightReports()).entries()
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == ""
+
+
+def test_no_night_line_and_no_failure_writes_nothing_to_stderr(
+    s: Setup, capsys: pytest.CaptureFixture[str]
+) -> None:
+    s.registry.record(s.folder("tally"), AppKind.APP)
+    s.registry.record(s.folder("stacks"), AppKind.STACK)
+    night = MockNightReports()
+    night.line = None
+    night_registry(s, night).entries()
+    assert capsys.readouterr().err == ""
+
+
 def test_entries_night_is_none_without_a_night_argument(s: Setup) -> None:
     s.registry.record(s.folder("tally"), AppKind.APP)
     [entry] = s.registry.entries()

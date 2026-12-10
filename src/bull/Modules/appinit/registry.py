@@ -8,6 +8,7 @@ Read failures surface as `FileFormatError` (invalid JSON or a wrong shape) or
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +25,17 @@ from bull.Modules.night.Contracts import NightReports
 
 _FILE_NAME = "apps.json"
 _FORMAT = 1
+
+
+def _error_text(error: Exception) -> str:
+    """The error as cli.wiring's `describe_error` words it (appinit may not import cli).
+
+    A `BullError` reads `message (fix)` when it has a fix, else `message`; any other
+    error reads `<TypeName>: <text>`.
+    """
+    if isinstance(error, BullError):
+        return f"{error.message} ({error.fix})" if error.fix else error.message
+    return f"{type(error).__name__}: {error}"
 
 
 @dataclass(frozen=True)
@@ -117,12 +129,18 @@ class LiveAppRegistry(AppRegistry):
 
         None for a stack repo, a missing folder, no `night`, or a read failure
         (`BullError`/`OSError`), so one unreadable night record never hides the list.
+        A read failure also writes one warning line to `sys.stderr` (looked up at call
+        time), naming the error.
         """
         if self._night is None or kind is not AppKind.APP or not exists:
             return None
         try:
             return self._night.unseen_line(path)
-        except (BullError, OSError):
+        except (BullError, OSError) as error:
+            print(
+                f"bull: night record unreadable, skipped: {_error_text(error)}",
+                file=sys.stderr,
+            )
             return None
 
     @property
