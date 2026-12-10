@@ -7,6 +7,7 @@ test_worktree.py. The rig (rig.py) holds the real temporary folders and the fake
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -1531,3 +1532,154 @@ def test_a_git_failure_closing_an_open_fix_skips_the_app_and_moves_no_trunk(
     assert (record.worktree_kept == rig.worktree_path()) is dirty
     assert rig.on_disk() == record
     assert ("release", (rig.app, rig.lock.token)) in rig.lock.calls
+
+
+# coverage triage: closing out an open fix
+
+
+def backlog_file(rig: Rig) -> Path:
+    return rig.worktree_path() / ".bull" / "backlog.json"
+
+
+def after_open_fix(rig: Rig, extra: Callable[[Path], None], **kwargs: object) -> None:
+    """The session opens a fix (see `fix_opened`), then `extra` changes what it left."""
+    fix_opened(rig, **kwargs)  # type: ignore[arg-type]
+    opened = rig.launcher.effect
+    assert opened is not None
+
+    def effect(path: Path) -> None:
+        opened(path)
+        extra(path)
+
+    rig.launcher.effect = effect
+
+
+def test_a_fix_left_open_and_missing_from_waiting_gets_a_waiting_entry(
+    rig: Rig,
+) -> None:
+    failed_night(rig)
+    rig.set_queue([("alpha", "accepted"), ("delta", "accepted")])
+
+    def drop_waiting(path: Path) -> None:
+        record = read_record(rig.files, path)
+        write_record(rig.files, path.parent, replace(record, waiting=()))
+
+    after_open_fix(rig, drop_waiting, slug="delta", aside=GAMMA)
+    record = rig.run()
+    entries = [w for w in record.waiting if w.slug == "delta"]
+    assert len(entries) == 1
+    assert entries[0].detail == (CUT_OFF,) or CUT_OFF in "".join(entries[0].detail)
+    assert "delta" not in [m.slug for m in record.merged]
+    report = (rig.record_dir() / "2026-12-08.md").read_text()
+    assert CUT_OFF in report
+
+
+def test_a_set_aside_feature_alone_is_restored_without_a_cut_off_commit(
+    rig: Rig,
+) -> None:
+    failed_night(rig)
+    watch_store(rig)
+    committing_cleans(rig)
+
+    def effect(path: Path) -> None:
+        record = read_record(rig.files, path)
+        write_record(rig.files, path.parent, replace(record, set_aside=GAMMA))
+
+    rig.launcher.effect = effect
+    record = rig.run()
+    assert rig.worktree_store().status.feature == GAMMA
+    assert ("restore_feature", (GAMMA,)) in rig.git.calls
+    assert "chore: night: restore gamma" in commits(rig)
+    assert not any("cut off mid-fix" in m for m in commits(rig))
+    assert "end_feature" not in calls_log(rig)
+    assert record.set_aside is None
+    assert rig.on_disk().set_aside is None
+    switches = [a for n, a in rig.git.calls if n == "switch"]
+    assert switches == []
+    assert [w.slug for w in record.waiting] == ["alpha"]
+    assert not any(CUT_OFF in w.detail for w in record.waiting)
+
+
+def test_a_feature_active_on_the_night_branch_is_the_open_fix(rig: Rig) -> None:
+    failed_night(rig)
+
+    def stay_on_night(path: Path) -> None:
+        rig.git.branch = NIGHT
+
+    after_open_fix(rig, stay_on_night, slug="delta", aside=GAMMA)
+    record = rig.run()
+    assert "end_feature" in calls_log(rig)
+    states = {
+        i["slug"]: i["state"]
+        for i in json.loads(backlog_file(rig).read_text())["items"]
+    }
+    assert states["delta"] == "accepted"
+    assert any("cut off mid-fix" in m for m in commits(rig))
+    assert rig.worktree_store().status.feature == GAMMA
+    assert record.set_aside is None
+    assert any(w.slug == "delta" and CUT_OFF in w.detail for w in record.waiting)
+
+
+def test_a_cut_off_slug_the_queue_rerun_merged_stays_merged(rig: Rig) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [
+            result("alpha", "failed", detail=("red",)),
+            result("beta", "failed", detail=("red",)),
+        ],
+        [result("alpha", "merged", SHA1)],
+    )
+
+    def session_merged_beta(path: Path) -> None:
+        record = read_record(rig.files, path)
+        write_record(
+            rig.files,
+            path.parent,
+            replace(
+                record,
+                merged=(*record.merged, Merged("beta", SHA2, "feature/beta/accepted")),
+                waiting=tuple(w for w in record.waiting if w.slug != "beta"),
+            ),
+        )
+
+    after_open_fix(rig, session_merged_beta, slug="alpha", aside=GAMMA)
+    record = rig.run()
+    assert len(rig.runner.queue_calls) == 2
+    assert "alpha" in [m.slug for m in record.merged]
+    assert not any(w.slug == "alpha" for w in record.waiting)
+
+
+def test_a_worktree_without_a_backlog_file_requeues_nothing_and_still_closes(
+    rig: Rig,
+) -> None:
+    failed_night(rig)
+
+    def remove_backlog(path: Path) -> None:
+        backlog_file(rig).unlink()
+
+    after_open_fix(rig, remove_backlog, aside=GAMMA)
+    record = rig.run()
+    assert not backlog_file(rig).exists()
+    assert "end_feature" in calls_log(rig)
+    assert "chore: night: alpha cut off mid-fix" in commits(rig)
+    assert record.outcome is not NightOutcome.SKIPPED
+    assert rig.worktree_store().status.feature == GAMMA
+    assert any(w.slug == "alpha" and CUT_OFF in w.detail for w in record.waiting)
+
+
+def test_a_worktree_backlog_that_is_not_a_backlog_skips_the_app_naming_it(
+    rig: Rig,
+) -> None:
+    failed_night(rig)
+    junk = '{"format": 1, "items": "alpha"}'
+
+    def break_backlog(path: Path) -> None:
+        backlog_file(rig).write_text(junk)
+
+    after_open_fix(rig, break_backlog, aside=GAMMA)
+    record = rig.run()
+    assert record.outcome is NightOutcome.SKIPPED
+    assert "backlog.json" in record.reason
+    assert backlog_file(rig).read_text() == junk
+    assert record.main_moved is False
+    assert "fast_forward" not in calls_log(rig)
