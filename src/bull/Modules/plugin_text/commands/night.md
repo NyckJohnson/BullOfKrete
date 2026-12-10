@@ -13,8 +13,10 @@ Nobody is there to answer, so never ask the human anything. Anything that would 
 becomes a question for the morning report, through `bull night ask <slug>` (see **When the fix
 needs the human** below).
 
-Run `bull status usage-check` before every step. A `PAUSE` ends the session: commit any work in
-progress and stop. The morning report says what is left.
+Run `bull status usage-check` before every step. The worktree has no usage sample, so there it
+reports `UNKNOWN`: a warning, not a stop. A usage-limit error from Claude ends the session, as do
+`bull night budget`'s `STOP` and the stop hour: commit any work in progress and stop. The morning
+report says what is left.
 
 ## 1. Find the failed branches
 

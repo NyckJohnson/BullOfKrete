@@ -20,8 +20,9 @@ Report where the pipeline stands, in a few lines. Change nothing.
    - **a backlog**: how many features are queued and the first one, from `bull feature list`;
    - **a merge queue**: how many accepted features wait to merge and the first one, from
      `bull queue`;
-   - **a night run**: the latest night line, as `bull status` prints it. When other apps have
-     unseen night reports, point to `bull night report`.
+   - **a night run**: the latest night line, as `bull status` prints it (it shows only this app's
+     line). When the session start said other apps have unseen night reports, point to
+     `bull night report`.
 
 In a stack repo, `bull status` reports the stack instead: give its stage, the checkpoints it has
 reached, and its next step. Skip the plan usage line there.
