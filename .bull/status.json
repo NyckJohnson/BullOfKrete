@@ -920,14 +920,14 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 3,
           "files": [
             "worktree.py",
             "runner.py"
           ],
           "kind": "code",
           "number": 4,
-          "state": "code"
+          "state": "tests"
         },
         {
           "attempts": 1,
