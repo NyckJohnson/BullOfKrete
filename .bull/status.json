@@ -920,7 +920,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "worktree.py",
             "runner.py"
