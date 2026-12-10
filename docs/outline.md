@@ -3973,6 +3973,13 @@ the `python_service` stack.)
        When the session's record can't be read and the worktree still shows an open fix (off the
        night branch, or a feature active there), the set-aside feature can't be known: the trunk
        is not moved ("the night session ended mid-fix and its record can't be read").
+       With `set_aside` still held but no fix named (the worktree on the night branch, no other
+       feature active there), only the set-aside feature is restored, with `merge`'s commit
+       `chore: night: restore <slug of it>`, and nothing goes to `waiting`.
+       (Coverage triage; auto-approved, defensive) A cut-off slug the queue rerun merged is left
+       in `merged`; the worktree with no `.bull/backlog.json` → the item isn't requeued (no write);
+       a `.bull/backlog.json` that isn't a backlog → `FileFormatError` naming it ("fix or delete
+       the file"), before any write, and the app's night ends SKIPPED.
     9. Moving the trunk, when the night branch's head differs from the trunk's: not when the
        trunk's head is no longer an ancestor of the night branch ("<trunk> moved during the
        night"); not when the trunk is checked out (`worktrees`) in a folder that has changes
@@ -5376,3 +5383,5 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-10: feature night-run, verify feature review — (1) blocker: a fix the night session left open (cut off, usage limit, crash) left the human's active feature set aside on the night branch, and the trunk moved without it; the runner now closes an open fix the way `night ask` does, without a question (the feature put back, the slug waiting with "the night session ended mid-fix"), then moves the trunk as usual — human chose this over not moving the trunk (night unit 4). (2) `bull night seen` finds the app root from a subfolder (night unit 5). (3) status's notice source skips only `BullError`/`OSError` (status unit 4). (4) session start and `bull apps` warn on stderr for an unreadable night record, as `bull status` does (hooks unit 3, appinit unit 3). (5) `/bull:status` and `/bull:night` text corrected (other apps' reports come from the session start; usage-check reports UNKNOWN in the worktree) (plugin_text units 4, 10). (6) the night writes git's shared folder, noted as the exception. Queued for later: night-list reader written three times, `night report --json`'s `path` field, and the unset-after_merge message match. Dropped: the queue lock's stale-takeover timing gap (safe as written). No contract change — human decided
 - 2026-12-10: feature night-run, night unit 4 review — an open fix whose session record can't be read: the trunk is not moved ("the night session ended mid-fix and its record can't be read"), since the set-aside feature isn't known; follows the human's 2026-12-10 rule that a cut-off fix never costs the active feature. Also: `_requeue` writing the item state into the worktree's backlog.json accepted (minor; `backlog_for` left to the night-run tidy-ups). No contract change
 - 2026-12-10: feature night-run, verify review (2) construction — `bull night seen` from a subfolder: night's cli `register` gains `app_root: Callable[[], Path] = Path.cwd` (as mergequeue's `register` has; the default keeps cli type-checking until its own fix), cli.wiring passes `lambda: self._app().root`; night unit 5 fixed first, then cli unit 2. Internal wiring, no contract change
+- 2026-12-10: feature night-run, night coverage triage (verify fix) — set-aside feature held with no fix named: restored with `merge`'s `chore: night: restore <slug>` commit, nothing to `waiting` (orchestrator, follows the existing `merge` wording)
+- 2026-12-10: feature night-run, night coverage triage (verify fix) — a cut-off slug already merged is left alone; no worktree backlog.json → no requeue, no write; a backlog.json that isn't a backlog → FileFormatError before any write, app SKIPPED — auto-approved (defensive)
