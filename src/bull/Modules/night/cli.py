@@ -31,8 +31,13 @@ def register(
     night: Callable[[], Night],
     reports: Callable[[], NightReports],
     session: Callable[[], NightSession],
+    app_root: Callable[[], Path] = Path.cwd,
 ) -> None:
-    """Add `night` and its subcommands; the providers are called only when one runs."""
+    """Add `night` and its subcommands; the providers are called only when one runs.
+
+    `app_root` gives the app's root folder that `night seen` marks (default: the current
+    folder).
+    """
     parser = commands.add_parser("night", help="The night run and its morning report")
     parser.add_argument(
         "--app", type=Path, default=None, help="Run the night for this app only"
@@ -76,7 +81,7 @@ def register(
     report.add_argument("--json", action="store_true", help="Print the reports as JSON")
 
     def run_seen(args: argparse.Namespace, out: TextIO) -> int:
-        name = reports().mark_seen(Path.cwd())
+        name = reports().mark_seen(app_root())
         out.write("no night report\n" if name is None else f"marked {name} as read\n")
         return 0
 

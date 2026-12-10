@@ -1,6 +1,7 @@
 """The night worktree: leftover check, creation with its night branch, removal.
 
-Steps 5, 6 and 11 of the night run (feature night-run). The runner calls these in order; the
+Steps 5, 6 and 11 of the night run (feature night-run), and the git half of closing a fix
+the night session left open (step 8). The runner calls these in order; the
 worktree lives in `<user data dir>/night/<folder>-<hash>`, outside the app folder, and its
 night branch is never deleted.
 """
@@ -17,6 +18,7 @@ from bull.Modules.gitrepo.Contracts import Git, GitError
 
 _ODD = re.compile(r"[^A-Za-z0-9_-]")
 _HASH_DIGITS = 6
+_FEATURE_PREFIX = "feature/"
 
 LEFTOVER_REASON = "a night worktree from an earlier night has uncommitted work"
 
@@ -86,3 +88,38 @@ def close_worktree(git: Git, app: Path, path: Path) -> tuple[Path | None, str | 
 
 def _same(a: Path, b: Path) -> bool:
     return a == b or a.resolve() == b.resolve()
+
+
+def open_fix(
+    git: Git, path: Path, night: str, active: str | None, aside: str | None
+) -> tuple[bool, str | None]:
+    """Step 8's check: whether the session left a fix open in the worktree, and its slug.
+
+    A fix is open when the worktree is no longer on the night branch, or a feature is still
+    set aside (`aside`, from the record). The slug comes from the branch (`feature/<slug>/...`),
+    else from the worktree's active feature (`active`) when it isn't the set-aside one; None
+    when neither names a feature. Raises `GitError` when git fails.
+    """
+    branch = git.current_branch(path)
+    if branch == night and aside is None:
+        return False, None
+    if branch is not None and branch.startswith(_FEATURE_PREFIX):
+        slug = branch[len(_FEATURE_PREFIX) :].split("/", 1)[0]
+        if slug:
+            return True, slug
+    if active is not None and active != aside:
+        return True, active
+    return True, None
+
+
+def leave_open_fix(git: Git, path: Path, night: str, slug: str | None) -> None:
+    """Step 8's close, git half: commit the fix's leftover work, then switch to the night branch.
+
+    Work left uncommitted off the night branch is committed `wip(night): <slug> cut off
+    mid-fix` first, the way `night ask` keeps it. Raises `GitError` when git fails.
+    """
+    if git.current_branch(path) == night:
+        return
+    if not git.is_clean(path):
+        git.commit_all(path, f"wip(night): {slug or 'a fix'} cut off mid-fix")
+    git.switch(path, night)

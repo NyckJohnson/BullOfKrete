@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from bull.Modules.features.Contracts import ItemState
 from bull.Modules.foundation.Contracts import (
     BullError,
     Clock,
@@ -44,6 +45,8 @@ from bull.Modules.night.worktree import (
     add_worktree,
     clear_leftover,
     close_worktree,
+    leave_open_fix,
+    open_fix,
     start_night_branch,
     worktree_path,
 )
@@ -63,6 +66,7 @@ _BY_HAND_TIMEOUT = 5 * 3600.0
 _AFTER_MERGE_LINES = 20
 _NEEDS_FIX = ("failed", "conflict")
 _MERGED = "merged"
+_CUT_OFF = "the night session ended mid-fix"
 
 
 @dataclass
@@ -125,6 +129,18 @@ class _Draft:
         self.waiting = list(written.waiting)
         self.questions = written.questions
         self.set_aside = written.set_aside
+
+    def mark_cut_off(self, slug: str) -> None:
+        """`slug` waits with the detail that the night session ended mid-fix (first, once)."""
+        at = next((i for i, w in enumerate(self.waiting) if w.slug == slug), None)
+        if at is None:
+            if any(m.slug == slug for m in self.merged):
+                return
+            self.waiting.append(Waiting(slug, "failed", (_CUT_OFF,)))
+            return
+        old = self.waiting[at]
+        rest = tuple(x for x in old.detail if x != _CUT_OFF)
+        self.waiting[at] = Waiting(slug, old.outcome, (_CUT_OFF, *rest))
 
     def add_results(self, results: list[_Result]) -> None:
         """Queue-run results: merged ones to `merged`, the others replace or join `waiting`."""
@@ -482,13 +498,95 @@ class LiveNight(Night):
             written = read_record(self._files, record_path)
         except BullError as e:
             d.note(f"the session left its night record unreadable: {e.message}")
+            assert d.night_branch is not None  # set in step 6, before any session
+            if self._fix_left_open(path, d.night_branch):
+                d.main_reason = f"{_CUT_OFF} and its record can't be read"
             return
         d.absorb(written)
+        assert d.night_branch is not None  # set in step 6, before any session
+        cut_off = self._close_open_fix(d, path, d.night_branch)
         if {m.slug for m in d.merged} - merged_before and d.waiting:
             d.add_results(self._queue_run(path, env))
+        if cut_off is not None:
+            d.mark_cut_off(cut_off)
+
+    def _close_open_fix(self, d: _Draft, path: Path, night: str) -> str | None:
+        """Step 8: close a fix the session left open, the way `night ask` does; its slug.
+
+        Runs before the queue rerun, which needs the night branch checked out and clean. Work
+        left on the feature branch is committed, the worktree switched to the night branch, the
+        feature ended when active there (its backlog item back to `accepted`), the set-aside
+        feature restored and the result committed. Everything happens in the worktree: its own
+        status and backlog, never the app folder's. Returns None when no fix was open, or when
+        an open one names no feature (the set-aside feature is still put back). Raises a
+        `BullError` (the app's night ends before the trunk moves) when any of it fails.
+        """
+        store = self._store_for(path)
+        active = store.load().feature
+        aside = d.set_aside
+        is_open, slug = open_fix(
+            self._git,
+            path,
+            night,
+            active.slug if active is not None else None,
+            aside.slug if aside is not None else None,
+        )
+        if not is_open:
+            return None
+        leave_open_fix(self._git, path, night, slug)
+        active = store.load().feature
+        if slug is not None and active is not None and active.slug == slug:
+            store.end_feature()
+            self._requeue(self._layouts.at(path).backlog_file, slug)
+        if aside is not None:
+            store.restore_feature(aside)
+            d.set_aside = None
+        if slug is not None:
+            message = f"chore: night: {slug} cut off mid-fix"
+        elif aside is not None:
+            message = f"chore: night: restore {aside.slug}"
+        else:
+            return None
+        self._git.commit_all(path, message)
+        if slug is not None:
+            d.mark_cut_off(slug)
+        return slug
+
+    def _fix_left_open(self, path: Path, night: str) -> bool:
+        """Step 8, unreadable record: whether the worktree still shows an open fix.
+
+        Without the record the set-aside feature is unknown, so the worktree alone decides: off
+        the night branch, or a feature active in its own store. Such a fix is left as it is and
+        the trunk stays (see `_move_trunk`). Raises `GitError` when git fails.
+        """
+        if self._git.current_branch(path) != night:
+            return True
+        return self._store_for(path).load().feature is not None
+
+    def _requeue(self, backlog: Path, slug: str) -> None:
+        """Put `slug`'s backlog item back to `accepted` in the worktree's backlog file.
+
+        The runner has no `Backlog` of its own (see its construction), so it edits the item's
+        `state` in place and keeps every other field. A file that isn't a backlog raises
+        `FileFormatError` naming it; a missing file or item is left as it is.
+        """
+        data = self._files.read_json(backlog)
+        if data is None:
+            return
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            raise FileFormatError(
+                f"{backlog} is not a backlog", "fix or delete the file"
+            )
+        for item in items:
+            if item.get("slug") == slug:
+                item["state"] = ItemState.ACCEPTED.value
+        self._files.write_json(backlog, data)
 
     def _move_trunk(self, d: _Draft, trunk: str) -> None:
         """Step 9: fast-forward the trunk to the night branch and tag, when that is safe."""
+        if d.main_reason:
+            return  # step 8 kept the trunk: a fix left open with an unreadable record
         night = d.night_branch
         if night is None:
             return  # coverage-exempt: type guard; the caller runs only after the branch exists

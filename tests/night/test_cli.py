@@ -12,6 +12,7 @@ import argparse
 import io
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +39,7 @@ from bull.Modules.night.mocks import (
 
 
 class Rig:
-    def __init__(self) -> None:
+    def __init__(self, app_root: Callable[[], Path] | None = None) -> None:
         self.night = MockNight()
         self.reports = MockNightReports()
         self.session = MockNightSession()
@@ -47,11 +48,13 @@ class Rig:
 
         self.parser = argparse.ArgumentParser(prog="bull")
         commands = self.parser.add_subparsers(dest="command")
+        extra: dict[str, Any] = {} if app_root is None else {"app_root": app_root}
         register(
             commands,
             lambda: self._get("night", self.night),
             lambda: self._get("reports", self.reports),
             lambda: self._get("session", self.session),
+            **extra,
         )
 
     def _get(self, name: str, value: Any) -> Any:
@@ -232,6 +235,35 @@ def test_seen_says_so_when_there_is_no_report(
     rig.reports.record = None
     code, text = rig.run("seen")
     assert code == 0
+    assert text.strip() == "no night report"
+
+
+def test_seen_marks_the_app_root_not_the_current_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = tmp_path / "app"
+    sub = app / "deep" / "er"
+    sub.mkdir(parents=True)
+    monkeypatch.chdir(sub)
+    rig = Rig(app_root=lambda: app)
+    code, text = rig.run("seen")
+    assert code == 0
+    assert rig.reports.calls == [("mark_seen", (app,))]
+    assert text.strip() == f"marked {rig.reports.record.name} as read"  # type: ignore[union-attr]
+
+
+def test_seen_says_no_report_for_the_app_root_not_the_current_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = tmp_path / "app"
+    sub = app / "sub"
+    sub.mkdir(parents=True)
+    monkeypatch.chdir(sub)
+    rig = Rig(app_root=lambda: app)
+    rig.reports.record = None
+    code, text = rig.run("seen")
+    assert code == 0
+    assert rig.reports.calls == [("mark_seen", (app,))]
     assert text.strip() == "no night report"
 
 
