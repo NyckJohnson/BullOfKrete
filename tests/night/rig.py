@@ -298,6 +298,8 @@ class Rig:
         self.settings: dict[Path, RigSettings] = {}
         self.stores: dict[Path, RigStore] = {}
         self.sessions: dict[Path, MockSessionStore] = {}
+        # the status store of each app's night worktree, keyed by `worktree_path(app)`
+        self.worktree_stores: dict[Path, MockStatusStore] = {}
         self.items: list[tuple[str, str]] = [("alpha", "accepted")]
         self.apps: list[Path] = []
         self.app = self.make_app("tally")
@@ -309,7 +311,7 @@ class Rig:
             clock=self.clock,
             settings_for=lambda p: self.settings[p],
             usage_for=lambda p: self.usages.get(p, self.usage),
-            store_for=lambda p: self.stores[p],
+            store_for=self._store_for,
             session_for=lambda p: self.sessions[p],
             stacks_for=lambda p: self.stacks,
             lock=self.lock,
@@ -319,6 +321,15 @@ class Rig:
         )
         self.git.worktree_list = [Worktree(self.app, SAMPLE_SHA, "main")]
         self.set_queue(self.items)
+
+    def _store_for(self, path: Path) -> MockStatusStore:
+        if path in self.worktree_stores:
+            return self.worktree_stores[path]
+        return self.stores[path]
+
+    def worktree_store(self, app: Path | None = None) -> MockStatusStore:
+        """The status store of the app's night worktree (its own copy of the trunk's status)."""
+        return self.worktree_stores[self.worktree_path(app)]
 
     # building the world
 
@@ -352,6 +363,10 @@ class Rig:
             status = replace(status, adoption=Track(1, ()))
         store.status = status
         self.stores[app] = store
+        # the worktree is cut from the trunk, so its status starts like the app's
+        wt_store = MockStatusStore()
+        wt_store.status = status
+        self.worktree_stores[self.worktree_path(app)] = wt_store
         self.sessions[app] = MockSessionStore(SessionState(None, Activity.IDLE, None))
         self.apps.append(app)
         return app

@@ -1186,7 +1186,7 @@ def calls_log(rig: Rig) -> list[str]:
 
 def watch_store(rig: Rig) -> None:
     """Logs the status store's feature changes into the git call list, to check the order."""
-    store = rig.stores[rig.app]
+    store = rig.worktree_store()
     for name in ("end_feature", "restore_feature"):
         original = getattr(store, name)
 
@@ -1229,7 +1229,7 @@ def fix_opened(
         record = read_record(rig.files, path)
         rig.git.branch = f"feature/{slug}/main"
         rig.git.clean_paths[rig.worktree_path()] = not dirty
-        store = rig.stores[rig.app]
+        store = rig.worktree_store()
         store.status = replace(
             store.status, feature=ActiveFeature(slug, Track(4, ()), (), False)
         )
@@ -1304,7 +1304,10 @@ def test_an_open_fix_ends_the_fixed_feature_and_requeues_its_backlog_item(
     states = {i["slug"]: i["state"] for i in json.loads(backlog.read_text())["items"]}
     assert states["alpha"] == "accepted"
     if aside is None:
-        assert rig.stores[rig.app].status.feature is None
+        assert rig.worktree_store().status.feature is None
+    assert (
+        rig.stores[rig.app].status.feature is None
+    )  # the app's own store is untouched
 
 
 def test_an_open_fix_restores_the_set_aside_feature_and_clears_the_record(
@@ -1313,7 +1316,10 @@ def test_an_open_fix_restores_the_set_aside_feature_and_clears_the_record(
     failed_night(rig)
     fix_opened(rig, aside=GAMMA)
     record = rig.run()
-    assert rig.stores[rig.app].status.feature == GAMMA
+    assert rig.worktree_store().status.feature == GAMMA
+    assert (
+        rig.stores[rig.app].status.feature is None
+    )  # the app's own store is untouched
     assert ("restore_feature", (GAMMA,)) in rig.git.calls
     assert record.set_aside is None
     assert rig.on_disk().set_aside is None
@@ -1366,7 +1372,7 @@ def test_an_open_fix_does_not_stop_the_trunk_moving_with_the_nights_other_merges
     assert [m.slug for m in record.merged] == ["beta"]
     # the human's feature is back before the trunk moves, and is still the active one
     assert names.index("restore_feature") < names.index("fast_forward")
-    assert rig.stores[rig.app].status.feature == GAMMA
+    assert rig.worktree_store().status.feature == GAMMA
 
 
 def test_the_trunk_moves_after_the_closing_commit_even_with_no_other_merge(
