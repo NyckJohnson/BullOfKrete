@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.foundation.mocks import sample_layout
 from bull.Modules.gitrepo.mocks import MockGit
 from bull.Modules.status.Contracts import (
@@ -634,12 +635,27 @@ def test_as_json_with_extra_keys_keeps_the_existing_keys() -> None:
     assert {k: v for k, v in data.items() if k != "night"} == plain
 
 
-def test_summary_still_prints_when_the_notice_source_raises() -> None:
+def _raiser(error: Exception) -> Callable[[], tuple[str, ...]]:
     def broken() -> tuple[str, ...]:
-        raise RuntimeError("no report")
+        raise error
 
-    rig = _rig_with(notices=broken)
+    return broken
+
+
+@pytest.mark.parametrize("error", [BullError("no report"), OSError("unreadable")])
+def test_summary_still_prints_when_the_notice_source_raises_bull_or_os_error(
+    error: Exception,
+) -> None:
+    rig = _rig_with(notices=_raiser(error))
     rig.git.branch = "main"
     plain = Rig()
     plain.git.branch = "main"
     assert rig.progress.summary() == plain.progress.summary()
+
+
+@pytest.mark.parametrize("error", [ValueError("bad"), RuntimeError("no report")])
+def test_summary_lets_other_notice_source_errors_propagate(error: Exception) -> None:
+    rig = _rig_with(notices=_raiser(error))
+    rig.git.branch = "main"
+    with pytest.raises(type(error)):
+        rig.progress.summary()
