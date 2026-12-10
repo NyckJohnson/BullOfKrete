@@ -410,6 +410,14 @@
       "slug": "merge-guard-module-branch-deadlock",
       "state": "queued",
       "title": "Merge guard module-branch deadlock"
+    },
+    {
+      "added": "2026-12-10T09:01:45Z",
+      "brief": "docs/features/night-run-tidy-ups.md",
+      "description": "one reader for night.json instead of three (runner, schedule, report); night report --json's path field holds a real path; night's runner tells an unset night.after_merge apart without matching the settings error text (or a settings test pins that wording)",
+      "slug": "night-run-tidy-ups",
+      "state": "queued",
+      "title": "Night-run tidy-ups"
     }
   ]
 }

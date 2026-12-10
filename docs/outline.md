@@ -2202,7 +2202,8 @@ the `python_service` stack.)
       Sequence[str]] = lambda: ()` and `extra_json: Callable[[], Mapping[str, object]] = lambda:
       {}`; summary prints the notices' lines after the next step, and as_json adds the extra keys
       (cli's wiring passes the night report's line and `night` object; a field added,
-      `schema_version` stays 1). A notice source that raises is skipped (summary still prints).
+      `schema_version` stays 1). A notice source that raises `BullError` or `OSError` is skipped (summary still prints);
+      any other error is not caught.
   - start_adoption: refused if any module exists or the app track is past stage 0; adoption track
     stage 1. finish_adoption: needs adoption stage 6; adds `adopted` to the adoption track, records
     `app-accepted` on the app track with stage 6, and clears the adoption.
@@ -3801,7 +3802,8 @@ the `python_service` stack.)
   starts a headless provider session running `/bull:night` only when a branch failed, moves the
   trunk only when that is safe, and leaves a morning report. The app folder is never touched: no
   parking, no stash, no branch switch (the one exception: a fast-forward of a clean, idle trunk
-  checked out there).
+  checked out there). Git's shared folder (`.git`) is written, as any worktree needs: the
+  worktree's entry, the queue lock and `info/exclude`.
 - Depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue
 - Files: Contracts/__init__.py, mocks/__init__.py | schedule.py, launchd.py | record.py, report.py | worktree.py, runner.py | session_cmds.py, cli.py
 - Protocol (draft; lives in `Contracts/`):
@@ -3960,6 +3962,14 @@ the `python_service` stack.)
        env, timeout)`, the timeout ending one hour after the stop hour (by hand: 5 hours). Its
        outcome goes to `session`. When the session merged anything (its records, below), the
        queue run of step 7 runs once more for the entries still waiting (held ones may now pass).
+       A fix the session left open (`night fix <slug>` closed by neither `merge` nor `ask`: cut
+       off at the timeout, a usage limit, a crash) is closed by the runner the way `ask` closes
+       it, without a question: work left on the feature branch committed `wip(night): <slug> cut
+       off mid-fix`, the worktree switched to the night branch, the feature ended if active there
+       (its backlog item back to `accepted`), the set-aside feature restored, commit `chore: night:
+       <slug> cut off mid-fix`, `set_aside` cleared; the slug goes to `waiting` with the detail
+       "the night session ended mid-fix", and the report says so. The trunk then moves as step 9
+       says, so a cut-off fix never costs the human's active feature or the night's other merges.
     9. Moving the trunk, when the night branch's head differs from the trunk's: not when the
        trunk's head is no longer an ancestor of the night branch ("<trunk> moved during the
        night"); not when the trunk is checked out (`worktrees`) in a folder that has changes
@@ -4024,7 +4034,7 @@ the `python_service` stack.)
   - cli: `bull night [--app <path>] [--scheduled]` runs anywhere (like `bull apps`) and prints one
     line per app (its unseen line). `bull night report [--json]`: the machine summary, or "no
     unread night reports"; `--json` → `{apps: [{path, name, line}]}`. `bull night seen` (in an
-    app): marks it, prints "marked <name> as read" (none → "no night report"). `bull night budget |
+    app, from any folder of it: the app root the other commands find): marks it, prints "marked <name> as read" (none → "no night report"). `bull night budget |
     fix <slug> | merge <slug> | ask <slug>` (inside a night only; `ask` reads the question from
     stdin; empty → refused).
   - (Coverage triage; auto-approved, defensive) Bad input fails cleanly and writes nothing:
@@ -4119,7 +4129,9 @@ the `python_service` stack.)
   - (Feature night-run) SESSION_START also ends its message with the app's unseen night line
     (`NightReports.unseen_line`) when there is one, and, when other apps in the night list have
     unseen reports, one line "Night reports for other apps: <folder>, … (`bull night report`)".
-    Reading them is best effort, like recording the session: a failure skips those lines.
+    Reading them is best effort, like recording the session: a failure (`BullError`, `OSError`)
+    skips those lines, with one line on stderr, `bull: night record unreadable, skipped: <error>`
+    (the same warning as `bull status`).
   - HUMAN_REPLY (feature gui; the human answered, by a typed message or an answer to a question
     prompt): `set_activity(WORKING, clear_asking=True)`; allow with an empty message.
   - STOP (feature gui; the session finished its turn and waits for the human):
@@ -4362,7 +4374,9 @@ the `python_service` stack.)
       blocked unit) or a tool call is refused: write the question in **Asking the human**'s
       shape and pipe it to `bull night ask <slug>`, then go on with the next branch. Never edits
       the memo's spec or contracts, never uses `bull status approve`, `unblock` or `wait`, never
-      merges by hand, never pushes. A usage-check `PAUSE` ends the session.
+      merges by hand, never pushes. The worktree has no usage sample, so `bull status
+      usage-check` there reports `UNKNOWN` (a warning, not a stop); a usage-limit error from
+      Claude ends the session, as do `bull night budget`'s `STOP` and the stop hour.
     - orchestrator.md: a **Night run** paragraph after the Feature cycle's merge queue: `bull
       queue schedule on|off` opts the app in or out of the scheduled night run (settings
       `night.*`); the night tests and merges the queue in its own worktree, fixes failed branches
@@ -4372,7 +4386,8 @@ the `python_service` stack.)
       have read it. When the report says the trunk wasn't moved, `bull queue run` on the trunk
       finishes the work. Never run `bull night budget|fix|merge|ask` outside a night.
     - commands/status.md: also shows the latest night line (`bull status` prints it) and, when
-      other apps have unseen reports, `bull night report`.
+      the session start said other apps have unseen reports, points to `bull night report`
+      (`bull status` shows only this app's line).
     - commands/resume.md: an unseen night report comes first, as the orchestrator text says.
     - Text-rule tests: `night`, `night report|seen|budget|fix|merge|ask` and `queue schedule` are
       known subcommands; `/bull:night` is a known command.
@@ -4699,7 +4714,9 @@ the `python_service` stack.)
     session is started detached and switched to in one tmux command (`new-session -d … ";"
     switch-client -t =<name>`). Plain `bull open` (tmux false) is unchanged.
   - (Feature night-run) entries: `night` = `NightReports.unseen_line(path)` for an app that
-    exists (a stack repo, a missing folder, or a failure to read → None). cli: `bull apps` adds
+    exists (a stack repo, a missing folder, or a failure to read → None; a failure to read
+    (`BullError`, `OSError`) also writes one line on stderr, `bull: night record unreadable,
+    skipped: <error>`, the same warning as `bull status`; stdout and `--json` are unchanged). cli: `bull apps` adds
     the line under the app's line, indented; `--json` carries `night` (Public JSON).
   - Doctor (feature gui): `optional` holds one item, tmux: found → ok with `tmux -V`'s output;
     missing → not ok, fix as above. `ok` ignores optional items. The CLI prints them under
@@ -5352,3 +5369,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-09: feature night-run, cli unit 2 — the merge guard refused merging feature/night-run/main into the cli branch (no full pass on the base: cli's own coverage of its partial wiring, lines 564, 701-707, 802, fails until cli is built). Instead, night's merged fix files (contract, mock, report.py, their tests, docs/api/night.md and this memo) were copied onto the cli branch with `git checkout feature/night-run/main -- <files>`; they had passed night's full module gates and the after-merge check, and are identical on both branches. One-off guard bypass; bull fix queued as merge-guard-module-branch-deadlock — approved by Nicholas Johnson
 - 2026-12-09: feature night-run, stack_react_web unit 3 construction (set by test-writer; spec left open) — `gates.py prepare` with `npm` missing from PATH exits 1 with a fix naming npm (a prepare failure exits 1, unlike preflight's 2); `prepare` given arguments is a usage error (exit 2) like the other no-argument steps; no `package.json` gets no special case (`npm ci` fails and takes the normal exit-1 path). Internal behavior, no contract change.
 - 2026-12-09: feature night-run, verify journey 20 — an app that never set `night.after_merge` was skipped ("night.after_merge has no value"): unset means none, as the settings schema's "no default" and "those whose night.after_merge is set" already said; clarifying line added to night's run() spec, night unit 4 (runner.py) reopened. No contract change
+- 2026-12-10: feature night-run, verify feature review — (1) blocker: a fix the night session left open (cut off, usage limit, crash) left the human's active feature set aside on the night branch, and the trunk moved without it; the runner now closes an open fix the way `night ask` does, without a question (the feature put back, the slug waiting with "the night session ended mid-fix"), then moves the trunk as usual — human chose this over not moving the trunk (night unit 4). (2) `bull night seen` finds the app root from a subfolder (night unit 5). (3) status's notice source skips only `BullError`/`OSError` (status unit 4). (4) session start and `bull apps` warn on stderr for an unreadable night record, as `bull status` does (hooks unit 3, appinit unit 3). (5) `/bull:status` and `/bull:night` text corrected (other apps' reports come from the session start; usage-check reports UNKNOWN in the worktree) (plugin_text units 4, 10). (6) the night writes git's shared folder, noted as the exception. Queued for later: night-list reader written three times, `night report --json`'s `path` field, and the unset-after_merge message match. Dropped: the queue lock's stale-takeover timing gap (safe as written). No contract change — human decided
