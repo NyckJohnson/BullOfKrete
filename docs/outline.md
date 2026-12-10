@@ -4726,7 +4726,7 @@ the `python_service` stack.)
     switch-client -t =<name>`). Plain `bull open` (tmux false) is unchanged.
   - (Feature night-run) entries: `night` = `NightReports.unseen_line(path)` for an app that
     exists (a stack repo, a missing folder, or a failure to read → None; a failure to read
-    (`BullError`, `OSError`) also writes one line on stderr, `bull: night record unreadable,
+    (`BullError`, `OSError`) also writes one line on stderr per unreadable record, `bull: night record unreadable,
     skipped: <error>`, the same warning as `bull status`; stdout and `--json` are unchanged). cli: `bull apps` adds
     the line under the app's line, indented; `--json` carries `night` (Public JSON).
   - Doctor (feature gui): `optional` holds one item, tmux: found → ok with `tmux -V`'s output;
