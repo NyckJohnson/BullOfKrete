@@ -6,6 +6,7 @@ test_worktree.py. The rig (rig.py) holds the real temporary folders and the fake
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -19,13 +20,19 @@ from bull.Modules.night.Contracts import (
     Merged,
     NightOutcome,
     NightRecord,
+    Question,
     SessionOutcome,
     SessionRun,
     Waiting,
 )
 from bull.Modules.night.record import read_record, write_record
 from bull.Modules.night.report import render_report
-from bull.Modules.status.Contracts import Activity, SessionState
+from bull.Modules.status.Contracts import (
+    ActiveFeature,
+    Activity,
+    SessionState,
+    Track,
+)
 from bull.Modules.usage.Contracts import UsageCheck, UsageVerdict
 from bull.Modules.usage.mocks import SAMPLE_USAGE, MockUsage
 
@@ -1165,3 +1172,248 @@ def test_a_night_list_that_is_not_a_night_list_is_a_format_error_in_the_run(
     with pytest.raises(FileFormatError, match="night.json") as caught:
         rig.night.run()
     assert "fix or delete the file" in f"{caught.value.message} {caught.value.fix}"
+
+
+# step 8: a fix the session left open
+
+CUT_OFF = "the night session ended mid-fix"
+GAMMA = ActiveFeature("gamma", Track(4, ()), (), False)
+
+
+def calls_log(rig: Rig) -> list[str]:
+    return [n for n, _ in rig.git.calls]
+
+
+def watch_store(rig: Rig) -> None:
+    """Logs the status store's feature changes into the git call list, to check the order."""
+    store = rig.stores[rig.app]
+    for name in ("end_feature", "restore_feature"):
+        original = getattr(store, name)
+
+        def wrapper(*args: object, _o=original, _n=name):  # type: ignore[no-untyped-def]
+            rig.git.calls.append((_n, args))
+            return _o(*args)
+
+        setattr(store, name, wrapper)
+
+
+def committing_cleans(rig: Rig) -> None:
+    """A real commit leaves the folder clean."""
+    original = rig.git.commit_all
+
+    def commit_all(root: Path, message: str) -> str | None:
+        sha = original(root, message)
+        rig.git.clean_paths[root] = True
+        return sha
+
+    rig.git.commit_all = commit_all  # type: ignore[method-assign]
+
+
+def commits(rig: Rig) -> list[str]:
+    return [str(a[1]) for n, a in rig.git.calls if n == "commit_all"]
+
+
+def fix_opened(
+    rig: Rig,
+    slug: str = "alpha",
+    aside: ActiveFeature | None = None,
+    dirty: bool = True,
+) -> None:
+    """The session ran `night fix <slug>` (the feature is active on its branch) and stopped."""
+    watch_store(rig)
+    committing_cleans(rig)
+    rig.git.branches.add(f"feature/{slug}/main")
+    backlog = rig.worktree_path() / ".bull" / "backlog.json"
+
+    def effect(path: Path) -> None:
+        record = read_record(rig.files, path)
+        rig.git.branch = f"feature/{slug}/main"
+        rig.git.clean_paths[rig.worktree_path()] = not dirty
+        store = rig.stores[rig.app]
+        store.status = replace(
+            store.status, feature=ActiveFeature(slug, Track(4, ()), (), False)
+        )
+        items = [
+            {
+                "slug": slug,
+                "title": slug,
+                "description": "",
+                "state": "active",
+                "added": "2026-12-01T09:00:00Z",
+                "brief": f"docs/features/{slug}.md",
+                "base": None,
+                "tweak": False,
+            }
+        ]
+        rig.files.write_atomic(backlog, json.dumps({"format": 1, "items": items}))
+        write_record(
+            rig.files, path.parent, replace(record, fixes_used=1, set_aside=aside)
+        )
+
+    rig.launcher.effect = effect
+
+
+ASIDES = [None, GAMMA]
+ASIDE_IDS = ["no feature set aside", "a feature set aside"]
+
+
+@pytest.mark.parametrize("aside", ASIDES, ids=ASIDE_IDS)
+def test_an_open_fix_has_its_uncommitted_work_committed_as_cut_off(
+    rig: Rig, aside: ActiveFeature | None
+) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=aside)
+    rig.run()
+    assert "wip(night): alpha cut off mid-fix" in commits(rig)
+    names = calls_log(rig)
+    wip = commits(rig).index("wip(night): alpha cut off mid-fix")
+    assert wip == 0
+    assert names.index("commit_all") < names.index("switch", names.index("commit_all"))
+
+
+def test_an_open_fix_with_nothing_uncommitted_makes_no_wip_commit(rig: Rig) -> None:
+    failed_night(rig)
+    fix_opened(rig, dirty=False)
+    rig.run()
+    assert "wip(night): alpha cut off mid-fix" not in commits(rig)
+    assert "chore: night: alpha cut off mid-fix" in commits(rig)
+
+
+@pytest.mark.parametrize("aside", ASIDES, ids=ASIDE_IDS)
+def test_an_open_fix_puts_the_worktree_back_on_the_night_branch_with_a_chore_commit(
+    rig: Rig, aside: ActiveFeature | None
+) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=aside)
+    rig.run()
+    switches = [a for n, a in rig.git.calls if n == "switch"]
+    assert (rig.worktree_path(), NIGHT) in switches
+    assert commits(rig)[-1] == "chore: night: alpha cut off mid-fix"
+    assert rig.git.branch == NIGHT
+
+
+@pytest.mark.parametrize("aside", ASIDES, ids=ASIDE_IDS)
+def test_an_open_fix_ends_the_fixed_feature_and_requeues_its_backlog_item(
+    rig: Rig, aside: ActiveFeature | None
+) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=aside)
+    rig.run()
+    assert "end_feature" in calls_log(rig)
+    backlog = rig.worktree_path() / ".bull" / "backlog.json"
+    states = {i["slug"]: i["state"] for i in json.loads(backlog.read_text())["items"]}
+    assert states["alpha"] == "accepted"
+    if aside is None:
+        assert rig.stores[rig.app].status.feature is None
+
+
+def test_an_open_fix_restores_the_set_aside_feature_and_clears_the_record(
+    rig: Rig,
+) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=GAMMA)
+    record = rig.run()
+    assert rig.stores[rig.app].status.feature == GAMMA
+    assert ("restore_feature", (GAMMA,)) in rig.git.calls
+    assert record.set_aside is None
+    assert rig.on_disk().set_aside is None
+    names = calls_log(rig)
+    assert names.index("end_feature") < names.index("restore_feature")
+
+
+def test_an_open_fix_without_a_set_aside_feature_restores_nothing(rig: Rig) -> None:
+    failed_night(rig)
+    fix_opened(rig)
+    rig.run()
+    assert "restore_feature" not in calls_log(rig)
+
+
+@pytest.mark.parametrize("aside", ASIDES, ids=ASIDE_IDS)
+def test_an_open_fix_goes_to_waiting_as_ended_mid_fix(
+    rig: Rig, aside: ActiveFeature | None
+) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=aside)
+    record = rig.run()
+    entries = [w for w in record.waiting if w.slug == "alpha"]
+    assert len(entries) == 1
+    assert CUT_OFF in entries[0].detail
+    assert [w.slug for w in rig.on_disk().waiting] == ["alpha"]
+
+
+def test_the_report_says_the_night_session_ended_mid_fix(rig: Rig) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=GAMMA)
+    rig.run()
+    report = (rig.record_dir() / "2026-12-08.md").read_text()
+    assert CUT_OFF in report
+    assert "bull queue fix alpha" in report
+
+
+def test_an_open_fix_does_not_stop_the_trunk_moving_with_the_nights_other_merges(
+    rig: Rig,
+) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [result("beta", "merged", SHA1), result("alpha", "failed", detail=("red",))]
+    )
+    fix_opened(rig, aside=GAMMA)
+    record = rig.run()
+    assert record.main_moved is True
+    names = calls_log(rig)
+    assert "fast_forward" in names
+    assert ("tag", (rig.app, "feature/beta/accepted", SHA1)) in rig.git.calls
+    assert [m.slug for m in record.merged] == ["beta"]
+    # the human's feature is back before the trunk moves, and is still the active one
+    assert names.index("restore_feature") < names.index("fast_forward")
+    assert rig.stores[rig.app].status.feature == GAMMA
+
+
+def test_the_trunk_moves_after_the_closing_commit_even_with_no_other_merge(
+    rig: Rig,
+) -> None:
+    failed_night(rig)
+    fix_opened(rig, aside=GAMMA)
+    record = rig.run()
+    names = calls_log(rig)
+    assert record.main_moved is True
+    assert names.index("fast_forward") > max(
+        i for i, n in enumerate(names) if n == "commit_all"
+    )
+
+
+def test_a_fix_the_session_closed_with_ask_gets_no_extra_commit(rig: Rig) -> None:
+    failed_night(rig)
+    watch_store(rig)
+
+    def effect(path: Path) -> None:
+        record = read_record(rig.files, path)
+        write_record(
+            rig.files,
+            path.parent,
+            replace(
+                record,
+                fixes_used=1,
+                questions=(Question("alpha", "Where we are: fixing alpha."),),
+                waiting=(Waiting("alpha", "asks", ()),),
+            ),
+        )
+
+    rig.launcher.effect = effect
+    record = rig.run()
+    assert commits(rig) == []
+    assert [(w.slug, w.outcome) for w in record.waiting] == [("alpha", "asks")]
+    assert CUT_OFF not in (rig.record_dir() / "2026-12-08.md").read_text()
+
+
+def test_a_fix_the_session_closed_with_merge_gets_no_extra_commit(rig: Rig) -> None:
+    rig.set_queue([("alpha", "accepted"), ("beta", "accepted")])
+    rig.script(
+        [result("alpha", "merged", SHA1), result("beta", "failed", detail=("red",))]
+    )
+    watch_store(rig)
+    beta_fixed(rig)
+    record = rig.run()
+    assert commits(rig) == []
+    assert record.fixed == ("beta",)
+    assert not any(CUT_OFF in w.detail for w in record.waiting)
