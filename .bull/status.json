@@ -704,6 +704,15 @@
           "kind": "code",
           "number": 3,
           "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "lock.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "done"
         }
       ]
     },
@@ -850,6 +859,75 @@
       "depends": [
         "foundation",
         "gitrepo",
+        "settings",
+        "usage",
+        "stacks",
+        "status",
+        "features",
+        "mergequeue"
+      ],
+      "name": "night",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "done",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py",
+            "mocks/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "schedule.py",
+            "launchd.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "record.py",
+            "report.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "done"
+        },
+        {
+          "attempts": 3,
+          "files": [
+            "worktree.py",
+            "runner.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "session_cmds.py",
+            "cli.py"
+          ],
+          "kind": "code",
+          "number": 5,
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "foundation",
+        "gitrepo",
         "events",
         "settings",
         "memo",
@@ -858,7 +936,8 @@
         "parts",
         "status",
         "gates",
-        "tweak"
+        "tweak",
+        "night"
       ],
       "name": "hooks",
       "part": "app",
@@ -917,7 +996,7 @@
         "covered": 0,
         "missed": 0,
         "not_in_spec": 0,
-        "time": "2026-12-03T05:20:44.404199Z"
+        "time": "2026-12-09T17:41:37.483904Z"
       },
       "state": "done",
       "units": [
@@ -966,7 +1045,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/adopt.md",
             "commands/resume.md",
@@ -1018,6 +1097,15 @@
           "kind": "code",
           "number": 9,
           "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "commands/night.md"
+          ],
+          "kind": "code",
+          "number": 10,
+          "state": "done"
         }
       ]
     },
@@ -1028,7 +1116,8 @@
         "usage",
         "stacks",
         "hooks",
-        "plugin_text"
+        "plugin_text",
+        "night"
       ],
       "name": "claude_code",
       "part": "app",
@@ -1066,6 +1155,15 @@
           "kind": "code",
           "number": 3,
           "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "headless.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "done"
         }
       ]
     },
@@ -1079,7 +1177,8 @@
         "status",
         "adoption",
         "stackflow",
-        "claude_code"
+        "claude_code",
+        "night"
       ],
       "name": "appinit",
       "part": "app",
@@ -1104,7 +1203,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "init.py",
             "doctor.py",
@@ -1115,7 +1214,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "registry.py",
             "tmux.py"
@@ -1148,6 +1247,7 @@
         "tweak",
         "stacktest",
         "stackflow",
+        "night",
         "hooks",
         "plugin_text",
         "claude_code",

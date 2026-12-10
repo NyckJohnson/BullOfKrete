@@ -1487,3 +1487,77 @@ def test_main_lint_shows_a_path_outside_the_part_root_in_full(
     app.canned("eslint", json.dumps(payload), rc=1)
     assert inproc.main("lint", "counter") == 1
     assert _fails(capsys)[0] == [f"lint {outside}:2"]
+
+
+# --- prepare (feature night-run) -----------------------------------------------------------
+
+
+def _npm_ci_calls(app: App) -> list[Call]:
+    return [c for c in app.calls("npm") if c.argv[:1] == ["ci"]]
+
+
+def test_prepare_runs_npm_ci_in_the_part_folder_and_exits_0(app: App) -> None:
+    app.project()
+    (app.part / "node_modules").rmdir()
+    result = app.run("prepare")
+    assert result.code == 0
+    ci = _npm_ci_calls(app)
+    assert len(ci) == 1
+    assert Path(ci[0].cwd).resolve() == app.part
+
+
+def test_prepare_runs_npm_ci_even_when_node_modules_is_newer_than_the_lock(
+    app: App,
+) -> None:
+    app.project()
+    os.utime(app.part / "node_modules", None)
+    assert app.run("prepare").code == 0
+    assert len(_npm_ci_calls(app)) == 1
+
+
+def test_prepare_exits_1_with_the_fix_when_npm_ci_fails(app: App) -> None:
+    app.project()
+    app.canned("ci", "npm ERR! lock file out of sync\n", rc=1)
+    app.canned("npm", "npm ERR! lock file out of sync\n", rc=1)
+    result = app.run("prepare")
+    assert result.code == 1
+    assert "npm ci" in result.text
+    assert "part" in result.text.lower() or str(app.part) in result.text
+
+
+def test_prepare_rejects_arguments_with_a_usage_error(app: App) -> None:
+    app.project()
+    result = app.run("prepare", "extra")
+    assert result.code == 2
+    assert "usage" in result.text.lower()
+    assert _npm_ci_calls(app) == []
+
+
+def test_prepare_without_npm_exits_1_with_the_fix(app: App) -> None:
+    app.project()
+    app.uninstall("npm")
+    result = app.run("prepare")
+    assert result.code == 1
+    assert "npm" in result.text.lower()
+
+
+def test_main_prepare_runs_npm_ci_and_returns_0(app: App, inproc: InProc) -> None:
+    app.project()
+    assert inproc.main("prepare") == 0
+    assert len(_npm_ci_calls(app)) == 1
+
+
+def test_main_prepare_returns_1_when_npm_ci_fails(app: App, inproc: InProc) -> None:
+    app.project()
+    app.canned("npm", "npm ERR! boom\n", rc=1)
+    assert inproc.main("prepare") == 1
+
+
+def test_main_prepare_returns_1_naming_npm_when_npm_cannot_be_launched(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.uninstall("npm")
+    assert inproc.main("prepare") == 1
+    assert "npm" in _fails(capsys)[1].lower()
+    assert _npm_ci_calls(app) == []

@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from pathlib import Path
+
 from bull.Modules.mergequeue.Contracts import (
     Bookkeeping,
     EntryResult,
     FixResult,
+    LockInfo,
     MergedFile,
     MergeQueue,
     Outcome,
     QueueEntry,
+    QueueLock,
+    QueueLockedError,
     QueueRun,
+    QueueSchedule,
+    ScheduleInfo,
 )
 
 SAMPLE_SHA = "8d41c07b2e9f3a6c5d1e4b7a0f2c9e8d6b3a1f05"
@@ -122,8 +130,12 @@ class MockMergeQueue(MergeQueue):
         self._record("remove", slug)
         return list(self.removed_held)
 
-    def run(self, slug: str | None = None) -> QueueRun:
-        self._record("run", slug)
+    def run(self, slug: str | None = None, tag: bool = True) -> QueueRun:
+        # Recorded as (slug,) with the default tag, as before night-run.
+        if tag:
+            self._record("run", slug)
+        else:
+            self._record("run", slug, tag)
         return self.queue_run
 
     def fix(self, slug: str) -> FixResult:
@@ -133,3 +145,76 @@ class MockMergeQueue(MergeQueue):
     def render(self, run: QueueRun) -> str:
         self._record("render", run)
         return self.rendered
+
+
+# feature night-run
+
+
+class MockQueueLock(QueueLock):
+    """A free lock; set `held` to make `acquire` raise and `holder` answer it."""
+
+    def __init__(self) -> None:
+        self.token = "7f3e9b2c4a1d4e8f9c0b6a5d3e2f1a0b"
+        self.held: LockInfo | None = None
+        self.errors: dict[str, Exception] = {}
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def _record(self, name: str, *args: object) -> None:
+        self.calls.append((name, args))
+        if name in self.errors:
+            raise self.errors[name]
+
+    def acquire(self, root: Path, holder: str) -> str:
+        self._record("acquire", root, holder)
+        if self.held is not None:
+            raise QueueLockedError(
+                "a queue run is in progress "
+                f"(since {self.held.since.isoformat()}, pid {self.held.pid})",
+                "wait for it to finish",
+            )
+        return self.token
+
+    def release(self, root: Path, token: str) -> None:
+        self._record("release", root, token)
+
+    def holder(self, root: Path) -> LockInfo | None:
+        self._record("holder", root)
+        return self.held
+
+
+def sample_lock_info() -> LockInfo:
+    """A night run holding the lock since 01:00 UTC on 2026-12-08."""
+    return LockInfo(
+        "night", 48213, "sams-macbook.local", datetime(2026, 12, 8, 1, 0, tzinfo=UTC)
+    )
+
+
+class MockQueueSchedule(QueueSchedule):
+    """Two apps opted in, the job installed; each method's answer (or error) can be set."""
+
+    def __init__(self) -> None:
+        self.info = ScheduleInfo(
+            1,
+            6,
+            (Path("/Users/sam/apps/pomodoro"), Path("/Users/sam/apps/recipes")),
+            True,
+        )
+        self.errors: dict[str, Exception] = {}
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def _record(self, name: str, *args: object) -> None:
+        self.calls.append((name, args))
+        if name in self.errors:
+            raise self.errors[name]
+
+    def on(self, app: Path) -> ScheduleInfo:
+        self._record("on", app)
+        return self.info
+
+    def off(self, app: Path) -> ScheduleInfo:
+        self._record("off", app)
+        return self.info
+
+    def show(self) -> ScheduleInfo:
+        self._record("show")
+        return self.info

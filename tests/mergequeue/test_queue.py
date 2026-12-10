@@ -38,9 +38,16 @@ from bull.Modules.mergequeue.Contracts import (
     FixResult,
     MergedFile,
     Outcome,
+    QueueLockedError,
     QueueRun,
 )
-from bull.Modules.mergequeue.mocks import MockBookkeeping, MockMergeQueue, sample_run
+from bull.Modules.mergequeue.mocks import (
+    MockBookkeeping,
+    MockMergeQueue,
+    MockQueueLock,
+    sample_lock_info,
+    sample_run,
+)
 from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.status.Contracts import ActiveFeature, Track
 from bull.Modules.status.mocks import MockRefs, MockStatusStore, sample_status
@@ -120,6 +127,7 @@ class Rig:
         self.cycle = MockFeatureCycle()
         self.gates = ScriptedGates(self.git)
         self.book = MockBookkeeping()
+        self.lock = MockQueueLock()
         self.set_queue(*items)
         self.queue = LiveMergeQueue(
             self.app,
@@ -132,6 +140,7 @@ class Rig:
             self.cycle,
             self.gates,
             self.book,
+            self.lock,
         )
 
     def set_queue(self, *items: BacklogItem) -> None:
@@ -980,3 +989,200 @@ def test_run_with_a_slug_in_a_base_cycle_terminates_and_tries_each_entry_once() 
     assert set(seen) <= {"a", "b"}
     assert len(rig.gates.calls) <= 2
     assert rig.git.branch == "main"
+
+
+# --- the night run: run(tag=False) (feature night-run) ----------------------------------------
+
+
+def test_run_without_tag_merges_the_entry_but_does_not_tag_it() -> None:
+    rig = Rig(queued("a"))
+    [result] = rig.queue.run(tag=False).results
+    assert result.outcome is Outcome.MERGED
+    assert result.sha == rig.git.heads["main"]
+    assert result.sha != SAMPLE_SHA
+    assert rig.calls("fast_forward")
+    assert not rig.calls("tag")
+    assert "feature/a/accepted" not in rig.git.tag_names
+    assert rig.git.branch == "main"
+
+
+def test_run_without_tag_still_marks_the_item_merged_in_the_backlog() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    rig.queue.run(tag=False)
+    assert rig.merged_backlog_states()["b"] == "merged"
+
+
+def test_run_without_tag_still_fails_a_failing_entry_and_holds_its_dependents() -> None:
+    rig = Rig(queued("a"), queued("b", "a"))
+    rig.gates.steps_for = [failing("tests/x.py::t")]
+    by_slug = {r.slug: r for r in rig.queue.run(tag=False).results}
+    assert by_slug["a"].outcome is Outcome.FAILED
+    assert by_slug["b"].outcome is Outcome.HELD
+    assert not rig.calls("fast_forward")
+
+
+def test_run_without_tag_runs_each_entry_in_order() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    results = rig.queue.run(tag=False).results
+    assert [(r.slug, r.outcome) for r in results] == [
+        ("a", Outcome.MERGED),
+        ("b", Outcome.MERGED),
+    ]
+    assert not rig.calls("tag")
+
+
+def test_run_with_tag_true_tags_as_before() -> None:
+    rig = Rig(queued("a"))
+    rig.queue.run(tag=True)
+    assert "feature/a/accepted" in rig.git.tag_names
+
+
+def test_run_without_tag_keeps_the_same_refusals() -> None:
+    rig = Rig(queued("a"))
+    rig.git.clean = False
+    with pytest.raises(BullError):
+        rig.queue.run(tag=False)
+    assert not rig.writes_before_refusal()
+
+
+def test_render_after_run_without_tag_says_not_tagged_yet() -> None:
+    rig = Rig(queued("a"))
+    run = rig.queue.run(tag=False)
+    short = run.results[0].sha[:7]  # type: ignore[index]
+    assert lines(rig.queue.render(run)) == [
+        f"merged a ({short}, not tagged yet)",
+        "1 merged, 0 left in the queue",
+    ]
+
+
+def test_render_after_run_with_tag_says_the_tag() -> None:
+    rig = Rig(queued("a"))
+    run = rig.queue.run(tag=True)
+    short = run.results[0].sha[:7]  # type: ignore[index]
+    assert lines(rig.queue.render(run))[0] == (
+        f"merged a ({short}, tag feature/a/accepted)"
+    )
+
+
+# --- the queue lock (feature night-run) -------------------------------------------------------
+
+
+def lock_calls(rig: Rig) -> list[str]:
+    return [name for name, _ in rig.lock.calls]
+
+
+def test_run_takes_the_lock_as_queue_run_with_the_app_root_and_releases_its_token() -> (
+    None
+):
+    rig = Rig(queued("a"))
+    rig.queue.run()
+    assert rig.lock.calls == [
+        ("acquire", (rig.app.root, "queue run")),
+        ("release", (rig.app.root, rig.lock.token)),
+    ]
+
+
+def test_run_without_tag_takes_and_releases_the_lock_too() -> None:
+    rig = Rig(queued("a"))
+    rig.queue.run(tag=False)
+    assert lock_calls(rig) == ["acquire", "release"]
+
+
+def test_run_takes_the_lock_before_the_clean_tree_check() -> None:
+    rig = Rig(queued("a"))
+    order: list[str] = []
+    real = rig.git.is_clean
+
+    def is_clean(root):  # type: ignore[no-untyped-def]  # test stand-in
+        order.append("is_clean")
+        return real(root)
+
+    rig.git.is_clean = is_clean  # type: ignore[method-assign]  # stand-in for the mock
+    real_acquire = rig.lock.acquire
+
+    def acquire(root, holder):  # type: ignore[no-untyped-def]  # test stand-in
+        order.append("acquire")
+        return real_acquire(root, holder)
+
+    rig.lock.acquire = acquire  # type: ignore[method-assign]  # stand-in for the mock
+    rig.queue.run()
+    assert order[0] == "acquire"
+    assert "is_clean" in order
+
+
+def test_run_takes_the_lock_before_the_acceptance_check() -> None:
+    rig = Rig(queued("a"))
+    track = Track(5, ("outline-approved", "setup"))
+    rig.store.status = replace(rig.store.status, app=track)
+    rig.git.clean = False
+    with pytest.raises(BullError):
+        rig.queue.run()
+    assert lock_calls(rig)[0] == "acquire"
+
+
+def test_run_releases_the_lock_after_a_dirty_tree_refusal() -> None:
+    rig = Rig(queued("a"))
+    rig.git.clean = False
+    with pytest.raises(BullError):
+        rig.queue.run()
+    assert rig.lock.calls[-1] == ("release", (rig.app.root, rig.lock.token))
+
+
+def test_run_releases_the_lock_after_a_not_accepted_refusal() -> None:
+    rig = Rig(queued("a"))
+    track = Track(5, ("outline-approved", "setup"))
+    rig.store.status = replace(rig.store.status, app=track)
+    with pytest.raises(BullError):
+        rig.queue.run()
+    assert lock_calls(rig) == ["acquire", "release"]
+
+
+def test_run_releases_the_lock_after_an_unknown_slug_refusal() -> None:
+    rig = Rig(queued("a"))
+    with pytest.raises(BullError):
+        rig.queue.run("ghost")
+    assert lock_calls(rig) == ["acquire", "release"]
+
+
+def test_run_releases_the_lock_for_an_empty_queue() -> None:
+    rig = Rig()
+    rig.queue.run()
+    assert lock_calls(rig) == ["acquire", "release"]
+
+
+def test_run_releases_the_lock_after_an_error_mid_run() -> None:
+    rig = Rig(queued("a"))
+
+    def boom():  # type: ignore[no-untyped-def]  # test stand-in
+        raise BullError("backlog unreadable")
+
+    rig.cycle.merge_queue = boom  # type: ignore[method-assign]  # stand-in for the mock
+    with pytest.raises(BullError, match="backlog unreadable"):
+        rig.queue.run()
+    assert rig.lock.calls[-1] == ("release", (rig.app.root, rig.lock.token))
+
+
+def test_run_with_the_lock_held_raises_and_does_nothing_else() -> None:
+    rig = Rig(queued("a"))
+    rig.lock.held = sample_lock_info()
+    with pytest.raises(QueueLockedError):
+        rig.queue.run()
+    assert lock_calls(rig) == ["acquire"]
+    assert rig.git.calls == []
+    assert rig.gates.calls == []
+    assert not rig.writes_before_refusal()
+
+
+def test_run_without_tag_with_the_lock_held_raises_too() -> None:
+    rig = Rig(queued("a"))
+    rig.lock.held = sample_lock_info()
+    with pytest.raises(QueueLockedError):
+        rig.queue.run(tag=False)
+    assert rig.git.calls == []
+
+
+def test_move_and_remove_do_not_take_the_lock() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    rig.queue.move("b", 1)
+    rig.queue.remove("a")
+    assert rig.lock.calls == []

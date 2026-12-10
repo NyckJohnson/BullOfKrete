@@ -386,6 +386,22 @@ class MockStatusStore(StatusStore):
         self.status = replace(self.status, feature=parked.feature, parked=None)
         return self.status
 
+    # feature night-run:
+    def set_aside_feature(self) -> ActiveFeature | None:
+        self.calls.append(("set_aside_feature", ()))
+        if self.error is not None:
+            raise self.error
+        feature = self.status.feature
+        self.status = replace(self.status, feature=None)
+        return feature
+
+    def restore_feature(self, feature: ActiveFeature) -> Status:
+        self.calls.append(("restore_feature", (feature,)))
+        if self.error is not None:
+            raise self.error
+        self.status = replace(self.status, feature=feature)
+        return self.status
+
 
 class MockRefs(Refs):
     """APP-mode names on the `main` trunk.

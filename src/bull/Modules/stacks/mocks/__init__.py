@@ -174,6 +174,10 @@ class MockStackOps(StackOps):
             CheckItem(True, "source folder src/fx exists", ""),
         ]
         self.exit_code = 0
+        # feature night-run: what `prepare_checkout` answers.
+        self.prepared: list[CheckItem] = [
+            CheckItem(True, "prepare app (fixture)", ""),
+        ]
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def select(self, app: AppLayout, name: str) -> None:
@@ -194,3 +198,10 @@ class MockStackOps(StackOps):
     def run_command(self, app: AppLayout, command: str, part: str | None = None) -> int:
         self.calls.append(("run_command", (app, command, part)))
         return self.exit_code
+
+    # feature night-run:
+    def prepare_checkout(
+        self, app: AppLayout, part: str | None = None
+    ) -> list[CheckItem]:
+        self.calls.append(("prepare_checkout", (app, part)))
+        return list(self.prepared)

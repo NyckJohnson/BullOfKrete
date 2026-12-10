@@ -224,6 +224,8 @@ def _apps_text(entries: list[AppEntry]) -> str:
         if entry.running:
             words.append("running")
         lines.append("  ".join(words))
+        if entry.night:
+            lines.append(f"    {entry.night}")
     return "".join(f"{line}\n" for line in lines)
 
 
@@ -239,6 +241,7 @@ def _apps_json(entries: list[AppEntry]) -> dict[str, object]:
                 "exists": entry.exists,
                 "tmux_session": entry.tmux_session,
                 "running": entry.running,
+                "night": entry.night,
             }
             for entry in entries
         ],

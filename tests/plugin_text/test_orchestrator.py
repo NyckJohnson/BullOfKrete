@@ -1300,3 +1300,71 @@ def test_fixing_says_the_fixed_tag_must_exist_before_the_module_is_reopened_agai
         "fixed tag must exist before that module is reopened again",
         "next fix number comes from the fixed/<m>/<k> tags",
     )
+
+
+# --- night run (feature night-run) ---------------------------------------------------------
+
+
+def _night_paragraph() -> str:
+    text = section(r"feature cycle")
+    m = re.search(r"\*\*Night run\.?\*\*.*?(?:\n\s*\n|\Z)", text, re.DOTALL)
+    assert m, "no **Night run** paragraph in the Feature cycle section"
+    return m.group(0)
+
+
+def test_night_run_paragraph_follows_the_merge_queue_text() -> None:
+    text = _norm(section(r"feature cycle"))
+    in_order(text, "the merge queue.", "bull queue fix <slug>", "night run")
+
+
+def test_night_run_says_queue_schedule_opts_in_or_out_with_night_settings() -> None:
+    has_all(
+        _night_paragraph(),
+        "bull queue schedule on|off",
+        "night run",
+        "night.*",
+    )
+
+
+def test_night_run_says_it_tests_and_merges_the_queue_in_its_own_worktree() -> None:
+    has_all(_night_paragraph(), "worktree", "merges")
+
+
+def test_night_run_says_failed_branches_are_fixed_through_bull_night() -> None:
+    has_all(_night_paragraph(), "failed", "/bull:night")
+
+
+def test_night_run_says_it_leaves_a_report_the_session_start_shows() -> None:
+    has_all(_night_paragraph(), "report", "session start")
+
+
+def test_night_run_tells_the_human_about_an_unseen_night_line_first() -> None:
+    text = _night_paragraph()
+    has_all(text, "unseen", "before anything else")
+    in_order(text, "unseen", "tell the human", "before anything else")
+
+
+def test_night_run_takes_questions_to_the_human_as_asking_the_human_says() -> None:
+    has_all(_night_paragraph(), "questions", "**asking the human**")
+
+
+def test_night_run_says_to_run_bull_night_seen_once_the_human_has_read_it() -> None:
+    has_all(_night_paragraph(), "bull night seen", "read")
+
+
+def test_night_run_says_queue_run_on_the_trunk_finishes_when_trunk_not_moved() -> None:
+    text = _night_paragraph()
+    has_all(text, "trunk", "bull queue run")
+    in_order(text, "trunk", "wasn't moved", "bull queue run")
+
+
+@pytest.mark.parametrize("sub", ["budget", "fix", "merge", "ask"])
+def test_never_list_forbids_each_night_subcommand_outside_a_night(sub: str) -> None:
+    lines = [_norm(x) for x in section(r"^never").split("\n")]
+    assert any(
+        "never run" in x
+        and "bull night" in x
+        and re.search(rf"\b{sub}\b", x)
+        and "outside a night" in x
+        for x in lines
+    ), f"no Never line forbids bull night {sub} outside a night"

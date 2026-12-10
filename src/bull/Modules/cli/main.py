@@ -16,6 +16,10 @@ from bull.Modules.settings.Contracts import ConfigError, ConfigProblem
 # Commands that run without the formats check and settings load (help and --version are
 # answered before parsing).
 _EXEMPT = frozenset({"init", "apps", "doctor", "help", "hook", "statusline", "migrate"})
+# `bull night` (the run, which checks each app itself) and `bull night report` run anywhere
+# without the checks; the other night subcommands check as usual (feature night-run).
+_NIGHT = "night"
+_NIGHT_EXEMPT = frozenset({None, "report"})
 _HELP = frozenset({"help", "-h", "--help"})
 # Commands that must never fail the Claude Code session, whatever goes wrong.
 _SHIELDED = frozenset({"hook", "statusline"})
@@ -29,10 +33,11 @@ def main(argv: Sequence[str] | None = None, *, wiring: Wiring | None = None) -> 
     """Run the `bull` command line `argv` (default: `sys.argv[1:]`); return the exit code.
 
     No arguments or `help` prints the command list; `--version` the version. Inside an app,
-    every command but `init`, `apps`, `doctor`, `hook`, `statusline` and `migrate` first checks file
-    formats and loads settings. A `BullError` prints `bull: <message>` and `  fix: <fix>` on
-    stderr (exit 1); any other exception a one-line summary (exit 70). `hook` and `statusline`
-    never fail the session: they exit 0 (the status line printing `bull`), details on stderr.
+    every command but `init`, `apps`, `doctor`, `hook`, `statusline`, `migrate`, `night` (the run)
+    and `night report` first checks file formats and loads settings. A `BullError` prints
+    `bull: <message>` and `  fix: <fix>` on stderr (exit 1); any other exception a one-line
+    summary (exit 70). `hook` and `statusline` never fail the session: they exit 0 (the status
+    line printing `bull`), details on stderr.
     `wiring` replaces the real composition root (tests).
     """
     words = list(sys.argv[1:] if argv is None else argv)
@@ -65,12 +70,25 @@ def main(argv: Sequence[str] | None = None, *, wiring: Wiring | None = None) -> 
         if run is None:
             sys.stderr.write(render_help())
             return 2
-        if command not in _EXEMPT:
+        if not _exempt(args):
             _preamble(built)
         code: int = run(args, sys.stdout)
         return code
     except Exception as error:  # noqa: BLE001 - every failure is reported; none escapes as a traceback
         return _failed(command, error)
+
+
+def _exempt(args: argparse.Namespace) -> bool:
+    """Whether the parsed command skips the formats check and settings load.
+
+    `bull night`'s subcommand comes from the parsed arguments (`night_command`, None for the
+    run), so abbreviated or `=`-joined options can't be mistaken for it.
+    """
+    command: str | None = args.command
+    if command == _NIGHT:
+        subcommand: str | None = getattr(args, "night_command", None)
+        return subcommand in _NIGHT_EXEMPT
+    return command in _EXEMPT
 
 
 class _UsageError(Exception):

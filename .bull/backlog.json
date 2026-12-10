@@ -55,7 +55,7 @@
       "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
       "from": "tweak-flow",
       "slug": "night-run",
-      "state": "accepted",
+      "state": "merged",
       "title": "Night run"
     },
     {
@@ -394,6 +394,30 @@
       "slug": "journey-gate-test-count-2",
       "state": "queued",
       "title": "Journey gate test count"
+    },
+    {
+      "added": "2026-12-09T17:13:29Z",
+      "brief": "docs/features/usage-log.md",
+      "description": "one cross-app, timestamped record of usage samples for later analytics; the night run reads its usage from it instead of each app's own sample",
+      "slug": "usage-log",
+      "state": "queued",
+      "title": "Usage log"
+    },
+    {
+      "added": "2026-12-09T19:41:44Z",
+      "brief": "docs/features/merge-guard-module-branch-deadlock.md",
+      "description": "merging the base into a module branch needs a full pass on the base, which can fail on that same module's unfinished coverage; accept the base's after-merge records (or a module-scoped pass) for merges into a module branch",
+      "slug": "merge-guard-module-branch-deadlock",
+      "state": "queued",
+      "title": "Merge guard module-branch deadlock"
+    },
+    {
+      "added": "2026-12-10T09:01:45Z",
+      "brief": "docs/features/night-run-tidy-ups.md",
+      "description": "one reader for night.json instead of three (runner, schedule, report); night report --json's path field holds a real path; night's runner tells an unset night.after_merge apart without matching the settings error text (or a settings test pins that wording)",
+      "slug": "night-run-tidy-ups",
+      "state": "queued",
+      "title": "Night-run tidy-ups"
     }
   ]
 }

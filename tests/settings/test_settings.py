@@ -449,3 +449,97 @@ def test_set_interrupted_while_replacing_cleans_up_and_propagates(
         settings.set("max_attempts", "5")
     assert env.app.config_file.read_text() == original
     assert [p.name for p in env.app.config_file.parent.iterdir()] == ["config.toml"]
+
+
+# --- the BULL_BASE_BRANCH environment layer (feature night-run) -------------
+
+
+def _show(settings: Settings, key: str) -> object:
+    [item] = [r for r in settings.show() if r.key == key]
+    return item
+
+
+def test_env_base_branch_is_returned_by_get(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BULL_BASE_BRANCH", "night/2026-12-08")
+    assert env.load().get("base_branch") == "night/2026-12-08"
+
+
+def test_env_base_branch_beats_the_user_and_app_files(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.write(env.user_file, 'base_branch = "user-trunk"\n')
+    env.write(env.app.config_file, 'format = 1\nbase_branch = "app-trunk"\n')
+    monkeypatch.setenv("BULL_BASE_BRANCH", "night/x")
+    assert env.load().get("base_branch") == "night/x"
+
+
+def test_env_base_branch_is_shown_with_layer_env_and_no_source(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.write(env.app.config_file, 'format = 1\nbase_branch = "app-trunk"\n')
+    monkeypatch.setenv("BULL_BASE_BRANCH", "night/x")
+    item = _show(env.load(), "base_branch")
+    assert (item.value, item.layer, item.source) == ("night/x", Layer.ENV, None)  # type: ignore[attr-defined]
+
+
+def test_env_base_branch_applies_without_an_app(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BULL_BASE_BRANCH", "night/x")
+    assert env.load(app=False).get("base_branch") == "night/x"
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_empty_or_unset_env_leaves_the_file_layers_in_charge(
+    env: Env, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    env.write(env.app.config_file, 'format = 1\nbase_branch = "app-trunk"\n')
+    if value is None:
+        monkeypatch.delenv("BULL_BASE_BRANCH", raising=False)
+    else:
+        monkeypatch.setenv("BULL_BASE_BRANCH", value)
+    settings = env.load()
+    assert settings.get("base_branch") == "app-trunk"
+    assert _show(settings, "base_branch").layer is Layer.APP  # type: ignore[attr-defined]
+
+
+def test_empty_env_with_no_files_gives_the_default_base_branch(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BULL_BASE_BRANCH", "")
+    item = _show(env.load(), "base_branch")
+    assert (item.value, item.layer) == ("main", Layer.BULL)  # type: ignore[attr-defined]
+
+
+def test_the_environment_affects_no_other_key(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BULL_BASE_BRANCH", "night/x")
+    monkeypatch.setenv("BULL_MAX_ATTEMPTS", "9")
+    monkeypatch.setenv("MAX_ATTEMPTS", "9")
+    settings = env.load()
+    assert settings.get("max_attempts") == 3
+    assert _show(settings, "max_attempts").layer is Layer.BULL  # type: ignore[attr-defined]
+    assert [r.key for r in settings.show() if r.layer is Layer.ENV] == ["base_branch"]
+
+
+def test_set_base_branch_writes_the_app_file_never_env(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BULL_BASE_BRANCH", "night/x")
+    settings = env.load()
+    resolved = settings.set("base_branch", "develop")
+    assert resolved.layer is Layer.APP
+    assert resolved.source == env.app.config_file
+    assert tomllib.loads(env.app.config_file.read_text())["base_branch"] == "develop"
+
+
+def test_set_base_branch_in_the_user_layer_writes_the_user_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BULL_BASE_BRANCH", "night/x")
+    resolved = env.load().set("base_branch", "develop", layer=Layer.USER)
+    assert resolved.layer is Layer.USER
+    assert tomllib.loads(env.user_file.read_text())["base_branch"] == "develop"

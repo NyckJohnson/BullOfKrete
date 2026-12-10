@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 # One group per row of the Commands table, in its order: (usage lines, what the row does).
+# The `night` row's lines close the `queue` group, so they follow the queue lines directly.
 # Continuation lines are written in full (`bull <command> …`) so every line names its command.
 _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
@@ -46,9 +47,12 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
         (
             "bull queue [--json] | move <slug> <pos> | remove <slug>",
-            "bull queue run [<slug>] [--json] | fix <slug>",
+            "bull queue run [<slug>] [--no-tag] [--json] | fix <slug>",
+            "bull queue schedule [on|off] [--json]",
+            "bull night [--app <path>] [--scheduled] | report [--json] | seen",
+            "bull night budget | fix <slug> | merge <slug> | ask <slug> (night run only)",
         ),
-        "The merge queue: accepted features waiting to merge",
+        "The merge queue: accepted features waiting to merge; the night run and its report",
     ),
     (
         (

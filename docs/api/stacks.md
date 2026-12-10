@@ -31,6 +31,7 @@ GateCommands.build_test_fast: tuple[str, ...]
 GateCommands.lint: tuple[str, ...]
 GateCommands.rerun_failed: tuple[str, ...]
 GateCommands.journeys: tuple[str, ...] | None
+GateCommands.prepare: tuple[str, ...] | None
 @dataclass(frozen=True) class RunCommands
 RunCommands.start: tuple[str, ...]
 RunCommands.ready: tuple[str, ...]
@@ -102,4 +103,5 @@ StackOps.def rules(stack: Stack, agent: str) -> str
 StackOps.def setup_guide(stack: Stack, section: str | None=None) -> str
 StackOps.def check(app: AppLayout, part: str | None=None) -> list[CheckItem]
 StackOps.def run_command(app: AppLayout, command: str, part: str | None=None) -> int
+StackOps.def prepare_checkout(app: AppLayout, part: str | None=None) -> list[CheckItem]
 ```

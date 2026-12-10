@@ -37,7 +37,26 @@ class MergeQueue(Protocol)
 MergeQueue.def entries() -> list[QueueEntry]
 MergeQueue.def move(slug: str, position: int) -> None
 MergeQueue.def remove(slug: str) -> list[str]
-MergeQueue.def run(slug: str | None=None) -> QueueRun
+MergeQueue.def run(slug: str | None=None, tag: bool=True) -> QueueRun
 MergeQueue.def fix(slug: str) -> FixResult
 MergeQueue.def render(run: QueueRun) -> str
+class QueueLockedError(BullError)
+@dataclass(frozen=True) class LockInfo
+LockInfo.holder: str
+LockInfo.pid: int
+LockInfo.host: str
+LockInfo.since: datetime
+class QueueLock(Protocol)
+QueueLock.def acquire(root: Path, holder: str) -> str
+QueueLock.def release(root: Path, token: str) -> None
+QueueLock.def holder(root: Path) -> LockInfo | None
+@dataclass(frozen=True) class ScheduleInfo
+ScheduleInfo.hour: int
+ScheduleInfo.stop_at: int
+ScheduleInfo.apps: tuple[Path, ...]
+ScheduleInfo.installed: bool
+class QueueSchedule(Protocol)
+QueueSchedule.def on(app: Path) -> ScheduleInfo
+QueueSchedule.def off(app: Path) -> ScheduleInfo
+QueueSchedule.def show() -> ScheduleInfo
 ```

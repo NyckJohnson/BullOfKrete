@@ -102,6 +102,13 @@ class MockAppRegistry(AppRegistry):
             Path("/Users/sam/code/python_cli_stacks"): AppKind.STACK,
         }
         self.missing: set[Path] = {Path("/Users/sam/code/recipes")}
+        # feature night-run: each app's unseen night line.
+        self.nights: dict[Path, str] = {
+            Path("/Users/sam/code/tally"): (
+                "Night 2026-12-08: 2 merged, 1 fixed, 1 waiting"
+                " — `.bull/run/night/2026-12-08.md`; `bull night seen` when read"
+            ),
+        }
         self.error: BullError | None = None
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
@@ -129,6 +136,7 @@ class MockAppRegistry(AppRegistry):
                     exists=path not in self.missing,
                     tmux_session=session,
                     running=self.tmux.running(session),
+                    night=self.nights.get(path),
                 )
             )
         return sorted(result, key=lambda e: (e.name, str(e.path)))

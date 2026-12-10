@@ -53,6 +53,8 @@ class GateCommands:
     lint: tuple[str, ...]
     rerun_failed: tuple[str, ...]
     journeys: tuple[str, ...] | None
+    # feature night-run: readies a fresh checkout
+    prepare: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -171,3 +173,6 @@ class StackOps(Protocol):
     def run_command(
         self, app: AppLayout, command: str, part: str | None = None
     ) -> int: ...
+    def prepare_checkout(
+        self, app: AppLayout, part: str | None = None
+    ) -> list[CheckItem]: ...  # night-run

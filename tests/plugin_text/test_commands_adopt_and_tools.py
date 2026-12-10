@@ -947,3 +947,52 @@ def test_stack_text_names_no_language() -> None:
     norm = norm.replace("{python}", " ").replace("readers.py", " ")
     found = [w for w in banned if re.search(rf"\b{w}\b", norm)]
     assert not found, f"stack.md names a language or platform: {found}"
+
+
+# ---- night run (feature night-run) ----
+
+
+def test_status_shows_the_latest_night_line_from_bull_status() -> None:
+    has_all("status", "latest night line", "bull status")
+
+
+def test_status_names_night_report_for_other_apps_unseen_reports() -> None:
+    has_all("status", "bull night report", "other apps", "unseen")
+
+
+def test_resume_reads_an_unseen_night_report_first() -> None:
+    has_all("resume", "unseen night report", "before anything else")
+
+
+def test_resume_tells_the_human_what_the_night_did() -> None:
+    has_all("resume", "what the night did")
+
+
+def test_resume_takes_night_questions_as_asking_the_human_says() -> None:
+    has_all("resume", "asking the human")
+    norm = _norm(_body("resume"))
+    assert "night" in norm and "questions" in norm
+
+
+def test_resume_marks_the_night_report_seen_once_read() -> None:
+    has_all("resume", "bull night seen")
+
+
+def test_resume_handles_the_night_report_before_continuing_the_stage() -> None:
+    norm = _norm(_body("resume")).replace("*", "")
+    cont = norm.find("continue. run bull status next")
+    assert cont >= 0, "continue step missing"
+    for term in ("unseen night report", "bull night seen"):
+        assert 0 <= norm.find(term) < cont, f"{term!r} not before the continue step"
+
+
+def test_status_ties_other_apps_reports_to_the_session_start() -> None:
+    norm = _norm(_body("status"))
+    idx = norm.find("bull night report")
+    assert idx >= 0, "status: no bull night report"
+    window = norm[max(0, idx - 250) : idx + 250]
+    assert "session start" in window, "status: night report not tied to session start"
+
+
+def test_status_says_bull_status_shows_only_this_apps_line() -> None:
+    has_all("status", "only this app")

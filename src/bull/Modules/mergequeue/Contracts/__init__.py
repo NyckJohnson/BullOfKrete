@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
+from pathlib import Path
 from typing import Protocol
+
+from bull.Modules.foundation.Contracts import BullError
 
 
 class Outcome(Enum):
@@ -70,6 +74,40 @@ class MergeQueue(Protocol):
     def entries(self) -> list[QueueEntry]: ...
     def move(self, slug: str, position: int) -> None: ...
     def remove(self, slug: str) -> list[str]: ...
-    def run(self, slug: str | None = None) -> QueueRun: ...
+    def run(
+        self, slug: str | None = None, tag: bool = True
+    ) -> QueueRun: ...  # tag: night-run
     def fix(self, slug: str) -> FixResult: ...
     def render(self, run: QueueRun) -> str: ...
+
+
+# feature night-run
+class QueueLockedError(BullError): ...
+
+
+@dataclass(frozen=True)
+class LockInfo:
+    holder: str  # holder: "night" | "queue run"
+    pid: int
+    host: str
+    since: datetime
+
+
+class QueueLock(Protocol):
+    def acquire(self, root: Path, holder: str) -> str: ...  # the token
+    def release(self, root: Path, token: str) -> None: ...
+    def holder(self, root: Path) -> LockInfo | None: ...
+
+
+@dataclass(frozen=True)
+class ScheduleInfo:
+    hour: int
+    stop_at: int
+    apps: tuple[Path, ...]
+    installed: bool
+
+
+class QueueSchedule(Protocol):
+    def on(self, app: Path) -> ScheduleInfo: ...
+    def off(self, app: Path) -> ScheduleInfo: ...
+    def show(self) -> ScheduleInfo: ...

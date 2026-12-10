@@ -4,18 +4,26 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.mergequeue.Contracts import (
     Bookkeeping,
     EntryResult,
     FixResult,
+    LockInfo,
     MergedFile,
     MergeQueue,
     Outcome,
     QueueEntry,
+    QueueLock,
+    QueueLockedError,
     QueueRun,
+    QueueSchedule,
+    ScheduleInfo,
 )
 
 
@@ -123,7 +131,7 @@ def test_bookkeeping_protocol_members() -> None:
         ("entries", []),
         ("move", ["slug", "position"]),
         ("remove", ["slug"]),
-        ("run", ["slug"]),
+        ("run", ["slug", "tag"]),
         ("fix", ["slug"]),
         ("render", ["run"]),
     ],
@@ -134,3 +142,63 @@ def test_merge_queue_protocol_members(name: str, params: list[str]) -> None:
 
 def test_merge_queue_run_slug_defaults_to_none() -> None:
     assert inspect.signature(MergeQueue.run).parameters["slug"].default is None
+
+
+def test_merge_queue_run_tag_defaults_to_true() -> None:
+    assert inspect.signature(MergeQueue.run).parameters["tag"].default is True
+
+
+def test_queue_locked_error_is_a_bull_error() -> None:
+    assert issubclass(QueueLockedError, BullError)
+
+
+@pytest.mark.parametrize(
+    ("cls", "fields"),
+    [
+        (LockInfo, ["holder", "pid", "host", "since"]),
+        (ScheduleInfo, ["hour", "stop_at", "apps", "installed"]),
+    ],
+)
+def test_night_dataclass_fields_and_order(cls: type, fields: list[str]) -> None:
+    assert [f.name for f in dataclasses.fields(cls)] == fields
+    assert cls.__dataclass_params__.frozen  # type: ignore[attr-defined]
+
+
+def test_lock_info_holds_its_fields_and_is_immutable() -> None:
+    since = datetime(2026, 12, 8, 1, 0, tzinfo=UTC)
+    info = LockInfo("night", 42, "host", since)
+    assert (info.holder, info.pid, info.host, info.since) == (
+        "night",
+        42,
+        "host",
+        since,
+    )
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        info.pid = 1  # type: ignore[misc]
+
+
+def test_schedule_info_holds_its_fields_and_is_immutable() -> None:
+    info = ScheduleInfo(1, 6, (Path("/a"),), True)
+    assert (info.hour, info.stop_at, info.apps, info.installed) == (
+        1,
+        6,
+        (Path("/a"),),
+        True,
+    )
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        info.hour = 2  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("proto", "name", "params"),
+    [
+        (QueueLock, "acquire", ["root", "holder"]),
+        (QueueLock, "release", ["root", "token"]),
+        (QueueLock, "holder", ["root"]),
+        (QueueSchedule, "on", ["app"]),
+        (QueueSchedule, "off", ["app"]),
+        (QueueSchedule, "show", []),
+    ],
+)
+def test_night_protocol_members(proto: type, name: str, params: list[str]) -> None:
+    assert _params(proto, name) == params

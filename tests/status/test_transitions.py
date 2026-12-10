@@ -1320,3 +1320,82 @@ def test_end_feature_works_while_another_is_parked() -> None:
     new = transitions.end_feature(status)
     assert new.feature is None
     assert new.parked == Parked(DARK, BRANCH, STASH)
+
+
+# --- set_aside_feature and restore_feature (feature night-run) ----------------------------
+
+PAUSE = Pause("usage limit", NOW, None)
+WAIT = Waiting("Counter", "contract change", NOW)
+
+
+def test_set_aside_feature_clears_the_feature_and_keeps_the_rest() -> None:
+    before = active_dark()
+    new = transitions.set_aside_feature(before)
+    assert new.feature is None
+    assert replace(new, feature=DARK) == before
+
+
+def test_set_aside_feature_leaves_a_parked_feature_alone() -> None:
+    status = replace(parked_dark(), feature=ActiveFeature("big-font", Track(5, ()), ()))
+    new = transitions.set_aside_feature(status)
+    assert new.feature is None
+    assert new.parked == Parked(DARK, BRANCH, STASH)
+
+
+def test_set_aside_feature_without_a_feature_changes_nothing() -> None:
+    assert transitions.set_aside_feature(ACCEPTED) == ACCEPTED
+
+
+def test_set_aside_feature_refused_while_tweak_rounds_are_open() -> None:
+    status = replace(active_dark(), tweak=OPEN_TWEAK)
+    with pytest.raises(StatusError) as error:
+        transitions.set_aside_feature(status)
+    assert "accept or discard the tweak first" in reason(error)
+
+
+def test_set_aside_feature_refused_while_a_pause_is_recorded() -> None:
+    with pytest.raises(StatusError):
+        transitions.set_aside_feature(replace(active_dark(), pause=PAUSE))
+
+
+def test_set_aside_feature_refused_while_an_approval_wait_is_recorded() -> None:
+    with pytest.raises(StatusError):
+        transitions.set_aside_feature(replace(active_dark(), waiting=WAIT))
+
+
+def test_set_aside_feature_refuses_a_tweak_even_with_no_feature() -> None:
+    with pytest.raises(StatusError) as error:
+        transitions.set_aside_feature(replace(ACCEPTED, tweak=OPEN_TWEAK))
+    assert "accept or discard the tweak first" in reason(error)
+
+
+def test_set_aside_feature_refuses_a_pause_even_with_no_feature() -> None:
+    with pytest.raises(StatusError):
+        transitions.set_aside_feature(replace(ACCEPTED, pause=PAUSE))
+
+
+def test_set_aside_feature_refuses_a_wait_even_with_no_feature() -> None:
+    with pytest.raises(StatusError):
+        transitions.set_aside_feature(replace(ACCEPTED, waiting=WAIT))
+
+
+def test_restore_feature_sets_exactly_the_given_feature() -> None:
+    tweaker = ActiveFeature("dark-mode", Track(4, ("setup",)), ("Store",), True)
+    new = transitions.restore_feature(ACCEPTED, tweaker)
+    assert new.feature == tweaker
+    assert replace(new, feature=None) == ACCEPTED
+
+
+def test_set_aside_then_restore_round_trips() -> None:
+    before = active_dark()
+    assert (
+        transitions.restore_feature(transitions.set_aside_feature(before), DARK)
+        == before
+    )
+
+
+def test_restore_feature_refused_when_a_feature_is_active() -> None:
+    other = ActiveFeature("big-font", Track(5, ()), ())
+    with pytest.raises(StatusError) as error:
+        transitions.restore_feature(active_dark(), other)
+    assert "dark-mode is active" in reason(error)

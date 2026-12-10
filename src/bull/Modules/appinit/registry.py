@@ -8,6 +8,7 @@ Read failures surface as `FileFormatError` (invalid JSON or a wrong shape) or
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,9 +21,21 @@ from bull.Modules.foundation.Contracts import (
     Files,
     Layouts,
 )
+from bull.Modules.night.Contracts import NightReports
 
 _FILE_NAME = "apps.json"
 _FORMAT = 1
+
+
+def _error_text(error: Exception) -> str:
+    """The error as cli.wiring's `describe_error` words it (appinit may not import cli).
+
+    A `BullError` reads `message (fix)` when it has a fix, else `message`; any other
+    error reads `<TypeName>: <text>`.
+    """
+    if isinstance(error, BullError):
+        return f"{error.message} ({error.fix})" if error.fix else error.message
+    return f"{type(error).__name__}: {error}"
 
 
 @dataclass(frozen=True)
@@ -35,15 +48,25 @@ class _Stored:
 
 
 class LiveAppRegistry(AppRegistry):
-    """`AppRegistry` over `layouts.user_config_dir() / "apps.json"`, written atomically."""
+    """`AppRegistry` over `layouts.user_config_dir() / "apps.json"`, written atomically.
+
+    With `night` given, each existing app's entry carries its unseen night line
+    (feature night-run).
+    """
 
     def __init__(
-        self, layouts: Layouts, files: Files, clock: Clock, tmux: Tmux
+        self,
+        layouts: Layouts,
+        files: Files,
+        clock: Clock,
+        tmux: Tmux,
+        night: NightReports | None = None,
     ) -> None:
         self._layouts = layouts
         self._files = files
         self._clock = clock
         self._tmux = tmux
+        self._night = night
 
     def record(self, root: Path, kind: AppKind) -> bool:
         """Record the resolved `root` with `kind`; True when the file was written."""
@@ -69,14 +92,16 @@ class LiveAppRegistry(AppRegistry):
             path = Path(stored.path)
             session = self._tmux.session_name(path)
             running = self._tmux.available() and self._tmux.running(session)
+            exists = path.is_dir()
             result.append(
                 AppEntry(
                     name=path.name,
                     path=path,
                     kind=stored.kind,
-                    exists=path.is_dir(),
+                    exists=exists,
                     tmux_session=session,
                     running=running,
+                    night=self._night_line(path, stored.kind, exists),
                 )
             )
         result.sort(key=lambda e: (e.name, str(e.path)))
@@ -98,6 +123,25 @@ class LiveAppRegistry(AppRegistry):
                 raise BullError(f"{normalized} is not registered", "see `bull apps`")
             target = resolved
         self._save([entry for entry in stored if entry.path != target])
+
+    def _night_line(self, path: Path, kind: AppKind, exists: bool) -> str | None:
+        """The app's unseen night line (feature night-run).
+
+        None for a stack repo, a missing folder, no `night`, or a read failure
+        (`BullError`/`OSError`), so one unreadable night record never hides the list.
+        A read failure also writes one warning line to `sys.stderr` (looked up at call
+        time), naming the error.
+        """
+        if self._night is None or kind is not AppKind.APP or not exists:
+            return None
+        try:
+            return self._night.unseen_line(path)
+        except (BullError, OSError) as error:
+            print(
+                f"bull: night record unreadable, skipped: {_error_text(error)}",
+                file=sys.stderr,
+            )
+            return None
 
     @property
     def _file(self) -> Path:

@@ -434,3 +434,23 @@ def test_service_step_imports_serve_module_by_name(
     monkeypatch.setattr(tool.importlib, "import_module", fake_import)
     assert tool.main(["stop", "9"]) == 0
     assert seen == ["bull.Modules.stack_fixture.fixture_service.serve"]
+
+
+# --- prepare (feature night-run) ---------------------------------------------------------
+
+
+def test_prepare_succeeds_and_says_prepared_without_marker_file(
+    app: App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(app.root)
+    assert tool.main(["prepare"]) == 0
+    assert "prepared" in capsys.readouterr().out
+
+
+def test_prepare_fails_when_marker_file_is_present(
+    app: App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.write(".fixture-prepare-fails", "")
+    monkeypatch.chdir(app.root)
+    assert tool.main(["prepare"]) == 1
+    assert "prepare failed: marker file" in capsys.readouterr().out

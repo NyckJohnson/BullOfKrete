@@ -610,3 +610,24 @@ def test_missing_screen_builder_is_collected_with_other_problems(
     message = _bad(tmp_path, text)
     assert "screen-builder" in message
     assert "kind" in message
+
+
+def test_prepare_given_as_an_argv_list_is_a_tuple(tmp_path: Path) -> None:
+    text = manifest_text(
+        "sample", append='prepare = ["{python}", "{stack_dir}/gates.py", "prep"]\n'
+    )
+    m = _parse(tmp_path, "sample", text)
+    assert m.gates.prepare == ("{python}", "{stack_dir}/gates.py", "prep")
+
+
+def test_prepare_absent_is_none(tmp_path: Path) -> None:
+    m = _parse(tmp_path, "sample", manifest_text("sample"))
+    assert m.gates.prepare is None
+
+
+@pytest.mark.parametrize("value", ['"x"', "[1]", '["a", 2]', "5"])
+def test_a_prepare_that_is_not_a_list_of_strings_is_reported(
+    tmp_path: Path, value: str
+) -> None:
+    text = manifest_text("sample", append=f"prepare = {value}\n")
+    assert "gates.prepare" in _bad(tmp_path, text)

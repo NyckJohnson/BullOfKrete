@@ -50,6 +50,7 @@ default = ["*/mocks/*"]
 description = "Mocks are left out of coverage; views are tested with React Testing Library, so they count"
 
 [gates]
+prepare = ["{python}", "{stack_dir}/gates.py", "prepare"]
 preflight = ["{python}", "{stack_dir}/gates.py", "preflight"]
 setup = ["{python}", "{stack_dir}/gates.py", "setup"]
 build_test = ["{python}", "{stack_dir}/gates.py", "build-test"]

@@ -387,3 +387,19 @@ def test_start_ready_stop_dispatch_to_the_service(app: App) -> None:
 def test_ready_through_the_tool_fails_when_nothing_listens(app: App) -> None:
     port = str(_free_port())
     assert app.run("ready", port, "--timeout", "1").returncode != 0
+
+
+# --- prepare (feature night-run) ---------------------------------------------------------
+
+
+def test_prepare_succeeds_and_says_prepared_without_marker_file(app: App) -> None:
+    result = app.run("prepare")
+    assert result.returncode == 0
+    assert "prepared" in result.stdout
+
+
+def test_prepare_fails_when_marker_file_is_present(app: App) -> None:
+    app.write(".fixture-prepare-fails", "")
+    result = app.run("prepare")
+    assert result.returncode == 1
+    assert "prepare failed: marker file" in result.stdout

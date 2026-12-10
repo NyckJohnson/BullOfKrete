@@ -664,6 +664,47 @@ def unpark_feature(status: Status) -> Status:
     return replace(status, feature=parked.feature, parked=None)
 
 
+# --- set aside and restore (feature night-run) ----------------------------------------------
+
+
+def set_aside_feature(status: Status) -> Status:
+    """Clear `feature`, leaving everything else as it is; a no-op when no feature is active.
+
+    Refused while tweak rounds are open, a pause is recorded or an approval wait is recorded.
+    The caller reads the feature it held from the status before the change.
+    """
+    if status.tweak is not None:
+        raise StatusError(
+            "tweak rounds are open: accept or discard the tweak first",
+            "run /bull:tweak to accept or discard them",
+        )
+    if status.pause is not None:
+        raise StatusError(
+            "a pause is recorded: a feature cannot be set aside now",
+            "resume with /bull:resume first",
+        )
+    if status.waiting is not None:
+        raise StatusError(
+            f"{status.waiting.module} is waiting for approval: "
+            "a feature cannot be set aside now",
+            "settle the approval first",
+        )
+    if status.feature is None:
+        return status
+    return replace(status, feature=None)
+
+
+def restore_feature(status: Status, feature: ActiveFeature) -> Status:
+    """Make `feature` the active feature exactly as given (track, applied contracts,
+    standalone tweak). Refused when a feature is active."""
+    if status.feature is not None:
+        raise StatusError(
+            f"{status.feature.slug} is active",
+            f"accept or abandon {status.feature.slug} before restoring {feature.slug}",
+        )
+    return replace(status, feature=feature)
+
+
 # --- adoption -----------------------------------------------------------------------------
 
 

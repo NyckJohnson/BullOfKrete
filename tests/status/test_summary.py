@@ -6,11 +6,13 @@ look for the facts the spec lists (stage, checkpoints, units done/total, module 
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.foundation.mocks import sample_layout
 from bull.Modules.gitrepo.mocks import MockGit
 from bull.Modules.status.Contracts import (
@@ -568,3 +570,92 @@ def test_as_json_parked_stash_is_null_when_nothing_was_stashed() -> None:
     parked = _parked_rig(None).progress.as_json()["parked"]
     assert isinstance(parked, dict)
     assert parked["stash"] is None
+
+
+# --- feature night-run: notices and extra JSON keys --------------------------------------
+
+
+def _rig_with(
+    *,
+    notices: Callable[[], Sequence[str]] = lambda: (),
+    extra_json: Callable[[], Mapping[str, object]] = dict,
+) -> Rig:
+    rig = Rig()
+    rig.progress = LiveProgress(
+        app=APP,
+        store=rig.store,
+        refs=rig.refs,
+        git=rig.git,
+        usage=rig.usage,
+        session=rig.session,
+        notices=notices,
+        extra_json=extra_json,
+    )
+    return rig
+
+
+def test_default_construction_prints_no_notice_and_adds_no_json_keys(rig: Rig) -> None:
+    rig.git.branch = "main"
+    plain = rig.progress.summary()
+    assert plain.rstrip().endswith(rig.progress.next_step().text)
+    data = rig.progress.as_json()
+    assert data["schema_version"] == 1
+    assert "night" not in data
+
+
+def test_summary_prints_each_notice_after_the_next_step_in_order() -> None:
+    rig = _rig_with(notices=lambda: ("night: 2 merged", "night: 1 fixed"))
+    rig.git.branch = "main"
+    text = rig.progress.summary()
+    step = text.index(rig.progress.next_step().text)
+    first = text.index("night: 2 merged")
+    second = text.index("night: 1 fixed")
+    assert step < first < second
+
+
+def test_summary_with_no_notice_lines_equals_the_default_summary() -> None:
+    plain = Rig()
+    plain.git.branch = "main"
+    empty = _rig_with(notices=lambda: ())
+    empty.git.branch = "main"
+    assert empty.progress.summary() == plain.progress.summary()
+
+
+def test_as_json_carries_the_extra_keys_and_keeps_schema_version_one() -> None:
+    night = {"line": "2 merged", "merged": 2}
+    rig = _rig_with(extra_json=lambda: {"night": night})
+    data = rig.progress.as_json()
+    assert data["night"] == night
+    assert data["schema_version"] == 1
+
+
+def test_as_json_with_extra_keys_keeps_the_existing_keys() -> None:
+    plain = Rig().progress.as_json()
+    data = _rig_with(extra_json=lambda: {"night": {}}).progress.as_json()
+    assert {k: v for k, v in data.items() if k != "night"} == plain
+
+
+def _raiser(error: Exception) -> Callable[[], tuple[str, ...]]:
+    def broken() -> tuple[str, ...]:
+        raise error
+
+    return broken
+
+
+@pytest.mark.parametrize("error", [BullError("no report"), OSError("unreadable")])
+def test_summary_still_prints_when_the_notice_source_raises_bull_or_os_error(
+    error: Exception,
+) -> None:
+    rig = _rig_with(notices=_raiser(error))
+    rig.git.branch = "main"
+    plain = Rig()
+    plain.git.branch = "main"
+    assert rig.progress.summary() == plain.progress.summary()
+
+
+@pytest.mark.parametrize("error", [ValueError("bad"), RuntimeError("no report")])
+def test_summary_lets_other_notice_source_errors_propagate(error: Exception) -> None:
+    rig = _rig_with(notices=_raiser(error))
+    rig.git.branch = "main"
+    with pytest.raises(type(error)):
+        rig.progress.summary()

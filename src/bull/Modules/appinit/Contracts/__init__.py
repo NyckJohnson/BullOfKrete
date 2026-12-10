@@ -70,6 +70,7 @@ class AppEntry:
     exists: bool
     tmux_session: str
     running: bool
+    night: str | None = None  # feature night-run: the unseen night line
 
 
 class AppRegistry(Protocol):

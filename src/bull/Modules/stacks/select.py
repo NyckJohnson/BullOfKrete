@@ -13,7 +13,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from bull.Modules.foundation.Contracts import AppLayout, FileFormatError, Runner
+from bull.Modules.foundation.Contracts import (
+    AppLayout,
+    FileFormatError,
+    Runner,
+    ToolMissing,
+)
 from bull.Modules.settings.Contracts import Settings, SettingValue
 from bull.Modules.stacks import docs
 from bull.Modules.stacks.Contracts import (
@@ -26,6 +31,7 @@ from bull.Modules.stacks.Contracts import (
 
 _ONE_PART = "app"
 _FOLDER_KEYS = ("source_dir", "test_dir")
+_FIX_LINES = 20  # output lines kept as a failed prepare step's `fix`
 
 
 @dataclass(frozen=True)
@@ -145,32 +151,7 @@ class LiveStackOps(StackOps):
                 f"stack `{where.stack.manifest.name}` has no command `{command}`",
                 f"commands: {known}" if known else "this stack defines no commands",
             )
-        values = self._values(where)
-        adopting = _adopting(app)
-        fills = {
-            "{python}": self._python,
-            "{stack_dir}": str(where.stack.home),
-            "{app_root}": str(app.root),
-            "{part_root}": str(where.root),
-            "{results}": str(where.results),
-            "{module}": "",
-            "{module_src}": "",
-            "{module_tests}": "",
-            "{port}": "",
-        }
-        argv = tuple(
-            _fill(arg, fills) for arg in commands[command] if arg != "{failed_ids}"
-        )
-        env = {
-            "BULL_PART": where.name,
-            "BULL_PART_ROOT": str(where.root),
-            "BULL_APP_ROOT": str(app.root),
-            "BULL_RESULTS": str(where.results),
-            "BULL_STACK_DIR": str(where.stack.home),
-            "BULL_ADOPT_MODE": "1" if adopting else "0",
-            "BULL_SCOPE_MODULE": "",
-            "BULL_SETTINGS": json.dumps(_jsonable(values), sort_keys=True),
-        }
+        argv, env = self._step(app, where, commands[command])
         result = self._runner.run(argv, where.root, env, None)
         if result.stdout:
             sys.stdout.write(result.stdout)
@@ -179,6 +160,50 @@ class LiveStackOps(StackOps):
             sys.stderr.write(result.stderr)
             sys.stderr.flush()
         return result.returncode
+
+    # --------------------------------------------------- prepare_checkout
+
+    def prepare_checkout(
+        self, app: AppLayout, part: str | None = None
+    ) -> list[CheckItem]:
+        """Run each part's stack `prepare` step (or only `part`'s); one item per part.
+
+        The step runs in the part folder like a gate step with no module. A failing step gives a
+        not-ok item whose `fix` is its last 20 output lines (stdout, then stderr); a step whose
+        program isn't installed (the runner's ToolMissing) gives a not-ok item whose `fix` names
+        the program. It never raises for a failing step. Raises StackError for an unknown part or a part without a
+        stack.
+        """
+        names: list[str | None] = [part]
+        if part is None:
+            names = [*part_names(app)] or [None]
+        wheres = [self._part(app, name) for name in names]
+        items: list[CheckItem] = []
+        for where in wheres:
+            label = f"prepare {where.name} ({where.stack.manifest.name})"
+            step = where.stack.manifest.gates.prepare
+            if step is None:
+                items.append(CheckItem(True, f"{label}: nothing to prepare", ""))
+                continue
+            argv, env = self._step(app, where, step)
+            try:
+                result = self._runner.run(argv, where.root, env, None)
+            except ToolMissing as missing:
+                fix = f"`{argv[0]}` is not installed: {missing.message}"
+                if missing.fix:
+                    fix += f" ({missing.fix})"
+                items.append(CheckItem(False, label, fix))
+                continue
+            if result.returncode == 0:
+                items.append(CheckItem(True, label, ""))
+                continue
+            output = result.stdout
+            if output and not output.endswith("\n"):
+                output += "\n"
+            output += result.stderr
+            tail = "\n".join(output.splitlines()[-_FIX_LINES:])
+            items.append(CheckItem(False, label, tail))
+        return items
 
     # ------------------------------------------------------------ helpers
 
@@ -225,6 +250,35 @@ class LiveStackOps(StackOps):
             results=app.results_dir / name,
             stack=self._registry.get(stack_name),
         )
+
+    def _step(
+        self, app: AppLayout, where: _Part, template: tuple[str, ...]
+    ) -> tuple[tuple[str, ...], dict[str, str]]:
+        """A stack step's argv and environment, filled as for a gate step with no module."""
+        values = self._values(where)
+        fills = {
+            "{python}": self._python,
+            "{stack_dir}": str(where.stack.home),
+            "{app_root}": str(app.root),
+            "{part_root}": str(where.root),
+            "{results}": str(where.results),
+            "{module}": "",
+            "{module_src}": "",
+            "{module_tests}": "",
+            "{port}": "",
+        }
+        argv = tuple(_fill(arg, fills) for arg in template if arg != "{failed_ids}")
+        env = {
+            "BULL_PART": where.name,
+            "BULL_PART_ROOT": str(where.root),
+            "BULL_APP_ROOT": str(app.root),
+            "BULL_RESULTS": str(where.results),
+            "BULL_STACK_DIR": str(where.stack.home),
+            "BULL_ADOPT_MODE": "1" if _adopting(app) else "0",
+            "BULL_SCOPE_MODULE": "",
+            "BULL_SETTINGS": json.dumps(_jsonable(values), sort_keys=True),
+        }
+        return argv, env
 
     def _values(self, where: _Part) -> dict[str, SettingValue]:
         return {r.key: r.value for r in self._settings.show(where.settings_part)}

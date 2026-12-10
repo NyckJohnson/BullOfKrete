@@ -428,3 +428,25 @@ class LiveStatusStore(StatusStore):
             transitions.unpark_feature,
             feature=None if parked is None else parked.feature.slug,
         )
+
+    # feature night-run:
+    def set_aside_feature(self) -> ActiveFeature | None:
+        """Clear the active feature and return it as it was; None (nothing written) when no
+        feature is active. See `transitions.set_aside_feature` for the refusals."""
+        held: list[ActiveFeature | None] = [None]
+
+        def apply(status: Status) -> Status:
+            changed = transitions.set_aside_feature(status)
+            held[0] = status.feature
+            return changed
+
+        self._apply("set_aside_feature", apply)
+        return held[0]
+
+    def restore_feature(self, feature: ActiveFeature) -> Status:
+        """Make `feature` active exactly as given (see `transitions.restore_feature`)."""
+        return self._change(
+            "restore_feature",
+            lambda s: transitions.restore_feature(s, feature),
+            feature=feature.slug,
+        )

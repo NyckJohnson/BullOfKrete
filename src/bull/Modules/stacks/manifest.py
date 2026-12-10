@@ -457,7 +457,10 @@ class _Parser:
             key: self._argv(table, "gates.", key, required=True) for key in _GATE_KEYS
         }
         journeys = self._argv(table, "gates.", "journeys", required=False)
+        prepare = self._argv(table, "gates.", "prepare", required=False)
         if "journeys" in table and journeys is None:
+            return None
+        if "prepare" in table and prepare is None:
             return None
         preflight = found["preflight"]
         setup = found["setup"]
@@ -482,6 +485,7 @@ class _Parser:
             lint=lint,
             rerun_failed=rerun_failed,
             journeys=journeys,
+            prepare=prepare,
         )
 
     def _run(self, data: Mapping[str, object]) -> RunCommands | None:

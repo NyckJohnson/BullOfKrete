@@ -32,6 +32,8 @@ from bull.Modules.settings.toml_edit import find_line
 _FORMAT = "format"
 _STACK = "stack"
 _DECODE_LINE = re.compile(r"line (\d+)")
+# Environment variables that override a setting above every file (feature night-run).
+_ENV_KEYS = {"BULL_BASE_BRANCH": "base_branch"}
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,15 @@ class LiveSettingsLoader(SettingsLoader):
                 for name, stack in part_stacks.items()
                 if (known := _known_values(stack, lookup)) is not None
             },
+            environment=_environment_values(),
         )
+
+
+def _environment_values() -> dict[str, SettingValue]:
+    """The settings given by environment variables; an unset or empty variable gives none."""
+    return {
+        key: value for name, key in _ENV_KEYS.items() if (value := os.environ.get(name))
+    }
 
 
 def _default_user_file() -> Path:

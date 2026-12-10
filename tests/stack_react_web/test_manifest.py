@@ -79,6 +79,12 @@ def test_every_gate_step_runs_gates_py(stack: Stack, field: str, step: str) -> N
     assert tuple(argv[:3]) == ("{python}", "{stack_dir}/gates.py", step)
 
 
+def test_prepare_step_runs_gates_py_prepare(stack: Stack) -> None:
+    argv = stack.manifest.gates.prepare
+    assert argv is not None
+    assert tuple(argv[:3]) == ("{python}", "{stack_dir}/gates.py", "prepare")
+
+
 def test_dev_command_is_declared(stack: Stack) -> None:
     assert "dev" in stack.manifest.commands
     assert stack.manifest.commands["dev"]

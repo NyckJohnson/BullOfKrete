@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -26,20 +27,22 @@ from bull.Modules.mergequeue.Contracts import (
     Outcome,
     QueueEntry,
     QueueRun,
+    ScheduleInfo,
 )
-from bull.Modules.mergequeue.mocks import MockMergeQueue, sample_run
+from bull.Modules.mergequeue.mocks import MockMergeQueue, MockQueueSchedule, sample_run
 
 
 class Rig:
     def __init__(self) -> None:
         self.queue = MockMergeQueue()
+        self.schedule = MockQueueSchedule()
         self.provided = 0
         # imported here so the file collects while `cli.py` is still a stub
         from bull.Modules.mergequeue.cli import register
 
         self.parser = argparse.ArgumentParser(prog="bull")
         commands = self.parser.add_subparsers(dest="command")
-        register(commands, self._provide)
+        register(commands, self._provide, lambda: self.schedule)
 
     def _provide(self) -> MockMergeQueue:
         self.provided += 1
@@ -299,3 +302,124 @@ def test_run_refusal_is_raised_not_printed(rig: Rig) -> None:
     rig.queue.errors["run"] = BullError("The tree has uncommitted changes.")
     with pytest.raises(BullError):
         rig.run("run")
+
+
+# --- run --no-tag (feature night-run) ------------------------------------------------------
+
+
+def test_run_with_no_tag_passes_tag_false(rig: Rig) -> None:
+    rig.run("run", "--no-tag")
+    assert rig.queue.calls[0] == ("run", (None, False))
+
+
+def test_run_with_a_slug_and_no_tag_passes_both(rig: Rig) -> None:
+    rig.run("run", "dark-mode", "--no-tag")
+    assert rig.queue.calls[0] == ("run", ("dark-mode", False))
+
+
+def test_run_without_no_tag_keeps_tagging(rig: Rig) -> None:
+    rig.run("run", "dark-mode")
+    assert rig.queue.calls[0] == ("run", ("dark-mode",))
+
+
+def test_run_no_tag_still_prints_the_render_and_exit_code(rig: Rig) -> None:
+    code, text = rig.run("run", "--no-tag")
+    assert code == 1
+    assert text == rig.queue.rendered
+
+
+# --- schedule (feature night-run) ----------------------------------------------------------
+
+
+def schedule_names(rig: Rig) -> list[str]:
+    return [n for n, _ in rig.schedule.calls]
+
+
+def test_schedule_prints_the_hours_and_each_app(rig: Rig) -> None:
+    code, text = rig.run("schedule")
+    assert code == 0
+    assert text.splitlines() == [
+        "night run at 01:00, no new work from 06:00",
+        "/Users/sam/apps/pomodoro",
+        "/Users/sam/apps/recipes",
+    ]
+    assert rig.schedule.calls == [("show", ())]
+
+
+def test_schedule_with_no_app_says_so_and_that_the_job_is_not_installed(
+    rig: Rig,
+) -> None:
+    rig.schedule.info = ScheduleInfo(1, 6, (), False)
+    _, text = rig.run("schedule")
+    assert text.splitlines() == [
+        "night run at 01:00, no new work from 06:00",
+        "no app takes part",
+        "launchd job not installed",
+    ]
+
+
+def test_schedule_with_apps_but_no_job_prints_no_installed_line(rig: Rig) -> None:
+    _, text = rig.run("schedule")
+    assert "not installed" not in text
+
+
+def test_schedule_formats_two_digit_hours(rig: Rig) -> None:
+    rig.schedule.info = ScheduleInfo(13, 22, (Path("/a"),), True)
+    _, text = rig.run("schedule")
+    assert text.splitlines()[0] == "night run at 13:00, no new work from 22:00"
+
+
+def test_schedule_json_has_hour_stop_at_apps_and_installed(rig: Rig) -> None:
+    code, text = rig.run("schedule", "--json")
+    assert code == 0
+    assert json.loads(text) == {
+        "hour": 1,
+        "stop_at": 6,
+        "apps": ["/Users/sam/apps/pomodoro", "/Users/sam/apps/recipes"],
+        "installed": True,
+    }
+
+
+def test_schedule_on_calls_on_with_the_app_root_and_prints_the_schedule(
+    rig: Rig,
+) -> None:
+    code, text = rig.run("schedule", "on")
+    assert code == 0
+    assert len(rig.schedule.calls) == 1
+    name, (app,) = rig.schedule.calls[0]
+    assert name == "on"
+    assert isinstance(app, Path)
+    assert text.splitlines()[0] == "night run at 01:00, no new work from 06:00"
+    assert "/Users/sam/apps/pomodoro" in text
+
+
+def test_schedule_off_calls_off_and_prints_the_schedule(rig: Rig) -> None:
+    rig.schedule.info = ScheduleInfo(1, 6, (), False)
+    code, text = rig.run("schedule", "off")
+    assert code == 0
+    assert schedule_names(rig) == ["off"]
+    assert "no app takes part" in text
+    assert "launchd job not installed" in text
+
+
+def test_schedule_on_json_prints_the_json(rig: Rig) -> None:
+    _, text = rig.run("schedule", "on", "--json")
+    assert json.loads(text)["hour"] == 1
+    assert schedule_names(rig) == ["on"]
+
+
+def test_schedule_refusal_is_raised_not_printed(rig: Rig) -> None:
+    rig.schedule.errors["on"] = BullError("launchctl is not on PATH")
+    with pytest.raises(BullError):
+        rig.run("schedule", "on")
+
+
+def test_schedule_rejects_an_unknown_word() -> None:
+    rig = Rig()
+    with pytest.raises(SystemExit):
+        rig.parser.parse_args(["queue", "schedule", "maybe"])
+
+
+def test_schedule_provider_is_not_called_until_a_command_runs(rig: Rig) -> None:
+    rig.parser.parse_args(["queue", "schedule"])
+    assert rig.schedule.calls == []
