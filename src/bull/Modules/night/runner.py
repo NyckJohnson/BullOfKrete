@@ -498,6 +498,9 @@ class LiveNight(Night):
             written = read_record(self._files, record_path)
         except BullError as e:
             d.note(f"the session left its night record unreadable: {e.message}")
+            assert d.night_branch is not None  # set in step 6, before any session
+            if self._fix_left_open(path, d.night_branch):
+                d.main_reason = f"{_CUT_OFF} and its record can't be read"
             return
         d.absorb(written)
         assert d.night_branch is not None  # set in step 6, before any session
@@ -543,11 +546,22 @@ class LiveNight(Night):
         elif aside is not None:
             message = f"chore: night: restore {aside.slug}"
         else:
-            return None  # coverage-exempt: nothing named and nothing set aside; nothing to commit
+            return None
         self._git.commit_all(path, message)
         if slug is not None:
             d.mark_cut_off(slug)
         return slug
+
+    def _fix_left_open(self, path: Path, night: str) -> bool:
+        """Step 8, unreadable record: whether the worktree still shows an open fix.
+
+        Without the record the set-aside feature is unknown, so the worktree alone decides: off
+        the night branch, or a feature active in its own store. Such a fix is left as it is and
+        the trunk stays (see `_move_trunk`). Raises `GitError` when git fails.
+        """
+        if self._git.current_branch(path) != night:
+            return True
+        return self._store_for(path).load().feature is not None
 
     def _requeue(self, backlog: Path, slug: str) -> None:
         """Put `slug`'s backlog item back to `accepted` in the worktree's backlog file.
@@ -571,6 +585,8 @@ class LiveNight(Night):
 
     def _move_trunk(self, d: _Draft, trunk: str) -> None:
         """Step 9: fast-forward the trunk to the night branch and tag, when that is safe."""
+        if d.main_reason:
+            return  # step 8 kept the trunk: a fix left open with an unreadable record
         night = d.night_branch
         if night is None:
             return  # coverage-exempt: type guard; the caller runs only after the branch exists
