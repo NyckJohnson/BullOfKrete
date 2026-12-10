@@ -21,7 +21,8 @@
       "outline-approved",
       "setup",
       "skeleton",
-      "ui-approved"
+      "ui-approved",
+      "accepted"
     ],
     "slug": "night-run",
     "stage": 6
@@ -1615,23 +1616,23 @@
   "plan": {
     "items": [
       {
-        "done": true,
+        "done": false,
         "name": "mocks-check"
       },
       {
-        "done": true,
+        "done": false,
         "name": "j20-night-run"
       },
       {
-        "done": true,
+        "done": false,
         "name": "app-review"
       },
       {
-        "done": true,
+        "done": false,
         "name": "fixes"
       },
       {
-        "done": false,
+        "done": true,
         "name": "hands-on"
       }
     ],

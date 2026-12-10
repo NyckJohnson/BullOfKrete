@@ -556,6 +556,18 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   feature; `queue fix` and `feature resume` take `parked` from the trunk. Contract changes in
   gitrepo (`operation_in_progress`, stash calls), status (`Parked`, park/unpark transitions) and
   features (`FeatureParker`). Journey 19 (new).
+- night-run (accepted 2026-12-10): `bull queue schedule on|off` opts an app in or out of a nightly
+  run (one machine-wide launchd job; settings `night.hour`, `night.stop_at`, `night.max_fixes`,
+  `night.after_merge`). `bull night [--app <path>]` takes each opted-in app in a fresh worktree
+  outside the app folder: `bull queue run`, then for failed branches a headless `claude -p
+  /bull:night` session that fixes them as verify fixes (capped, never asks; anything needing a
+  decision goes back to the queue with its question), `night.after_merge` once, the worktree
+  removed. `main` moves only when the app folder isn't busy; a lock in git's shared folder stops two
+  queue runs at once; a fix the session left open is closed like `night ask`. Morning reports per
+  app and machine-wide: `bull night report|seen`, the session start, `bull status`, `bull apps
+  --json`. New module night; contract changes in settings, stacks, gitrepo (worktrees,
+  `common_dir`), claude_code, mergequeue (lock), status (set-aside feature), hooks and appinit.
+  Journey 20 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
