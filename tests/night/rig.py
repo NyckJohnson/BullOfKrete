@@ -15,6 +15,7 @@ from pathlib import Path
 
 from bull.Modules.foundation.Contracts import (
     AppLayout,
+    BullError,
     FileFormatError,
     Files,
     RunResult,
@@ -105,6 +106,8 @@ class RigSettings(Settings):
         for key, value in over.items():
             self.values[key.replace("__", ".")] = value
         self.error: Exception | None = None
+        # keys with no value: `get` raises like the real Settings does for them
+        self.unset: set[str] = set()
 
     def schema(self) -> list[Setting]:
         return []
@@ -114,6 +117,10 @@ class RigSettings(Settings):
     ) -> int | bool | str | tuple[str, ...]:
         if self.error is not None:
             raise self.error
+        if key in self.unset:
+            raise BullError(
+                f"{key} has no value", f"set it with `bull config set {key} <value>`"
+            )
         value = self.values[key]
         assert isinstance(value, (int, bool, str, tuple))
         return value

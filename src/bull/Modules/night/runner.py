@@ -227,7 +227,7 @@ class LiveNight(Night):
     def _runs_last(self, app: Path) -> bool:
         # A settings problem here only affects the order: the app's own night reports it.
         try:
-            return bool(self._settings_for(app).get("night.after_merge"))
+            return bool(_after_merge_line(self._settings_for(app)))
         except BullError:
             return False
 
@@ -291,7 +291,7 @@ class LiveNight(Night):
             hour=_int(settings, "night.hour"),
             stop_at=_int(settings, "night.stop_at"),
             max_fixes=_int(settings, "night.max_fixes"),
-            after_merge=_text(settings, "night.after_merge"),
+            after_merge=_after_merge_line(settings),
         )
 
     def _app_problem(self, app: Path) -> str | None:
@@ -579,6 +579,24 @@ def _text(settings: Settings, key: str) -> str:
     if not isinstance(value, str):
         raise NightError(f"{key} must be text, not {value!r}")
     return value
+
+
+_AFTER_MERGE = "night.after_merge"
+
+
+def _after_merge_line(settings: Settings) -> str:
+    """The `night.after_merge` command line, or "" when the key is unset.
+
+    The key has no default, and `Settings.get` reports an unset key with the `BullError`
+    "<key> has no value". That one error means "none", not a settings problem; any other
+    error, or a value that is not text, still raises.
+    """
+    try:
+        return _text(settings, _AFTER_MERGE)
+    except BullError as e:
+        if e.message == f"{_AFTER_MERGE} has no value":
+            return ""
+        raise
 
 
 def _tail(text: str, n: int) -> str:
