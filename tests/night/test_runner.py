@@ -53,6 +53,26 @@ def test_runs_apps_with_after_merge_set_last(rig: Rig) -> None:
     assert [r.app for r in records] == [rig.app, other, bull_app]
 
 
+def test_an_app_without_after_merge_is_not_skipped_for_a_settings_problem(
+    rig: Rig,
+) -> None:
+    rig.settings[rig.app].unset.add("night.after_merge")
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.outcome is not NightOutcome.SKIPPED
+    assert "has no value" not in record.reason
+    assert len(rig.runner.queue_calls) == 1
+
+
+def test_apps_with_after_merge_unset_run_before_those_with_it_set(rig: Rig) -> None:
+    bull_app = rig.make_app("bull-itself", night__after_merge="uv tool install .")
+    rig.settings[rig.app].unset.add("night.after_merge")
+    rig.set_queue([])
+    records = rig.night.run([bull_app, rig.app])
+    assert [r.app for r in records] == [rig.app, bull_app]
+    assert all(r.outcome is NightOutcome.NOTHING for r in records)
+
+
 def test_takes_the_night_list_when_no_apps_are_given(rig: Rig) -> None:
     b = rig.make_app("b")
     rig.write_night_list([b, rig.app])
@@ -692,6 +712,15 @@ def test_after_merge_does_not_run_when_the_trunk_did_not_move(rig: Rig) -> None:
     rig.git.ancestor = False
     merged_alpha(rig)
     record = rig.run()
+    assert record.after_merge is None
+    assert rig.runner.other == []
+
+
+def test_unset_after_merge_runs_nothing_when_the_trunk_moved(rig: Rig) -> None:
+    rig.settings[rig.app].unset.add("night.after_merge")
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.outcome is not NightOutcome.SKIPPED
     assert record.after_merge is None
     assert rig.runner.other == []
 
