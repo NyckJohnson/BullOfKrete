@@ -317,6 +317,7 @@ class _LiveWiring:
             night=self._night,
             reports=self._night_reports,
             session=self._night_session,
+            app_root=lambda: self._app().root,
         )
         tweak_cli.register(commands, tweaks=self._tweaks)
         adoption_cli.register(commands, self._adoption, self.layouts)
