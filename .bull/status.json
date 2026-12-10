@@ -1623,7 +1623,7 @@
         "name": "j20-night-run"
       },
       {
-        "done": false,
+        "done": true,
         "name": "app-review"
       },
       {
