@@ -1551,3 +1551,13 @@ def test_main_prepare_returns_1_when_npm_ci_fails(app: App, inproc: InProc) -> N
     app.project()
     app.canned("npm", "npm ERR! boom\n", rc=1)
     assert inproc.main("prepare") == 1
+
+
+def test_main_prepare_returns_1_naming_npm_when_npm_cannot_be_launched(
+    app: App, inproc: InProc, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app.project()
+    app.uninstall("npm")
+    assert inproc.main("prepare") == 1
+    assert "npm" in _fails(capsys)[1].lower()
+    assert _npm_ci_calls(app) == []
