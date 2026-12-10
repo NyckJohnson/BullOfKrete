@@ -11,6 +11,9 @@ Steps:
 - `preflight`: `node` and `npm` on PATH, Node 20 or later (`node --version`); `npm ci` when
   `node_modules` is missing or older than `package-lock.json`. Any failure exits 2 with the fix
   (bull aborts the run).
+- `prepare`: `npm ci` in the part folder, always (a fresh worktree has no `node_modules`, and
+  one that looks current may still not match the lock file). A failure, including `npm` not
+  being runnable, prints the fix and exits 1.
 - `setup`: `package.json`, `tsconfig.json` with `compilerOptions.strict` true, `vite.config.ts`,
   and the dev dependencies the stack's rules name.
 - `build-test`: `tsc --noEmit -p .` (each error → `bull-fail: tsc <file>:<line>`), then
@@ -52,7 +55,7 @@ from pathlib import Path
 
 _USAGE = (
     "usage: gates.py <step> [args]\n"
-    "steps: preflight | setup | build-test | build-test-fast <module> | lint <module> | "
+    "steps: preflight | prepare | setup | build-test | build-test-fast <module> | lint <module> | "
     "rerun <test ids…> | journeys | dev"
 )
 _NODE_HINT = "Install Node.js 20 or later from https://nodejs.org"
@@ -312,11 +315,29 @@ def _install_or_fail(env: _Env, label: bool) -> bool:
         return True
     if label:
         _fail("npm ci")
+    _print_install_fix()
+    return False
+
+
+def _print_install_fix() -> None:
     print(
         "`npm ci` failed in the part folder: fix package.json / package-lock.json or the "
         "network, then run `npm ci` there (see `bull stack setup`)."
     )
-    return False
+
+
+def _prepare(env: _Env, args: list[str]) -> int:
+    """`npm ci` unconditionally; 1 with the fix when it fails or `npm` can't be launched."""
+    _no_args("prepare", args)
+    try:
+        done = _run(env, ["npm", "ci"])
+    except _LaunchError as exc:
+        print(exc)
+        return 1
+    if done.returncode == 0:
+        return 0
+    _print_install_fix()
+    return 1
 
 
 def _needs_install(root: Path) -> bool:
@@ -607,6 +628,7 @@ def _one_module(step: str, args: list[str]) -> str:
 
 _STEPS: dict[str, Callable[[_Env, list[str]], int]] = {
     "preflight": _preflight,
+    "prepare": _prepare,
     "setup": _setup,
     "build-test": _build_test,
     "build-test-fast": _build_test_fast,
