@@ -6,6 +6,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from bull.Modules.foundation.Contracts import BullError, FileFormatError
 from bull.Modules.foundation.mocks import sample_layout
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
@@ -300,3 +302,73 @@ def test_a_night_os_error_is_skipped_and_the_message_is_full(tmp_path: Path) -> 
     decision = _night_start(tmp_path, night)
     assert decision.allow
     assert decision.message == _full_message(tmp_path)
+
+
+_WARNING = "bull: night record unreadable, skipped: "
+
+
+class _FailingNight(MockNightReports):
+    def __init__(self, error: Exception, which: str) -> None:
+        super().__init__()
+        self.line = None
+        self.summary = []
+        self._error = error
+        self._which = which
+
+    def unseen_line(self, app: Path) -> str | None:
+        if self._which in ("line", "both"):
+            raise self._error
+        return super().unseen_line(app)
+
+    def machine_summary(self) -> list[str]:
+        if self._which in ("summary", "both"):
+            raise self._error
+        return super().machine_summary()
+
+
+_ERRORS = [
+    (BullError("bad record"), "bad record"),
+    (BullError("bad record", "run it again"), "bad record (run it again)"),
+    (OSError("unreadable"), "OSError: unreadable"),
+]
+
+
+@pytest.mark.parametrize(("error", "text"), _ERRORS)
+@pytest.mark.parametrize("which", ["line", "summary"])
+def test_an_unreadable_night_record_warns_once_on_stderr(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+    text: str,
+    which: str,
+) -> None:
+    decision = _night_start(tmp_path, _FailingNight(error, which))
+    assert decision.allow
+    assert decision.message == _full_message(tmp_path)
+    captured = capsys.readouterr()
+    assert captured.err == f"{_WARNING}{text}\n"
+
+
+def test_both_night_reads_failing_warn_with_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    decision = _night_start(tmp_path, _FailingNight(BullError("bad record"), "both"))
+    assert decision.allow
+    assert decision.message == _full_message(tmp_path)
+    err_lines = capsys.readouterr().err.splitlines()
+    assert err_lines == [f"{_WARNING}bad record"]
+
+
+def test_a_readable_night_record_writes_nothing_to_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    night = _quiet_night()
+    night.line = "Night 2026-12-08: 2 merged, 1 fixed, 0 waiting"
+    night.summary = ["recipes: Night y"]
+    _night_start(tmp_path, night)
+    assert capsys.readouterr().err == ""
+
+
+def test_the_warning_does_not_appear_in_the_message(tmp_path: Path) -> None:
+    decision = _night_start(tmp_path, _FailingNight(BullError("bad record"), "line"))
+    assert "unreadable" not in decision.message
