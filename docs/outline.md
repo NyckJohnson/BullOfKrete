@@ -4180,7 +4180,8 @@ the `python_service` stack.)
       seen` when read"; else None.
     - summary_line(app): for the latest record, seen or not, the same text as unseen_line up to
       the " — " tail (so "Night <name>: <n> merged, <m> fixed, <k> waiting" with ", trunk not
-      moved", ", missed", ", skipped: <reason>" as they apply); no record → None.
+      moved", ", push failed" (feature push-after-merge), ", missed", ", skipped: <reason>" as
+      they apply); no record → None.
     - mark_seen(app): writes `seen.json` with the latest record's name.
     - machine_summary(): for each app in the night list with an unseen record, in list order,
       "<folder>: <unseen line>"; nothing unseen → [].

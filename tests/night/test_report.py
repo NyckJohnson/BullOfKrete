@@ -15,6 +15,7 @@ import pytest
 
 from bull.Modules.foundation.Contracts import AppLayout, FileFormatError, Files
 from bull.Modules.foundation.mocks import MockLayouts, sample_layout
+from bull.Modules.mergequeue.Contracts import PushOutcome, PushResult
 from bull.Modules.night.Contracts import (
     AfterMerge,
     Merged,
@@ -612,3 +613,163 @@ def test_report_waiting_detail_without_a_gate_prefix_is_printed_as_is() -> None:
     w = Waiting("export-csv", "failed", ("branch feature/export-csv/main is missing",))
     text = render_report(rec(waiting=(w,)))
     assert "branch feature/export-csv/main is missing" in text
+
+
+# feature push-after-merge: the "Pushed" section and ", push failed"
+
+
+def pushed(
+    outcome: PushOutcome,
+    remote: str | None = "origin",
+    refs: tuple[str, ...] = (),
+    detail: tuple[str, ...] = (),
+) -> PushResult:
+    return PushResult(outcome, remote, refs, detail)
+
+
+def test_report_has_no_pushed_section_without_a_push() -> None:
+    text = render_report(rec(push=None))
+    assert "Pushed" not in text
+    assert "bull queue push" not in text
+
+
+def test_report_pushed_trunk_and_tags() -> None:
+    push = pushed(
+        PushOutcome.PUSHED,
+        refs=("main", "feature/a/accepted", "feature/b/accepted"),
+    )
+    text = render_report(rec(push=push))
+    assert "Pushed" in text
+    assert "pushed main and 2 tag(s) to origin" in text
+
+
+def test_report_finds_the_trunk_as_the_ref_that_is_not_an_accepted_tag() -> None:
+    push = pushed(PushOutcome.PUSHED, refs=("feature/a/accepted", "trunk"))
+    text = render_report(rec(push=push))
+    assert "pushed trunk and 1 tag(s) to origin" in text
+
+
+def test_report_pushed_trunk_only() -> None:
+    text = render_report(rec(push=pushed(PushOutcome.PUSHED, refs=("main",))))
+    assert "pushed main to origin" in text
+    assert "tag(s)" not in text
+
+
+def test_report_pushed_tags_only() -> None:
+    push = pushed(PushOutcome.PUSHED, refs=("feature/a/accepted", "feature/b/accepted"))
+    text = render_report(rec(push=push))
+    assert "pushed 2 tag(s) to origin" in text
+
+
+def test_report_up_to_date() -> None:
+    text = render_report(rec(push=pushed(PushOutcome.UP_TO_DATE)))
+    assert "Pushed" in text
+    assert "origin already has the trunk and its tags" in text
+
+
+def test_report_no_remote() -> None:
+    text = render_report(rec(push=pushed(PushOutcome.NO_REMOTE, remote=None)))
+    assert "not pushed: no remote" in text
+
+
+def test_report_failed_push_has_the_details_and_says_to_run_queue_push() -> None:
+    push = pushed(
+        PushOutcome.FAILED,
+        refs=("feature/a/accepted",),
+        detail=("main (rejected: non-fast-forward)", "second problem"),
+    )
+    text = render_report(rec(push=push))
+    assert (
+        "push to origin failed: main (rejected: non-fast-forward); second problem; "
+        "the merge and tags stay local, `bull queue push` retries"
+    ) in text
+    assert "bull queue push" in text
+    assert "once the cause is fixed" in text
+
+
+def test_report_pushed_and_up_to_date_do_not_tell_to_run_queue_push() -> None:
+    for push in (
+        pushed(PushOutcome.PUSHED, refs=("main",)),
+        pushed(PushOutcome.UP_TO_DATE),
+        pushed(PushOutcome.NO_REMOTE, remote=None),
+    ):
+        assert "once the cause is fixed" not in render_report(rec(push=push))
+
+
+def test_unseen_line_says_push_failed(rig: Rig) -> None:
+    app = rig.app()
+    push = {"outcome": "failed", "remote": "origin", "refs": [], "detail": ["no"]}
+    rig.write(app, record(merged=[merged("a")], push=push))
+    assert rig.reports.unseen_line(app) == (
+        "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting, push failed"
+        + TAIL.format(name="2026-12-08")
+    )
+
+
+def test_unseen_line_puts_push_failed_after_trunk_not_moved(rig: Rig) -> None:
+    app = rig.app()
+    push = {"outcome": "failed", "remote": "origin", "refs": [], "detail": ["no"]}
+    rig.write(app, record(main_moved=False, main_reason="moved", push=push))
+    assert rig.reports.unseen_line(app) == (
+        "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting, trunk not moved, push failed"
+        + TAIL.format(name="2026-12-08")
+    )
+
+
+@pytest.mark.parametrize("outcome", ["pushed", "up-to-date", "no-remote"])
+def test_unseen_line_does_not_mention_a_push_that_did_not_fail(
+    rig: Rig, outcome: str
+) -> None:
+    app = rig.app()
+    push = {"outcome": outcome, "remote": "origin", "refs": ["main"], "detail": []}
+    rig.write(app, record(push=push))
+    assert rig.reports.unseen_line(app) == (
+        "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting"
+        + TAIL.format(name="2026-12-08")
+    )
+
+
+def test_unseen_line_without_a_push_has_no_push_text(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(app, record())
+    line = rig.reports.unseen_line(app)
+    assert line is not None and "push" not in line
+
+
+def failed_push_json() -> dict[str, object]:
+    return {"outcome": "failed", "remote": "origin", "refs": [], "detail": ["no"]}
+
+
+def test_summary_line_says_push_failed_after_trunk_not_moved(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(
+        app, record(main_moved=False, main_reason="moved", push=failed_push_json())
+    )
+    assert rig.reports.summary_line(app) == (
+        "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting, trunk not moved, push failed"
+    )
+
+
+def test_summary_line_says_push_failed_whether_seen_or_not(rig: Rig) -> None:
+    app = rig.app()
+    rig.write(app, record(merged=[merged("a")], push=failed_push_json()))
+    expected = "Night 2026-12-08: 1 merged, 0 fixed, 0 waiting, push failed"
+    assert rig.reports.summary_line(app) == expected
+    rig.reports.mark_seen(app)
+    assert rig.reports.summary_line(app) == expected
+
+
+@pytest.mark.parametrize("push", [None, "pushed", "up-to-date", "no-remote"])
+def test_summary_line_has_no_push_text_unless_the_push_failed(
+    rig: Rig, push: str | None
+) -> None:
+    app = rig.app()
+    body = (
+        None
+        if push is None
+        else {"outcome": push, "remote": "origin", "refs": ["main"], "detail": []}
+    )
+    rig.write(app, record(push=body))
+    assert rig.reports.summary_line(app) == (
+        "Night 2026-12-08: 0 merged, 0 fixed, 0 waiting"
+    )
