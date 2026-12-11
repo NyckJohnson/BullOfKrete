@@ -20,7 +20,7 @@ faster-gates-for-low-risk-changes (2026-11-28).
   `--follow-tags` would skip them: tags are pushed by name.
 - Human decided (2026-12-10): 1a push only after a queue run or night run that moved the trunk;
   2a push the trunk plus the tags that run made; 3b a setting, off by default (opt-in per app);
-  4a version bumps and README updates are left out, queued as feature `releases` at the top.
+  4a version bumps and README updates are left out, queued as feature `automatic-version-and-readme-update` at the top.
 
 ## Agreed scope
 
@@ -36,5 +36,5 @@ faster-gates-for-low-risk-changes (2026-11-28).
 - Failure: a failed push (rejected, no network, auth) is reported with git's message: in
   `queue run`'s output (and its `--json`), and as a line in the night report. Nothing is undone;
   the merge and tags stay local; the next push carries them (see "What").
-- Out of scope: version bumps, README updates, releases (feature `releases`); pushing feature
+- Out of scope: version bumps and README updates (feature `automatic-version-and-readme-update`); pushing feature
   branches; pull/fetch before merging.
