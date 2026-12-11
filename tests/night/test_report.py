@@ -640,25 +640,25 @@ def test_report_pushed_trunk_and_tags() -> None:
     )
     text = render_report(rec(push=push))
     assert "Pushed" in text
-    assert "pushed main and 2 tag(s) to origin" in text
+    assert "pushed main and 2 tags to origin" in text
 
 
 def test_report_finds_the_trunk_as_the_ref_that_is_not_an_accepted_tag() -> None:
     push = pushed(PushOutcome.PUSHED, refs=("feature/a/accepted", "trunk"))
     text = render_report(rec(push=push))
-    assert "pushed trunk and 1 tag(s) to origin" in text
+    assert "pushed trunk and 1 tag to origin" in text
 
 
 def test_report_pushed_trunk_only() -> None:
     text = render_report(rec(push=pushed(PushOutcome.PUSHED, refs=("main",))))
     assert "pushed main to origin" in text
-    assert "tag(s)" not in text
+    assert "tag" not in text
 
 
 def test_report_pushed_tags_only() -> None:
     push = pushed(PushOutcome.PUSHED, refs=("feature/a/accepted", "feature/b/accepted"))
     text = render_report(rec(push=push))
-    assert "pushed 2 tag(s) to origin" in text
+    assert "pushed 2 tags to origin" in text
 
 
 def test_report_up_to_date() -> None:
@@ -683,8 +683,27 @@ def test_report_failed_push_has_the_details_and_says_to_run_queue_push() -> None
         "push to origin failed: main (rejected: non-fast-forward); second problem; "
         "the merge and tags stay local, `bull queue push` retries"
     ) in text
-    assert "bull queue push" in text
-    assert "once the cause is fixed" in text
+    assert "once the cause is fixed" not in text
+    assert text.count("bull queue push") == 1
+
+
+def test_report_pushed_one_tag_is_singular() -> None:
+    push = pushed(PushOutcome.PUSHED, refs=("feature/a/accepted",))
+    assert "pushed 1 tag to origin" in render_report(rec(push=push))
+
+
+def test_report_main_and_one_tag() -> None:
+    push = pushed(PushOutcome.PUSHED, refs=("main", "feature/a/accepted"))
+    assert "pushed main and 1 tag to origin" in render_report(rec(push=push))
+
+
+def test_report_failed_push_without_a_remote_names_the_remote_generically() -> None:
+    push = pushed(PushOutcome.FAILED, remote=None, detail=("boom",))
+    text = render_report(rec(push=push))
+    assert (
+        "push to the remote failed: boom; "
+        "the merge and tags stay local, `bull queue push` retries"
+    ) in text
 
 
 def test_report_pushed_and_up_to_date_do_not_tell_to_run_queue_push() -> None:
