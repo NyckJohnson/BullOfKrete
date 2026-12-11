@@ -16,7 +16,8 @@
     ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "push-after-merge",
     "stage": 3
