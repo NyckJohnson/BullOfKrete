@@ -45,6 +45,7 @@ from bull.Modules.mergequeue.mocks import (
     MockBookkeeping,
     MockMergeQueue,
     MockQueueLock,
+    MockTrunkPusher,  # signature updated (feature push-after-merge)
     sample_lock_info,
     sample_run,
 )
@@ -141,6 +142,7 @@ class Rig:
             self.gates,
             self.book,
             self.lock,
+            MockTrunkPusher(),  # signature updated (feature push-after-merge)
         )
 
     def set_queue(self, *items: BacklogItem) -> None:

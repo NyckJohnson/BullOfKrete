@@ -88,6 +88,7 @@ from bull.Modules.mergequeue.bookkeeping import LiveBookkeeping
 from bull.Modules.mergequeue.Contracts import MergeQueue, QueueLock, QueueSchedule
 from bull.Modules.mergequeue.fix import LiveFeatureResumer
 from bull.Modules.mergequeue.lock import LiveQueueLock
+from bull.Modules.mergequeue.push import LiveTrunkPusher
 from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.night import cli as night_cli
 from bull.Modules.night.Contracts import Night, NightReports, NightSession
@@ -605,6 +606,7 @@ class _LiveWiring:
             self._gates(),
             LiveBookkeeping(self.git, app.root, self.memo_reader),
             self._queue_lock(),
+            LiveTrunkPusher(self.git, self._settings(app), self._refs(app)),
         )
 
     def _queue_lock(self) -> QueueLock:

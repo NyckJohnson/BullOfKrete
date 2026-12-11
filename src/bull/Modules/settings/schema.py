@@ -132,6 +132,15 @@ BULL_SCHEMA: tuple[Setting, ...] = (
         layers=frozenset({Layer.APP}),
     ),
     Setting(
+        key="push.enabled",
+        type=SettingType.BOOL,
+        default=False,
+        description=(
+            "Push the trunk and its accepted tags after a queue or night run moved it"
+        ),
+        layers=_USER_APP,
+    ),
+    Setting(
         key="stack",
         type=SettingType.STR,
         default=None,

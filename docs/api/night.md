@@ -52,6 +52,7 @@ NightRecord.session: SessionRun | None
 NightRecord.worktree_kept: Path | None
 NightRecord.after_merge: AfterMerge | None
 NightRecord.set_aside: ActiveFeature | None
+NightRecord.push: PushResult | None
 class HeadlessLauncher(Protocol)
 HeadlessLauncher.def prepare(app: Path, worktree: Path) -> None
 HeadlessLauncher.def run(worktree: Path, command: str, env: Mapping[str, str], timeout: float) -> SessionRun

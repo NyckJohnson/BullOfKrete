@@ -76,6 +76,7 @@ def test_night_error_is_a_bull_error() -> None:
                 "worktree_kept",
                 "after_merge",
                 "set_aside",
+                "push",  # signature updated (feature push-after-merge)
             ],
         ),
     ],

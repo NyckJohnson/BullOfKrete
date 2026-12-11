@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from bull.Modules.foundation.Contracts import Runner, RunResult
-from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
+from bull.Modules.gitrepo.Contracts import Git, GitError, PushedRef, Worktree
 
 _STDERR_LINES = 5
 _MAX_CONFLICT_EXIT = 127
@@ -435,3 +435,21 @@ class LiveGit(Git):
         # Never --force: git refuses a worktree with changes, and nothing is removed.
         self._run(root, "worktree", "remove", str(listed[0].path))
         self._run(root, "worktree", "prune")
+
+    # feature push-after-merge:
+    def remotes(self, root: Path) -> list[str]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.remotes (feature push-after-merge)"
+        )
+
+    def push_remote(self, root: Path, branch: str) -> str | None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.push_remote (feature push-after-merge)"
+        )
+
+    def push(
+        self, root: Path, remote: str, refs: Sequence[str], timeout: float
+    ) -> list[PushedRef]:
+        raise NotImplementedError(
+            f"{type(self).__name__}.push (feature push-after-merge)"
+        )

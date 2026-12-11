@@ -9,13 +9,17 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "gitrepo",
+      "mergequeue",
+      "night"
+    ],
     "checkpoints": [
       "outline-approved",
       "setup"
     ],
     "slug": "push-after-merge",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",

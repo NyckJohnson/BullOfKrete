@@ -28,6 +28,7 @@ from bull.Modules.mergequeue.Contracts import (
     QueueEntry,
     QueueLock,
     QueueRun,
+    TrunkPusher,
 )
 from bull.Modules.mergequeue.fix import (
     ACCEPTED_CHECKPOINT,
@@ -151,6 +152,7 @@ class LiveMergeQueue(MergeQueue):
         gates: Gates,
         bookkeeping: Bookkeeping,
         lock: QueueLock,
+        pusher: TrunkPusher,
     ) -> None:
         self._app = app
         self._git = git
@@ -163,6 +165,7 @@ class LiveMergeQueue(MergeQueue):
         self._gates = gates
         self._bookkeeping = bookkeeping
         self._lock = lock
+        self._pusher = pusher
         # Whether this instance's last run tagged its merged entries; `render` reads it.
         self._tagged = True
 

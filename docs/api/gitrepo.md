@@ -39,8 +39,15 @@ Git.def common_dir(root: Path) -> Path
 Git.def worktrees(root: Path) -> list[Worktree]
 Git.def worktree_add(root: Path, path: Path, start: str) -> None
 Git.def worktree_remove(root: Path, path: Path) -> None
+Git.def remotes(root: Path) -> list[str]
+Git.def push_remote(root: Path, branch: str) -> str | None
+Git.def push(root: Path, remote: str, refs: Sequence[str], timeout: float) -> list[PushedRef]
 @dataclass(frozen=True) class Worktree
 Worktree.path: Path
 Worktree.head: str | None
 Worktree.branch: str | None
+@dataclass(frozen=True) class PushedRef
+PushedRef.ref: str
+PushedRef.status: str
+PushedRef.detail: str
 ```

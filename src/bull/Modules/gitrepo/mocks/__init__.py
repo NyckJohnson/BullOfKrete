@@ -6,7 +6,7 @@ import fnmatch
 from collections.abc import Sequence
 from pathlib import Path
 
-from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
+from bull.Modules.gitrepo.Contracts import Git, GitError, PushedRef, Worktree
 
 SAMPLE_SHA = "3f9c2a1e8b7d6c5f4a3b2c1d0e9f8a7b6c5d4e3f"
 
@@ -59,6 +59,11 @@ class MockGit(Git):
             ),
         ]
         self.worktree_error: GitError | None = None
+        # feature push-after-merge: what the push methods answer.
+        self.remote_names: list[str] = ["origin", "upstream"]
+        self.upstream: dict[str, str] = {}
+        self.pushed: list[PushedRef] | None = None
+        self.push_error: GitError | None = None
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def is_repo(self, path: Path) -> bool:
@@ -237,3 +242,28 @@ class MockGit(Git):
         if self.worktree_error is not None:
             raise self.worktree_error
         self.worktree_list = [w for w in self.worktree_list if w.path != path]
+
+    # feature push-after-merge:
+    def remotes(self, root: Path) -> list[str]:
+        self.calls.append(("remotes", (root,)))
+        return sorted(self.remote_names)
+
+    def push_remote(self, root: Path, branch: str) -> str | None:
+        self.calls.append(("push_remote", (root, branch)))
+        remote = self.upstream.get(branch)
+        if remote is not None and remote in self.remote_names:
+            return remote
+        return "origin" if "origin" in self.remote_names else None
+
+    def push(
+        self, root: Path, remote: str, refs: Sequence[str], timeout: float
+    ) -> list[PushedRef]:
+        """Every ref comes back `updated` unless `pushed` or `push_error` is set."""
+        self.calls.append(("push", (root, remote, list(refs), timeout)))
+        if self.push_error is not None:
+            raise self.push_error
+        if not refs:
+            return []
+        if self.pushed is not None:
+            return list(self.pushed)
+        return [PushedRef(ref, "updated", "") for ref in refs]

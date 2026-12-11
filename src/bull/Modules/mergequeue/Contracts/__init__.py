@@ -43,6 +43,7 @@ class EntryResult:
 @dataclass(frozen=True)
 class QueueRun:
     results: tuple[EntryResult, ...]
+    push: PushResult | None = None  # feature push-after-merge
 
 
 @dataclass(frozen=True)
@@ -111,3 +112,27 @@ class QueueSchedule(Protocol):
     def on(self, app: Path) -> ScheduleInfo: ...
     def off(self, app: Path) -> ScheduleInfo: ...
     def show(self) -> ScheduleInfo: ...
+
+
+# feature push-after-merge
+class PushOutcome(Enum):
+    PUSHED = "pushed"
+    UP_TO_DATE = "up-to-date"
+    NO_REMOTE = "no-remote"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class PushResult:
+    outcome: PushOutcome
+    remote: str | None
+    refs: tuple[str, ...]  # PUSHED: short names the remote gained or moved
+    detail: tuple[
+        str, ...
+    ]  # FAILED: "<ref> (rejected: <reason>)" lines or git's message
+
+
+class TrunkPusher(Protocol):
+    def enabled(self) -> bool: ...
+    def push(self, root: Path) -> PushResult: ...
+    def render(self, result: PushResult) -> str: ...

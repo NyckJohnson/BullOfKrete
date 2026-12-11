@@ -25,7 +25,7 @@ from bull.Modules.foundation.Contracts import (
     Runner,
 )
 from bull.Modules.gitrepo.Contracts import Git, GitError
-from bull.Modules.mergequeue.Contracts import QueueLock
+from bull.Modules.mergequeue.Contracts import QueueLock, TrunkPusher
 from bull.Modules.night.Contracts import (
     AfterMerge,
     HeadlessLauncher,
@@ -197,6 +197,7 @@ class LiveNight(Night):
         launcher: HeadlessLauncher,
         reports: NightReports,
         bull_argv: Sequence[str],
+        pusher_for: Callable[[Path], TrunkPusher] | None = None,
     ) -> None:
         self._layouts = layouts
         self._git = git
@@ -212,6 +213,7 @@ class LiveNight(Night):
         self._launcher = launcher
         self._reports = reports
         self._bull_argv = tuple(bull_argv)
+        self._pusher_for = pusher_for
 
     def run(
         self, apps: Sequence[Path] | None = None, scheduled: bool = False

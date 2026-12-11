@@ -23,6 +23,7 @@ EntryResult.sha: str | None
 EntryResult.detail: tuple[str, ...]
 @dataclass(frozen=True) class QueueRun
 QueueRun.results: tuple[EntryResult, ...]
+QueueRun.push: PushResult | None
 @dataclass(frozen=True) class FixResult
 FixResult.slug: str
 FixResult.branch: str
@@ -59,4 +60,18 @@ class QueueSchedule(Protocol)
 QueueSchedule.def on(app: Path) -> ScheduleInfo
 QueueSchedule.def off(app: Path) -> ScheduleInfo
 QueueSchedule.def show() -> ScheduleInfo
+class PushOutcome(Enum)
+PushOutcome.PUSHED
+PushOutcome.UP_TO_DATE
+PushOutcome.NO_REMOTE
+PushOutcome.FAILED
+@dataclass(frozen=True) class PushResult
+PushResult.outcome: PushOutcome
+PushResult.remote: str | None
+PushResult.refs: tuple[str, ...]
+PushResult.detail: tuple[str, ...]
+class TrunkPusher(Protocol)
+TrunkPusher.def enabled() -> bool
+TrunkPusher.def push(root: Path) -> PushResult
+TrunkPusher.def render(result: PushResult) -> str
 ```

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from bull.Modules.foundation.Contracts import BullError
-from bull.Modules.mergequeue.Contracts import FixResult, QueueRun
+from bull.Modules.mergequeue.Contracts import FixResult, PushResult, QueueRun
 from bull.Modules.status.Contracts import ActiveFeature
 
 
@@ -84,6 +84,7 @@ class NightRecord:
     worktree_kept: Path | None
     after_merge: AfterMerge | None
     set_aside: ActiveFeature | None  # status.Contracts; held during a fix
+    push: PushResult | None = None  # feature push-after-merge (mergequeue.Contracts)
 
 
 class HeadlessLauncher(Protocol):  # implemented by the provider (claude_code)

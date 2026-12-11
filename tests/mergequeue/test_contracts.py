@@ -58,7 +58,7 @@ def test_outcome_rejects_unknown_value() -> None:
             EntryResult,
             ["slug", "outcome", "queue_branch", "sha", "detail"],
         ),
-        (QueueRun, ["results"]),
+        (QueueRun, ["results", "push"]),  # signature updated (feature push-after-merge)
         (FixResult, ["slug", "branch", "conflicts"]),
         (MergedFile, ["text", "conflicts"]),
     ],
