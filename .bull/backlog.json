@@ -58,6 +58,14 @@
       "title": "Faster gates for low-risk changes"
     },
     {
+      "added": "2026-11-28T22:50:57Z",
+      "brief": "docs/features/push-after-merge.md",
+      "description": "push the trunk and new tags to the remote after merges, with version bumping and README updates; details to discuss",
+      "slug": "push-after-merge",
+      "state": "accepted",
+      "title": "Push after merge"
+    },
+    {
       "added": "2026-11-30T05:59:18Z",
       "brief": "docs/features/night-run.md",
       "description": "a scheduled headless /bull:night session tests, fixes and merges the queued feature branches overnight and leaves a morning report",
@@ -106,14 +114,6 @@
       "slug": "merge-queue-and-night-run",
       "state": "merged",
       "title": "Merge queue and night run"
-    },
-    {
-      "added": "2026-11-28T22:50:57Z",
-      "brief": "docs/features/push-after-merge.md",
-      "description": "push the trunk and new tags to the remote after merges, with version bumping and README updates; details to discuss",
-      "slug": "push-after-merge",
-      "state": "active",
-      "title": "Push after merge"
     },
     {
       "added": "2026-11-28T22:00:05Z",
