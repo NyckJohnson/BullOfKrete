@@ -13,7 +13,7 @@ import pytest
 from bull.Modules.foundation.Contracts import RunResult
 from bull.Modules.foundation.mocks import MockRunner
 from bull.Modules.foundation.runner import LiveRunner
-from bull.Modules.gitrepo.Contracts import GitError, Worktree
+from bull.Modules.gitrepo.Contracts import GitError, PushedRef, Worktree
 from bull.Modules.gitrepo.git import LiveGit
 
 
@@ -1569,3 +1569,280 @@ def test_fast_forward_of_a_branch_free_in_every_worktree_moves_the_ref(
     sh(repo, "branch", "free", "main")
     git.fast_forward(repo, "free", "side")
     assert sh(repo, "rev-parse", "free") == tip
+
+
+# --- feature push-after-merge: remotes, push_remote, push
+
+
+def _bare(tmp_path: Path, name: str = "remote.git") -> Path:
+    bare = tmp_path / name
+    bare.mkdir()
+    sh(bare, "init", "--bare", "-b", "main")
+    return bare
+
+
+def _scripted(stdout: str = "", returncode: int = 0, stderr: str = "") -> MockRunner:
+    runner = MockRunner()
+    runner.results["git"] = RunResult(
+        argv=("git", "push"),
+        returncode=returncode,
+        stdout=stdout,
+        stderr=stderr,
+        seconds=0.0,
+    )
+    return runner
+
+
+def _push_call(runner: MockRunner) -> tuple[tuple[str, ...], Path, object, object]:
+    calls = [c for c in runner.calls if c[0] == "run" and "push" in c[1][0]]
+    assert len(calls) == 1
+    return calls[0][1]  # type: ignore[return-value]
+
+
+def test_remotes_is_empty_without_remotes(git: LiveGit, repo: Path) -> None:
+    assert git.remotes(repo) == []
+
+
+def test_remotes_are_sorted(git: LiveGit, repo: Path, tmp_path: Path) -> None:
+    for name in ("zeta", "origin", "alpha"):
+        sh(repo, "remote", "add", name, str(tmp_path / name))
+    assert git.remotes(repo) == ["alpha", "origin", "zeta"]
+
+
+def test_push_remote_uses_the_configured_branch_remote(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "origin", str(tmp_path / "o"))
+    sh(repo, "remote", "add", "upstream", str(tmp_path / "u"))
+    sh(repo, "config", "branch.main.remote", "upstream")
+    assert git.push_remote(repo, "main") == "upstream"
+
+
+def test_push_remote_dot_means_no_remote_and_no_origin_gives_none(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "backup", str(tmp_path / "b"))
+    sh(repo, "config", "branch.main.remote", ".")
+    assert git.push_remote(repo, "main") is None
+
+
+def test_push_remote_dot_falls_back_to_origin(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "origin", str(tmp_path / "o"))
+    sh(repo, "config", "branch.main.remote", ".")
+    assert git.push_remote(repo, "main") == "origin"
+
+
+def test_push_remote_unlisted_configured_remote_falls_back_to_origin(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "origin", str(tmp_path / "o"))
+    sh(repo, "config", "branch.main.remote", "ghost")
+    assert git.push_remote(repo, "main") == "origin"
+
+
+def test_push_remote_is_origin_when_the_branch_has_no_setting(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "origin", str(tmp_path / "o"))
+    sh(repo, "remote", "add", "other", str(tmp_path / "x"))
+    assert git.push_remote(repo, "main") == "origin"
+
+
+def test_push_remote_is_none_without_origin_and_without_setting(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "other", str(tmp_path / "x"))
+    assert git.push_remote(repo, "main") is None
+
+
+def test_push_remote_is_none_without_any_remote(git: LiveGit, repo: Path) -> None:
+    assert git.push_remote(repo, "main") is None
+
+
+def test_push_a_new_branch_and_tag_report_new(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    bare = _bare(tmp_path)
+    sh(repo, "remote", "add", "origin", str(bare))
+    sh(repo, "tag", "feature/x/accepted")
+    refs = ["refs/heads/main", "refs/tags/feature/x/accepted"]
+    result = git.push(repo, "origin", refs, 60.0)
+    assert result == [
+        PushedRef("refs/heads/main", "new", ""),
+        PushedRef("refs/tags/feature/x/accepted", "new", ""),
+    ]
+    assert sh(bare, "rev-parse", "main") == sh(repo, "rev-parse", "main")
+    assert sh(bare, "tag", "-l") == "feature/x/accepted"
+
+
+def test_push_a_fast_forward_reports_updated(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    bare = _bare(tmp_path)
+    sh(repo, "remote", "add", "origin", str(bare))
+    git.push(repo, "origin", ["refs/heads/main"], 60.0)
+    write(repo, "b.txt")
+    sh(repo, "add", "-A")
+    sh(repo, "commit", "-m", "second")
+    result = git.push(repo, "origin", ["refs/heads/main"], 60.0)
+    assert result == [PushedRef("refs/heads/main", "updated", "")]
+    assert sh(bare, "rev-parse", "main") == sh(repo, "rev-parse", "main")
+
+
+def test_push_of_what_the_remote_has_reports_up_to_date(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "origin", str(_bare(tmp_path)))
+    git.push(repo, "origin", ["refs/heads/main"], 60.0)
+    again = git.push(repo, "origin", ["refs/heads/main"], 60.0)
+    assert again == [PushedRef("refs/heads/main", "up-to-date", "")]
+
+
+def test_push_rejection_is_returned_with_a_reason_and_remote_is_untouched(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    bare = _bare(tmp_path)
+    sh(repo, "remote", "add", "origin", str(bare))
+    git.push(repo, "origin", ["refs/heads/main"], 60.0)
+    other = tmp_path / "other"
+    sh(tmp_path, "clone", str(bare), str(other))
+    sh(other, "config", "user.name", "T")
+    sh(other, "config", "user.email", "t@example.com")
+    write(other, "c.txt")
+    sh(other, "add", "-A")
+    sh(other, "commit", "-m", "elsewhere")
+    sh(other, "push", "origin", "main")
+    remote_tip = sh(bare, "rev-parse", "main")
+    write(repo, "b.txt")
+    sh(repo, "add", "-A")
+    sh(repo, "commit", "-m", "diverge")
+    result = git.push(repo, "origin", ["refs/heads/main"], 60.0)
+    assert len(result) == 1
+    assert result[0].ref == "refs/heads/main"
+    assert result[0].status == "rejected"
+    assert result[0].detail != ""
+    assert sh(bare, "rev-parse", "main") == remote_tip
+
+
+def test_push_never_moves_an_existing_tag_on_the_remote(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    bare = _bare(tmp_path)
+    sh(repo, "remote", "add", "origin", str(bare))
+    sh(repo, "tag", "t1")
+    git.push(repo, "origin", ["refs/tags/t1"], 60.0)
+    remote_tag = sh(bare, "rev-parse", "t1")
+    write(repo, "b.txt")
+    sh(repo, "add", "-A")
+    sh(repo, "commit", "-m", "second")
+    sh(repo, "tag", "-f", "t1")
+    result = git.push(repo, "origin", ["refs/tags/t1"], 60.0)
+    assert [r.status for r in result] == ["rejected"]
+    assert sh(bare, "rev-parse", "t1") == remote_tag
+
+
+def test_push_to_an_unknown_remote_raises_git_error(git: LiveGit, repo: Path) -> None:
+    with pytest.raises(GitError):
+        git.push(repo, "nowhere", ["refs/heads/main"], 60.0)
+
+
+def test_push_to_an_unreachable_remote_raises_git_error(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    sh(repo, "remote", "add", "origin", str(tmp_path / "does-not-exist.git"))
+    with pytest.raises(GitError):
+        git.push(repo, "origin", ["refs/heads/main"], 60.0)
+
+
+def test_push_with_no_refs_returns_empty_and_runs_nothing() -> None:
+    runner = MockRunner()
+    assert LiveGit(runner).push(Path("/x"), "origin", [], 5.0) == []
+    assert runner.calls == []
+
+
+def test_push_builds_porcelain_command_with_one_plain_refspec_per_ref() -> None:
+    runner = _scripted("To x\n*\trefs/heads/main:refs/heads/main\t[new branch]\nDone\n")
+    refs = ["refs/heads/main", "refs/tags/feature/a/accepted"]
+    LiveGit(runner).push(Path("/x"), "origin", refs, 12.0)
+    argv, cwd, _env, _timeout = _push_call(runner)
+    assert argv[0] == "git"
+    assert "--porcelain" in argv
+    idx = argv.index("origin")
+    assert argv[idx + 1 :] == (
+        "refs/heads/main:refs/heads/main",
+        "refs/tags/feature/a/accepted:refs/tags/feature/a/accepted",
+    )
+    assert cwd == Path("/x")
+    assert not any(a == "--force" or a == "-f" or a.startswith("+") for a in argv)
+
+
+def test_push_passes_the_timeout_to_the_runner() -> None:
+    runner = _scripted("*\trefs/heads/main:refs/heads/main\t[new branch]\n")
+    LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 17.0)
+    assert _push_call(runner)[3] == 17.0
+
+
+def test_push_disables_terminal_prompts_and_sets_batch_mode_ssh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    runner = _scripted("*\trefs/heads/main:refs/heads/main\t[new branch]\n")
+    LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
+    env = _push_call(runner)[2]
+    assert isinstance(env, dict)
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+
+
+def test_push_keeps_an_ssh_command_already_set_in_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i /my/key")
+    runner = _scripted("*\trefs/heads/main:refs/heads/main\t[new branch]\n")
+    LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
+    env = _push_call(runner)[2]
+    assert isinstance(env, dict)
+    assert env["GIT_SSH_COMMAND"] == "ssh -i /my/key"
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_push_maps_every_porcelain_flag_in_gits_order() -> None:
+    out = (
+        "To /r\n"
+        "*\trefs/heads/a:refs/heads/a\t[new branch]\n"
+        " \trefs/heads/b:refs/heads/b\t1111111..2222222\n"
+        "+\trefs/heads/c:refs/heads/c\t1111111...2222222 (forced update)\n"
+        "=\trefs/heads/d:refs/heads/d\t[up to date]\n"
+        "!\trefs/heads/e:refs/heads/e\t[rejected] (non-fast-forward)\n"
+        "Done\n"
+    )
+    runner = _scripted(out, returncode=1)
+    refs = [f"refs/heads/{n}" for n in "abcde"]
+    result = LiveGit(runner).push(Path("/x"), "origin", refs, 5.0)
+    assert [(r.ref, r.status) for r in result] == [
+        ("refs/heads/a", "new"),
+        ("refs/heads/b", "updated"),
+        ("refs/heads/c", "updated"),
+        ("refs/heads/d", "up-to-date"),
+        ("refs/heads/e", "rejected"),
+    ]
+    assert "non-fast-forward" in result[4].detail
+    assert result[0].detail == ""
+
+
+def test_push_failing_without_ref_lines_raises_with_stderr() -> None:
+    runner = _scripted(
+        returncode=128, stderr="fatal: Authentication failed for 'origin'\n"
+    )
+    with pytest.raises(GitError) as info:
+        LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
+    assert "Authentication failed" in str(info.value)
+
+
+def test_push_timeout_raises_git_error_naming_remote_and_seconds() -> None:
+    runner = _scripted(returncode=124, stderr="timed out after 5s")
+    with pytest.raises(GitError) as info:
+        LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
+    assert "push to origin timed out after 5" in str(info.value)
