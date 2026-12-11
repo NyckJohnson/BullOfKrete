@@ -15,6 +15,7 @@ import pytest
 
 from bull.Modules.foundation.Contracts import FileFormatError, Files
 from bull.Modules.foundation.mocks import MockLayouts
+from bull.Modules.mergequeue.Contracts import PushOutcome, PushResult
 from bull.Modules.night.Contracts import (
     AfterMerge,
     Merged,
@@ -460,3 +461,112 @@ def test_a_set_aside_feature_of_the_wrong_shape_is_a_format_error(
     write_record(app, base_json(set_aside="beta"))
     with pytest.raises(FileFormatError):
         reports.latest(app)
+
+
+# feature push-after-merge: the record's `push`
+
+PUSH_JSON = {
+    "outcome": "pushed",
+    "remote": "origin",
+    "refs": ["main", "feature/a/accepted"],
+    "detail": [],
+}
+
+
+def test_a_record_without_push_reads_as_push_none(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(app, base_json())
+    rec = reports.latest(app)
+    assert rec is not None and rec.push is None
+
+
+def test_a_record_with_push_null_reads_as_push_none(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(app, base_json(push=None))
+    rec = reports.latest(app)
+    assert rec is not None and rec.push is None
+
+
+def test_reads_a_push_from_the_record_json(
+    app: Path, reports: LiveNightReports
+) -> None:
+    write_record(app, base_json(push=PUSH_JSON))
+    rec = reports.latest(app)
+    assert rec is not None
+    assert rec.push == PushResult(
+        PushOutcome.PUSHED, "origin", ("main", "feature/a/accepted"), ()
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "outcome"),
+    [
+        ("pushed", PushOutcome.PUSHED),
+        ("up-to-date", PushOutcome.UP_TO_DATE),
+        ("no-remote", PushOutcome.NO_REMOTE),
+        ("failed", PushOutcome.FAILED),
+    ],
+)
+def test_reads_each_push_outcome(
+    app: Path, reports: LiveNightReports, text: str, outcome: PushOutcome
+) -> None:
+    push = {"outcome": text, "remote": None, "refs": [], "detail": ["x"]}
+    write_record(app, base_json(push=push))
+    rec = reports.latest(app)
+    assert rec is not None
+    assert rec.push == PushResult(outcome, None, (), ("x",))
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        PushResult(PushOutcome.PUSHED, "origin", ("main", "feature/a/accepted"), ()),
+        PushResult(PushOutcome.UP_TO_DATE, "origin", (), ()),
+        PushResult(PushOutcome.NO_REMOTE, None, (), ()),
+        PushResult(
+            PushOutcome.FAILED,
+            "origin",
+            ("feature/a/accepted",),
+            ("main (rejected: non-fast-forward)", "second"),
+        ),
+        PushResult(PushOutcome.FAILED, None, (), ("boom",)),
+    ],
+)
+def test_a_record_with_push_round_trips(tmp_path: Path, push: PushResult) -> None:
+    rec = replace(full_record(tmp_path), push=push)
+    path = write_night(DiskFiles(), tmp_path / "night", rec)
+    assert read_record(DiskFiles(), path) == rec
+
+
+def test_a_written_record_without_push_stays_format_1_and_reads_back_none(
+    tmp_path: Path,
+) -> None:
+    rec = full_record(tmp_path)
+    path = write_night(DiskFiles(), tmp_path / "night", rec)
+    assert json.loads(path.read_text())["format"] == 1
+    assert read_record(DiskFiles(), path).push is None
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        {**PUSH_JSON, "outcome": "exploded"},
+        {**PUSH_JSON, "outcome": 3},
+        {**PUSH_JSON, "remote": 5},
+        {**PUSH_JSON, "refs": "main"},
+        {**PUSH_JSON, "refs": ["main", 2]},
+        {**PUSH_JSON, "detail": "x"},
+        {**PUSH_JSON, "detail": [1]},
+        "pushed",
+        ["pushed"],
+    ],
+)
+def test_a_push_of_the_wrong_shape_is_a_format_error_naming_the_file(
+    app: Path, reports: LiveNightReports, push: object
+) -> None:
+    path = write_record(app, base_json(push=push))
+    with pytest.raises(FileFormatError) as e:
+        reports.latest(app)
+    assert path.name in str(e.value)

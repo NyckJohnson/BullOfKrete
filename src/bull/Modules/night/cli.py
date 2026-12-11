@@ -13,7 +13,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from bull.Modules.mergequeue.Contracts import EntryResult, Outcome, QueueRun
+from bull.Modules.mergequeue.Contracts import (
+    EntryResult,
+    Outcome,
+    PushOutcome,
+    QueueRun,
+)
 from bull.Modules.night.Contracts import (
     Night,
     NightError,
@@ -141,7 +146,12 @@ def register(
 
 
 def _clean(record: NightRecord) -> bool:
-    """Whether a record lets `bull night` exit 0: it ran with nothing waiting, or had nothing."""
+    """Whether a record lets `bull night` exit 0: it ran with nothing waiting, or had nothing.
+
+    A failed push (feature push-after-merge) makes the record unclean whatever its outcome.
+    """
+    if record.push is not None and record.push.outcome is PushOutcome.FAILED:
+        return False
     if record.outcome is NightOutcome.NOTHING:
         return True
     return record.outcome is NightOutcome.RAN and not record.waiting

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from bull.Modules.foundation.Contracts import BullError
+from bull.Modules.mergequeue.Contracts import PushOutcome, PushResult
 from bull.Modules.night import Contracts as c
 
 
@@ -122,6 +123,41 @@ def test_night_record_builds_with_all_fields() -> None:
     )
     assert rec.outcome is c.NightOutcome.NOTHING
     assert rec.finished is None
+
+
+def _record(**extra: object) -> c.NightRecord:
+    return c.NightRecord(
+        name="2026-12-08",
+        app=Path("/a"),
+        started=datetime(2026, 12, 8, tzinfo=UTC),
+        finished=None,
+        outcome=c.NightOutcome.NOTHING,
+        reason="",
+        night_branch=None,
+        main_moved=False,
+        main_reason="",
+        merged=(),
+        fixed=(),
+        fixes_used=0,
+        waiting=(),
+        questions=(),
+        session=None,
+        worktree_kept=None,
+        after_merge=None,
+        set_aside=None,
+        **extra,  # type: ignore[arg-type]
+    )
+
+
+def test_night_record_push_is_the_last_field_and_defaults_to_none() -> None:
+    assert _fields(c.NightRecord)[-1] == "push"
+    assert _record().push is None
+
+
+def test_night_record_holds_a_push_result() -> None:
+    result = PushResult(PushOutcome.PUSHED, "origin", ("main",), ())
+    rec = _record(push=result)
+    assert rec.push is result
 
 
 def test_headless_launcher_methods() -> None:

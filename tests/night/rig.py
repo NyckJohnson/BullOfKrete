@@ -28,7 +28,8 @@ from bull.Modules.foundation.mocks import (
 )
 from bull.Modules.gitrepo.Contracts import GitError, Worktree
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA, MockGit
-from bull.Modules.mergequeue.mocks import MockQueueLock
+from bull.Modules.mergequeue.Contracts import PushResult, TrunkPusher
+from bull.Modules.mergequeue.mocks import MockQueueLock, MockTrunkPusher
 from bull.Modules.night.Contracts import NightRecord, SessionRun
 from bull.Modules.night.mocks import MockHeadlessLauncher, MockNightReports
 from bull.Modules.night.record import read_record
@@ -281,6 +282,21 @@ class RigRunner(MockRunner):
         return self._done(args, json.dumps({"results": script}), code)
 
 
+class RigPusher(MockTrunkPusher):
+    """Notes what had happened in the rig when `push` was called."""
+
+    def __init__(self, rig: Rig) -> None:
+        super().__init__()
+        self.rig = rig
+        self.tags_at_push: list[str] = []
+        self.after_merge_runs_at_push: int | None = None
+
+    def push(self, root: Path) -> PushResult:
+        self.tags_at_push = [str(c[1]) for c in self.rig.called("tag")]
+        self.after_merge_runs_at_push = len(self.rig.runner.other)
+        return super().push(root)
+
+
 class Rig:
     def __init__(self, base: Path, now: datetime = START) -> None:
         self.tmp = base.resolve()
@@ -303,7 +319,24 @@ class Rig:
         self.items: list[tuple[str, str]] = [("alpha", "accepted")]
         self.apps: list[Path] = []
         self.app = self.make_app("tally")
-        self.night = LiveNight(
+        self.pusher = RigPusher(self)
+        self.pusher_roots: list[Path] = []
+        self.night = self._night(None)
+        self.git.worktree_list = [Worktree(self.app, SAMPLE_SHA, "main")]
+        self.set_queue(self.items)
+
+    def with_pusher(self) -> RigPusher:
+        """Rebuild the night so it pushes through `self.pusher` (feature push-after-merge)."""
+
+        def pusher_for(root: Path) -> TrunkPusher:
+            self.pusher_roots.append(root)
+            return self.pusher
+
+        self.night = self._night(pusher_for)
+        return self.pusher
+
+    def _night(self, pusher_for: Callable[[Path], TrunkPusher] | None) -> LiveNight:
+        return LiveNight(
             layouts=self.layouts,
             git=self.git,
             files=self.files,
@@ -318,9 +351,8 @@ class Rig:
             launcher=self.launcher,
             reports=self.reports,
             bull_argv=BULL,
+            pusher_for=pusher_for,
         )
-        self.git.worktree_list = [Worktree(self.app, SAMPLE_SHA, "main")]
-        self.set_queue(self.items)
 
     def _store_for(self, path: Path) -> MockStatusStore:
         if path in self.worktree_stores:

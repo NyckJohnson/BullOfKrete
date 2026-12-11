@@ -4169,8 +4169,10 @@ the `python_service` stack.)
     "Questions" (each question as written); the session's outcome ("stopped: usage limit", "cut
     off at the stop hour"); a kept worktree (its path and "remove it with `git worktree remove
     <path>` once you have kept what you need"); the after-merge command's result.
-    (Feature push-after-merge) "Pushed": the pusher's `render` line when `push` is set (left out
-    when None); FAILED also says to run `bull queue push` once the cause is fixed.
+    (Feature push-after-merge) "Pushed": when `push` is set (left out when None), a line written
+    from the record in the pusher's `render` wording: the trunk is the pushed name that isn't a
+    `feature/*/accepted` tag; UP_TO_DATE says "<remote> already has the trunk and its tags" (the
+    record holds no trunk name); FAILED also says to run `bull queue push` once the cause is fixed.
     - latest(app): the newest record (by `started`) in the app's `.bull/run/night/`, or None.
     - unseen_line(app): for the latest record not marked seen: "Night <name>: <n> merged, <m>
       fixed, <k> waiting" (", trunk not moved", ", push failed" (feature push-after-merge),
@@ -4178,7 +4180,8 @@ the `python_service` stack.)
       seen` when read"; else None.
     - summary_line(app): for the latest record, seen or not, the same text as unseen_line up to
       the " — " tail (so "Night <name>: <n> merged, <m> fixed, <k> waiting" with ", trunk not
-      moved", ", missed", ", skipped: <reason>" as they apply); no record → None.
+      moved", ", push failed" (feature push-after-merge), ", missed", ", skipped: <reason>" as
+      they apply); no record → None.
     - mark_seen(app): writes `seen.json` with the latest record's name.
     - machine_summary(): for each app in the night list with an unseen record, in list order,
       "<folder>: <unseen line>"; nothing unseen → [].
@@ -5546,3 +5549,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-10: feature push-after-merge — human decided: push only after a `bull queue run` or night run that moved the trunk (not at acceptance, not `queue fix`); push the trunk and the `feature/<slug>/accepted` tags the remote lacks (by name: bull's tags are lightweight, so `--follow-tags` would skip them; already-pushed ones come back up to date, which also catches up tags a failed push left behind), never forced, nothing else; setting `push.enabled`, default false (user, app); version bumps and README updates left out, queued as feature automatic-version-and-readme-update. Settled in discussion: remote = the trunk's upstream, else `origin`, else "not pushed: no remote"; non-interactive push (`GIT_TERMINAL_PROMPT=0`, ssh BatchMode) with a 120 s timeout so the night can't hang; a failed push is reported (queue run output and `--json`, night report and unseen line), undoes nothing, and makes `queue run` / `bull night` exit 1. Proposed at the outline: `bull queue push` pushes by hand (retry after a failure; ignores the setting). New journey 21. Contract changes: gitrepo (`PushedRef`, `Git.remotes`, `push_remote`, `push`), mergequeue (`PushOutcome`, `PushResult`, `TrunkPusher`, `QueueRun.push`), night (`NightRecord.push`). gitrepo, settings, mergequeue, night, plugin_text, cli — approved by Nicholas Johnson
 - 2026-12-10: feature push-after-merge, outline — build order line for claude_code gains gitrepo, matching its `Depends on:` line since night-run (bookkeeping only, no code change).
 - 2026-12-10: feature push-after-merge, gitrepo coverage — auto-approved (defensive): `push` keeps a rejected porcelain ref line that has no parenthesised reason as `rejected`, `detail` = the summary text or "rejected". Reviewer confirmed the five rules.
+- 2026-12-10: feature push-after-merge, night build — human decided: the night report writes its "Pushed" line from the record (`render_report` has no pusher or trunk name), in the pusher's wording; the trunk is the pushed name that isn't a `feature/*/accepted` tag, and UP_TO_DATE reads "<remote> already has the trunk and its tags". No contract change (rejected: storing the rendered line or the trunk name in `NightRecord`).
