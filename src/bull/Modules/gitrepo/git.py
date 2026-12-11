@@ -33,6 +33,12 @@ def _failure(result: RunResult) -> GitError:
     return GitError(f"`{command}` failed: {detail}")
 
 
+def _raise_on_timeout(result: RunResult, remote: str, timeout: float) -> None:
+    """Raise the push's timeout `GitError` when the runner stopped `result` at its timeout."""
+    if result.returncode == _TIMEOUT_RETURNCODE and "timed out after" in result.stderr:
+        raise GitError(f"push to {remote} timed out after {timeout:g}s")
+
+
 def _parse_porcelain(out: str) -> list[PushedRef]:
     """The ref lines of `git push --porcelain` output, in git's order.
 
@@ -480,15 +486,42 @@ class LiveGit(Git):
         return sorted(line.strip() for line in out.splitlines() if line.strip())
 
     def push_remote(self, root: Path, branch: str) -> str | None:
-        names = self.remotes(root)
         result = self._try(root, "config", "--get", f"branch.{branch}.remote")
         if result.returncode not in (0, 1):  # 1: the key is not set
             raise _failure(result)
         configured = result.stdout.strip() if result.returncode == 0 else ""
-        # "." means the branch tracks a local branch: no remote of its own.
-        if configured and configured != "." and configured in names:
+        # Used as it is (a remote name or a URL, listed or not): git reports an
+        # unknown one when the push runs. "." means the branch tracks a local
+        # branch: no remote of its own.
+        if configured and configured != ".":
             return configured
-        return "origin" if "origin" in names else None
+        return "origin" if "origin" in self.remotes(root) else None
+
+    def _push_env(self, root: Path, remote: str, timeout: float) -> dict[str, str]:
+        """The environment for a push that never waits for a password or a passphrase.
+
+        `GIT_TERMINAL_PROMPT=0` always. `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`
+        only when no ssh is chosen already: `GIT_SSH_COMMAND` (passed on as it
+        is), `GIT_SSH` or the repo's `core.sshCommand`. The config lookup is part
+        of the push: it shares its timeout, exit 1 means unset, and any other
+        failure is a `GitError`.
+        """
+        env = {"GIT_TERMINAL_PROMPT": "0"}
+        chosen = os.environ.get("GIT_SSH_COMMAND")
+        if chosen:
+            env["GIT_SSH_COMMAND"] = chosen
+            return env
+        if os.environ.get("GIT_SSH"):
+            return env
+        result = self._runner.run(
+            ["git", "config", "--get", "core.sshCommand"], cwd=root, timeout=timeout
+        )
+        _raise_on_timeout(result, remote, timeout)
+        if result.returncode not in (0, 1):  # 1: the key is not set
+            raise _failure(result)
+        if result.returncode == 1 or not result.stdout.strip():
+            env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+        return env
 
     def push(
         self, root: Path, remote: str, refs: Sequence[str], timeout: float
@@ -498,24 +531,16 @@ class LiveGit(Git):
         # Plain `<ref>:<ref>` refspecs and no --force: the remote only ever
         # fast-forwards or gains new refs; anything else comes back rejected.
         refspecs = [f"{ref}:{ref}" for ref in refs]
-        # Never wait for a password or a passphrase: a prompt fails the push instead.
-        env = {
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_SSH_COMMAND": os.environ.get(
-                "GIT_SSH_COMMAND", "ssh -o BatchMode=yes"
-            ),
-        }
+        env = self._push_env(root, remote, timeout)
+        # --atomic: the remote takes every ref or none, so a rejected branch
+        # never leaves its tags pushed on their own.
         result = self._runner.run(
-            ["git", "push", "--porcelain", remote, *refspecs],
+            ["git", "push", "--porcelain", "--atomic", remote, *refspecs],
             cwd=root,
             env=env,
             timeout=timeout,
         )
-        if (
-            result.returncode == _TIMEOUT_RETURNCODE
-            and "timed out after" in result.stderr
-        ):
-            raise GitError(f"push to {remote} timed out after {timeout:g}s")
+        _raise_on_timeout(result, remote, timeout)
         pushed = _parse_porcelain(result.stdout)
         if result.returncode != 0 and not pushed:
             raise _failure(result)

@@ -250,8 +250,9 @@ class MockGit(Git):
 
     def push_remote(self, root: Path, branch: str) -> str | None:
         self.calls.append(("push_remote", (root, branch)))
+        # A configured remote (name or URL) is used as it is; "." means none.
         remote = self.upstream.get(branch)
-        if remote is not None and remote in self.remote_names:
+        if remote and remote != ".":
             return remote
         return "origin" if "origin" in self.remote_names else None
 

@@ -381,10 +381,24 @@ def test_mock_push_remote_falls_back_to_origin() -> None:
     assert git.push_remote(ROOT, "main") == "origin"
 
 
-def test_mock_push_remote_ignores_a_configured_remote_that_is_not_listed() -> None:
+def test_mock_push_remote_uses_a_configured_remote_that_is_not_listed() -> None:
     git = MockGit()
     git.upstream["main"] = "gone"
+    assert git.push_remote(ROOT, "main") == "gone"
+
+
+def test_mock_push_remote_uses_a_configured_url_as_it_is() -> None:
+    git = MockGit()
+    git.upstream["main"] = "https://example.com/r.git"
+    assert git.push_remote(ROOT, "main") == "https://example.com/r.git"
+
+
+def test_mock_push_remote_dot_falls_back_to_origin() -> None:
+    git = MockGit()
+    git.upstream["main"] = "."
     assert git.push_remote(ROOT, "main") == "origin"
+    git.remote_names = []
+    assert git.push_remote(ROOT, "main") is None
 
 
 def test_mock_push_remote_is_none_without_origin_or_upstream() -> None:

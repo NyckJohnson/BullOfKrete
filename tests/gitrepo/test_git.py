@@ -1593,6 +1593,29 @@ def _scripted(stdout: str = "", returncode: int = 0, stderr: str = "") -> MockRu
     return runner
 
 
+class _SshRunner(MockRunner):
+    """Scripts the push result and the `core.sshCommand` lookup."""
+
+    def __init__(self, ssh_rc: int = 1, ssh_out: str = "", ssh_err: str = "") -> None:
+        super().__init__()
+        self.ssh = (ssh_rc, ssh_out, ssh_err)
+        self.results["git"] = RunResult(
+            argv=("git", "push"),
+            returncode=0,
+            stdout="*\trefs/heads/main:refs/heads/main\t[new branch]\n",
+            stderr="",
+            seconds=0.0,
+        )
+
+    def run(self, argv, cwd, env=None, timeout=None):  # type: ignore[no-untyped-def]
+        if "config" in argv:
+            rc, out, err = self.ssh
+            return RunResult(
+                argv=tuple(argv), returncode=rc, stdout=out, stderr=err, seconds=0.0
+            )
+        return super().run(argv, cwd, env, timeout)
+
+
 def _push_call(runner: MockRunner) -> tuple[tuple[str, ...], Path, object, object]:
     calls = [c for c in runner.calls if c[0] == "run" and "push" in c[1][0]]
     assert len(calls) == 1
@@ -1634,12 +1657,20 @@ def test_push_remote_dot_falls_back_to_origin(
     assert git.push_remote(repo, "main") == "origin"
 
 
-def test_push_remote_unlisted_configured_remote_falls_back_to_origin(
+def test_push_remote_unlisted_configured_remote_is_used_as_it_is(
     git: LiveGit, repo: Path, tmp_path: Path
 ) -> None:
     sh(repo, "remote", "add", "origin", str(tmp_path / "o"))
     sh(repo, "config", "branch.main.remote", "ghost")
-    assert git.push_remote(repo, "main") == "origin"
+    assert git.push_remote(repo, "main") == "ghost"
+
+
+@pytest.mark.parametrize("value", ["/some/path.git", "https://example.com/r.git"])
+def test_push_remote_configured_url_is_used_as_it_is(
+    git: LiveGit, repo: Path, value: str
+) -> None:
+    sh(repo, "config", "branch.main.remote", value)
+    assert git.push_remote(repo, "main") == value
 
 
 def test_push_remote_is_origin_when_the_branch_has_no_setting(
@@ -1769,6 +1800,7 @@ def test_push_builds_porcelain_command_with_one_plain_refspec_per_ref() -> None:
     argv, cwd, _env, _timeout = _push_call(runner)
     assert argv[0] == "git"
     assert "--porcelain" in argv
+    assert "--atomic" in argv
     idx = argv.index("origin")
     assert argv[idx + 1 :] == (
         "refs/heads/main:refs/heads/main",
@@ -1788,7 +1820,8 @@ def test_push_disables_terminal_prompts_and_sets_batch_mode_ssh(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
-    runner = _scripted("*\trefs/heads/main:refs/heads/main\t[new branch]\n")
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    runner = _SshRunner()
     LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
     env = _push_call(runner)[2]
     assert isinstance(env, dict)
@@ -1800,12 +1833,82 @@ def test_push_keeps_an_ssh_command_already_set_in_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i /my/key")
-    runner = _scripted("*\trefs/heads/main:refs/heads/main\t[new branch]\n")
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    runner = _SshRunner()
     LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
     env = _push_call(runner)[2]
     assert isinstance(env, dict)
     assert env["GIT_SSH_COMMAND"] == "ssh -i /my/key"
     assert env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_push_does_not_set_batch_mode_when_git_ssh_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.setenv("GIT_SSH", "/usr/bin/my-ssh")
+    runner = _SshRunner()
+    LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
+    env = _push_call(runner)[2]
+    assert isinstance(env, dict)
+    assert "GIT_SSH_COMMAND" not in env or env["GIT_SSH_COMMAND"] != (
+        "ssh -o BatchMode=yes"
+    )
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_push_does_not_set_batch_mode_when_core_ssh_command_is_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    runner = _SshRunner(ssh_rc=0, ssh_out="ssh -i /cfg/key\n")
+    LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
+    env = _push_call(runner)[2]
+    assert isinstance(env, dict)
+    assert "GIT_SSH_COMMAND" not in env or env["GIT_SSH_COMMAND"] != (
+        "ssh -o BatchMode=yes"
+    )
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_push_core_ssh_command_lookup_failure_raises_git_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    runner = _SshRunner(ssh_rc=128, ssh_err="fatal: bad config line 7\n")
+    with pytest.raises(GitError) as info:
+        LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
+    assert "bad config line 7" in str(info.value)
+
+
+def test_push_rejected_branch_creates_no_tag_on_the_remote(
+    git: LiveGit, repo: Path, tmp_path: Path
+) -> None:
+    bare = _bare(tmp_path)
+    sh(repo, "remote", "add", "origin", str(bare))
+    git.push(repo, "origin", ["refs/heads/main"], 60.0)
+    other = tmp_path / "other"
+    sh(tmp_path, "clone", str(bare), str(other))
+    sh(other, "config", "user.name", "T")
+    sh(other, "config", "user.email", "t@example.com")
+    write(other, "c.txt")
+    sh(other, "add", "-A")
+    sh(other, "commit", "-m", "elsewhere")
+    sh(other, "push", "origin", "main")
+    write(repo, "b.txt")
+    sh(repo, "add", "-A")
+    sh(repo, "commit", "-m", "diverge")
+    sh(repo, "tag", "newtag")
+    result = git.push(repo, "origin", ["refs/heads/main", "refs/tags/newtag"], 60.0)
+    assert {r.ref: r.status for r in result} == {
+        "refs/heads/main": "rejected",
+        "refs/tags/newtag": "rejected",
+    }
+    tag = next(r for r in result if r.ref == "refs/tags/newtag")
+    assert "atomic push failed" in tag.detail
+    assert sh(bare, "tag", "--list", "newtag") == ""
 
 
 def test_push_maps_every_porcelain_flag_in_gits_order() -> None:
