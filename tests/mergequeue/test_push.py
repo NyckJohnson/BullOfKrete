@@ -44,6 +44,26 @@ def push_calls(git: MockGit) -> list[tuple[object, ...]]:
     return [args for name, args in git.calls if name == "push"]
 
 
+def pushed_refs(git: MockGit) -> list[str]:
+    refs = push_calls(git)[0][2]
+    assert isinstance(refs, list)
+    return [str(r) for r in refs]
+
+
+class RemoteFailsGit(MockGit):
+    """MockGit whose push_remote raises a GitError."""
+
+    def push_remote(self, root: Path, branch: str) -> str | None:
+        raise GitError("not a git repository\nsecond line")
+
+
+class TagsFailGit(MockGit):
+    """MockGit whose tags raises a GitError."""
+
+    def tags(self, root: Path, pattern: str = "*") -> list[str]:
+        raise GitError("could not list tags\nsecond line")
+
+
 def result(
     outcome: PushOutcome,
     remote: str | None = "origin",
@@ -99,9 +119,9 @@ def test_push_never_sends_other_tags_or_branches() -> None:
     git.tag_names = ["setup", "feature/a/done", "fixed/x/1", "feature/a/accepted"]
     git.branches = {"main", "other"}
     pusher.push(ROOT)
-    refs = push_calls(git)[0][2]
+    refs = pushed_refs(git)
     assert refs == [TRUNK, "refs/tags/feature/a/accepted"]
-    assert all(not str(r).startswith("+") for r in refs)  # type: ignore[arg-type]
+    assert all(not str(r).startswith("+") for r in refs)
 
 
 def test_push_uses_the_refs_trunk_name() -> None:
@@ -109,7 +129,7 @@ def test_push_uses_the_refs_trunk_name() -> None:
     refs.trunk_name = "trunk"
     git.remote_names = ["origin"]
     pusher.push(ROOT)
-    assert push_calls(git)[0][2][0] == "refs/heads/trunk"  # type: ignore[index]
+    assert pushed_refs(git)[0] == "refs/heads/trunk"
 
 
 def test_push_uses_the_trunks_upstream_remote() -> None:
@@ -236,3 +256,37 @@ def test_render_failed_joins_details_and_states_what_stays_local(
         f"push to origin failed: {joined}; "
         "the merge and tags stay local, `bull queue push` retries"
     )
+
+
+def test_push_remote_git_error_fails_with_first_line_and_pushes_nothing() -> None:
+    git = RemoteFailsGit()
+    pusher = LiveTrunkPusher(git, PushSettings(True), MockRefs())
+    out = pusher.push(ROOT)
+    assert out.outcome is PushOutcome.FAILED
+    assert out.remote is None
+    assert out.detail == ("not a git repository",)
+    assert push_calls(git) == []
+
+
+def test_tags_git_error_fails_with_first_line_and_pushes_nothing() -> None:
+    git = TagsFailGit()
+    pusher = LiveTrunkPusher(git, PushSettings(True), MockRefs())
+    out = pusher.push(ROOT)
+    assert out.outcome is PushOutcome.FAILED
+    assert out.remote in (None, "origin")
+    assert out.detail == ("could not list tags",)
+    assert push_calls(git) == []
+
+
+def test_render_pushed_uses_the_refs_trunk_name() -> None:
+    pusher, _, refs, _ = make()
+    refs.trunk_name = "trunk"
+    out = result(PushOutcome.PUSHED, refs=("trunk", "feature/a/accepted"))
+    assert pusher.render(out) == "pushed trunk and 1 tag(s) to origin"
+
+
+def test_render_up_to_date_uses_the_refs_trunk_name() -> None:
+    pusher, _, refs, _ = make()
+    refs.trunk_name = "trunk"
+    out = result(PushOutcome.UP_TO_DATE)
+    assert pusher.render(out) == "origin already has trunk and its tags"
