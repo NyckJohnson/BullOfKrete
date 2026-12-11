@@ -1849,8 +1849,20 @@ def test_push_timeout_raises_git_error_naming_remote_and_seconds() -> None:
 
 
 def test_push_remote_config_failure_raises_git_error_with_stderr() -> None:
+    class ConfigFails(MockRunner):
+        def run(self, argv, cwd, env=None, timeout=None):  # type: ignore[no-untyped-def]
+            if "config" in argv:
+                return RunResult(
+                    argv=tuple(argv),
+                    returncode=128,
+                    stdout="",
+                    stderr="fatal: bad config line 3\n",
+                    seconds=0.0,
+                )
+            return super().run(argv, cwd, env, timeout)
+
     with pytest.raises(GitError) as info:
-        failing_git(128, "fatal: bad config line 3\n").push_remote(Path("/x"), "main")
+        LiveGit(ConfigFails()).push_remote(Path("/x"), "main")
     assert "bad config line 3" in str(info.value)
 
 
