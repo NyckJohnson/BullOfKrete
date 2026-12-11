@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from bull.Modules.coverage.Contracts import CoverageReport, CoverageTriage, Exemption
-from bull.Modules.gates.Contracts import GateRequest, GateRun, StepResult, Verdict
+from bull.Modules.gates.Contracts import (
+    GateMode,
+    GateRequest,
+    GateRun,
+    StepResult,
+    Verdict,
+)
 
 _MARKS = {Verdict.PASS: "✓", Verdict.FAIL: "✗", Verdict.ABORTED: "!"}
 _DEFAULT_COMMENT = "#"
@@ -33,7 +39,12 @@ def render(run: GateRun, triage: CoverageTriage, comments: Mapping[str, str]) ->
     for part, ids in run.failed_ids.items():
         lines.append(f"failed tests ({part}):")
         lines.extend(ids)
-    lines.append(f"{run.tests_run} tests run")
+    # A journeys run whose runner reported no count would read "0 tests run",
+    # which looks like nothing ran; say plainly that the count is missing.
+    if run.request.mode is GateMode.JOURNEYS and run.tests_run == 0:
+        lines.append("journey tests not counted")
+    else:
+        lines.append(f"{run.tests_run} tests run")
     if run.recorded:
         lines.append("recorded")
         if run.note:
