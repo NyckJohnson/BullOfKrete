@@ -20,7 +20,8 @@ discuss → outline → setup → skeleton → prototype → modules → verify
 6. **Modules**: one module at a time. Tests are written from the spec first, then the code, then
    gates, review and coverage triage, then a merge.
 7. **Verify**: one end-to-end test per user journey, a whole-app review, your own hands-on test, and
-   acceptance.
+   acceptance. A problem found here goes back to the unit that owns it on its own fix branch, and
+   runs through the same test-first loop before verify continues.
 
 After acceptance, `/bull:feature` adds features through the same stages on their own branch (see
 [Adding features](#adding-features)). `/bull:adopt` brings an existing app under bull, one module at
@@ -66,6 +67,29 @@ branch. When you accept it, its branch joins the **merge queue** rather than mer
 so the next feature can start. `bull queue` lists the waiting branches, and `bull queue run` merges
 each one onto the trunk, running the full test suite first. A branch that fails stays queued, the
 trunk is left untouched, and `bull queue fix <slug>` reopens it.
+
+To step away from a feature without losing your place, `bull feature park` stashes its work and
+returns to the trunk, so you can run the merge queue or start something else.
+`bull feature unpark` brings it back where you left it. A feature you abandoned can be picked up
+again with `bull feature resume <slug>`.
+
+### Night run
+
+On macOS, `bull queue schedule on` opts an app into a nightly run of the merge queue (the
+`night.hour` setting picks the hour; it uses launchd). The night works in its own worktree and
+never touches your app folder. When a branch fails, a headless Claude Code session tries to fix it
+the usual way, within `night.max_fixes`. Anything that needs a decision is left for you as a
+question. In the morning, the session start summarizes what merged, what was fixed and what waits
+for you; `bull night report` shows it, and `bull night seen` clears it.
+
+## Tweaking the look
+
+`/bull:tweak` makes quick, look-only changes in rounds: you ask for a change, a subagent edits only
+the stack's view and style files, and you try it, with no gates in between. `bull tweak undo` and
+`restart` roll rounds back. When you're happy, `bull tweak accept` sends the touched units back
+through the tested loop. Tweaks run at the prototype stage, at verify, or, once the app is
+accepted, as a short feature of their own (`bull tweak start "<Title>"`). Stacks with no views
+(`python_cli`, `python_service`) have no tweaks.
 
 ## Development
 
