@@ -2009,3 +2009,85 @@ def test_app_ops_prepare_checkout_delegates_to_the_stack_and_returns_its_items(
 
     assert items == ops.prepared
     assert ops.calls == [("prepare_checkout", (app, "web"))]
+
+
+# --- feature push-after-merge -----------------------------------------------------------
+
+
+def _push_app(root: Path, enabled: bool | None) -> Path:
+    app = _folder(root, _APP_STATUS)
+    text = "format = 1\n"
+    if enabled is not None:
+        text += f"[push]\nenabled = {'true' if enabled else 'false'}\n"
+    (app / ".bull" / "config.toml").write_text(text, encoding="utf-8")
+    return app
+
+
+def test_queue_push_is_registered(capsys: pytest.CaptureFixture[str]) -> None:
+    parser = argparse.ArgumentParser(prog="bull")
+    commands = parser.add_subparsers(dest="command")
+    wiring.get_wiring().register_commands(commands)
+
+    with pytest.raises(SystemExit) as raised:
+        parser.parse_args(["queue", "push", "--help"])
+
+    assert raised.value.code == 0
+    assert capsys.readouterr().out != ""
+
+
+@pytest.mark.parametrize(("enabled", "expected"), [(None, False), (True, True)])
+def test_the_merge_queue_pusher_follows_the_apps_push_enabled_setting(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool | None,
+    expected: bool,
+) -> None:
+    app = _push_app(isolated / "app", enabled)
+    monkeypatch.chdir(app)
+    built: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    original = LiveMergeQueue.__init__
+
+    def recording(self: LiveMergeQueue, *args: object, **kwargs: object) -> None:
+        built.append((args, kwargs))
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(LiveMergeQueue, "__init__", recording)
+    wiring.get_wiring()._queue()
+
+    pushers = [v for v in _all_args(*built[0]) if hasattr(v, "enabled")]
+    assert len(pushers) == 1
+    assert pushers[0].enabled() is expected  # type: ignore[attr-defined]  # duck-typed pusher
+
+
+def test_the_night_gets_a_pusher_for_each_app_with_that_apps_settings(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on = _push_app(isolated / "on", True)
+    off = _push_app(isolated / "off", None)
+    monkeypatch.chdir(on)
+    built, _ = _patch_night(monkeypatch)
+
+    main(["night"])
+
+    pusher_for = built[0][1]["pusher_for"]
+    assert callable(pusher_for)
+    assert pusher_for(on).enabled() is True  # type: ignore[operator]  # taken from kwargs
+    assert pusher_for(off).enabled() is False  # type: ignore[operator]  # taken from kwargs
+
+
+def test_queue_push_without_a_remote_says_not_pushed_and_succeeds(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _push_app(isolated / "app", None)
+    _git(app, "init", "-q", "-b", "main")
+    _git(app, "add", "-A")
+    _git(app, "commit", "-q", "-m", "start")
+    monkeypatch.chdir(app)
+    monkeypatch.delenv("BULL_QUEUE_LOCK", raising=False)
+
+    code = main(["queue", "push"])
+
+    assert code == 0
+    assert "not pushed: no remote" in capsys.readouterr().out
