@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from bull.Modules.foundation.Contracts import FileFormatError, Files
+from bull.Modules.mergequeue.Contracts import PushOutcome, PushResult
 from bull.Modules.night.Contracts import (
     AfterMerge,
     Merged,
@@ -80,6 +81,10 @@ def read_record(files: Files, path: Path) -> NightRecord:
         worktree_kept=obj.opt("worktree_kept", lambda o, k: Path(o.str_(k))),
         after_merge=obj.opt("after_merge", lambda o, k: _read_after_merge(o.obj(k))),
         set_aside=obj.opt("set_aside", lambda o, k: _read_feature(o.obj(k))),
+        # feature push-after-merge: older records have no `push` (missing → None)
+        push=obj.opt("push", lambda o, k: _read_push(o.obj(k)))
+        if obj.has("push")
+        else None,
     )
 
 
@@ -130,6 +135,14 @@ def _to_json(r: NightRecord) -> dict[str, object]:
             "output": r.after_merge.output,
         },
         "set_aside": None if r.set_aside is None else _feature_to_json(r.set_aside),
+        "push": None
+        if r.push is None
+        else {
+            "outcome": r.push.outcome.value,
+            "remote": r.push.remote,
+            "refs": list(r.push.refs),
+            "detail": list(r.push.detail),
+        },
     }
 
 
@@ -264,6 +277,20 @@ def _read_session(o: _Obj) -> SessionRun:
 def _read_after_merge(o: _Obj) -> AfterMerge:
     return AfterMerge(
         argv=o.strs("argv"), exit_code=o.int_("exit_code"), output=o.str_("output")
+    )
+
+
+def _read_push(o: _Obj) -> PushResult:
+    text = o.str_("outcome")
+    try:
+        outcome = PushOutcome(text)
+    except ValueError as e:
+        raise o.bad("outcome", f"is not a known value: {text!r}") from e
+    return PushResult(
+        outcome=outcome,
+        remote=o.opt("remote", lambda o2, k: o2.str_(k)),
+        refs=o.strs("refs"),
+        detail=o.strs("detail"),
     )
 
 
