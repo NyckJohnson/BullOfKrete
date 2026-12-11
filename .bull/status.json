@@ -628,7 +628,7 @@
         "not_in_spec": 0,
         "time": "2026-11-24T00:55:09.583458Z"
       },
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -659,7 +659,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -670,7 +670,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
