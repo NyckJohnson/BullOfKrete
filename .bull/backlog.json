@@ -112,7 +112,7 @@
       "brief": "docs/features/push-after-merge.md",
       "description": "push the trunk and new tags to the remote after merges, with version bumping and README updates; details to discuss",
       "slug": "push-after-merge",
-      "state": "queued",
+      "state": "active",
       "title": "Push after merge"
     },
     {
