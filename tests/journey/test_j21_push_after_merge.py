@@ -93,7 +93,7 @@ def test_queue_run_pushes_the_trunk_and_the_accepted_tag(
 
     done = bull_ok(bull, "queue", "run", cwd=app)
 
-    assert "pushed main and 1 tag(s) to origin" in done.stdout
+    assert "pushed main and 1 tag to origin" in done.stdout
     assert _tag_exists(app, env, TAG)
     assert git_out(origin, env, "rev-parse", "main") == git_out(
         app, env, "rev-parse", "main"
@@ -155,7 +155,7 @@ def test_the_night_run_pushes_the_trunk_and_both_tags(
     lines = _report(app).splitlines()
     assert "## Pushed" in lines, _report(app)
     pushed = " ".join(lines[lines.index("## Pushed") + 1 :]).split("## ")[0]
-    assert "origin" in pushed and "main" in pushed and "2 tag(s)" in pushed, pushed
+    assert "origin" in pushed and "main" in pushed and "2 tags" in pushed, pushed
     assert git_out(origin, env, "rev-parse", "main") == git_out(
         app, env, "rev-parse", "main"
     )
