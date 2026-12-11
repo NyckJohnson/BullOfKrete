@@ -1846,3 +1846,21 @@ def test_push_timeout_raises_git_error_naming_remote_and_seconds() -> None:
     with pytest.raises(GitError) as info:
         LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/main"], 5.0)
     assert "push to origin timed out after 5" in str(info.value)
+
+
+def test_push_remote_config_failure_raises_git_error_with_stderr() -> None:
+    with pytest.raises(GitError) as info:
+        failing_git(128, "fatal: bad config line 3\n").push_remote(Path("/x"), "main")
+    assert "bad config line 3" in str(info.value)
+
+
+def test_push_rejected_without_reason_uses_the_summary_as_detail() -> None:
+    runner = _scripted("!\trefs/heads/e:refs/heads/e\t[rejected]\nDone\n", returncode=1)
+    result = LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/e"], 5.0)
+    assert result == [PushedRef("refs/heads/e", "rejected", "[rejected]")]
+
+
+def test_push_rejected_with_empty_summary_has_detail_rejected() -> None:
+    runner = _scripted("!\trefs/heads/e:refs/heads/e\t\nDone\n", returncode=1)
+    result = LiveGit(runner).push(Path("/x"), "origin", ["refs/heads/e"], 5.0)
+    assert result == [PushedRef("refs/heads/e", "rejected", "rejected")]
