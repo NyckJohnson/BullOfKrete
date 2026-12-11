@@ -304,7 +304,7 @@
       "brief": "docs/features/journey-gate-test-count.md",
       "description": "bull gates --journeys prints '0 tests run' although it runs and passes every journey test (seen on python_cli, 42 tests); pass/fail is right, only the count shown is wrong",
       "slug": "journey-gate-test-count",
-      "state": "queued",
+      "state": "dropped",
       "title": "Journey gate test count"
     },
     {
