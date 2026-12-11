@@ -41,6 +41,27 @@ MODULE_STEPS = [
 ]
 
 
+class PathReaders(MockStackReaders):
+    """Test results differ for the part's results folder and its `journeys` subfolder."""
+
+    def __init__(self, tests: RunSummary | None, journeys: RunSummary | None) -> None:
+        super().__init__()
+        self.tests = tests
+        self.journeys = journeys
+
+    def test_results(self, results: Path) -> RunSummary | None:
+        self.calls.append(("test_results", (results,)))
+        return self.journeys if results.name == "journeys" else self.tests
+
+
+def with_readers(
+    rig: Rig, stack: str, tests: RunSummary | None, journeys: RunSummary | None
+) -> PathReaders:
+    readers = PathReaders(tests, journeys)
+    rig.registry.stacks[stack] = replace(rig.registry.stacks[stack], readers=readers)
+    return readers
+
+
 def two_parts(tmp_path: Path, **kwargs: object) -> Rig:
     """Parts `web` (journeys) and `api` (no journeys), listed web first on purpose."""
     return make_rig(
@@ -457,6 +478,7 @@ def test_all_mode_sums_tests_and_reports_failed_ids_per_part(tmp_path: Path) -> 
     rig = two_parts(tmp_path)
     rig.registry.stacks["apistack"].readers.run = RunSummary(count=5, failed=())  # type: ignore[attr-defined]
     rig.registry.stacks["webstack"].readers.run = RunSummary(count=7, failed=("t::x",))  # type: ignore[attr-defined]
+    with_readers(rig, "webstack", RunSummary(count=7, failed=("t::x",)), None)
     rig.runner.set("build-test", part="web", code=1)
     run = rig.run(GateMode.ALL)
     assert run.tests_run == 12
@@ -518,6 +540,106 @@ def test_journeys_get_the_part_its_stack_and_providers(tmp_path: Path) -> None:
     assert cli_call["results"] == rig.results("cli")
     assert [p.part.name for p in cli_call["providers"]] == ["web"]  # type: ignore[attr-defined]
     assert by_part["web"]["providers"] == []
+
+
+def test_journeys_mode_counts_the_journey_tests_from_the_results_folder(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig(tmp_path)
+    readers = with_readers(
+        rig, "fixture", RunSummary(count=99, failed=()), RunSummary(count=6, failed=())
+    )
+    run = rig.run(GateMode.JOURNEYS)
+    assert run.tests_run == 6
+    assert ("test_results", (rig.results("app") / "journeys",)) in readers.calls
+
+
+def test_all_mode_adds_the_journey_count_to_the_build_test_count(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig(tmp_path)
+    with_readers(
+        rig, "fixture", RunSummary(count=10, failed=()), RunSummary(count=4, failed=())
+    )
+    run = rig.run(GateMode.ALL)
+    assert run.tests_run == 14
+
+
+def test_journeys_mode_without_a_journey_count_counts_no_tests(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig(tmp_path)
+    with_readers(rig, "fixture", RunSummary(count=99, failed=()), None)
+    run = rig.run(GateMode.JOURNEYS)
+    assert run.tests_run == 0
+
+
+def test_all_mode_without_a_journey_count_keeps_the_build_test_count(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig(tmp_path)
+    with_readers(rig, "fixture", RunSummary(count=10, failed=()), None)
+    run = rig.run(GateMode.ALL)
+    assert run.tests_run == 10
+
+
+def test_a_stale_journeys_results_folder_is_removed_before_the_journeys_step(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig(tmp_path)
+    journeys_dir = rig.results("app") / "journeys"
+    journeys_dir.mkdir(parents=True)
+    (journeys_dir / "junit.xml").write_text("stale")
+    seen: list[list[str]] = []
+    original = rig.journeys.run
+
+    def spy(*args: object, **kwargs: object) -> StepResult:
+        seen.append([p.name for p in journeys_dir.glob("*")])
+        return original(*args, **kwargs)  # type: ignore[arg-type]
+
+    rig.journeys.run = spy  # type: ignore[method-assign]
+    rig.run(GateMode.JOURNEYS)
+    assert seen == [[]]
+
+
+def test_journeys_that_leave_no_results_are_not_counted_from_a_stale_folder(
+    tmp_path: Path,
+) -> None:
+    class FolderReaders(MockStackReaders):
+        def test_results(self, results: Path) -> RunSummary | None:
+            if results.name == "journeys":
+                found = list(results.glob("*")) if results.exists() else []
+                return RunSummary(count=5, failed=()) if found else None
+            return RunSummary(count=0, failed=())
+
+    rig = make_rig(tmp_path)
+    rig.registry.stacks["fixture"] = replace(
+        rig.registry.stacks["fixture"], readers=FolderReaders()
+    )
+    stale = rig.results("app") / "journeys"
+    stale.mkdir(parents=True)
+    (stale / "junit.xml").write_text("stale")
+    run = rig.run(GateMode.JOURNEYS)
+    assert run.tests_run == 0
+
+
+def test_failed_journey_ids_are_not_written_to_the_failed_list(
+    tmp_path: Path,
+) -> None:
+    rig = make_rig(tmp_path)
+    with_readers(
+        rig,
+        "fixture",
+        RunSummary(count=3, failed=()),
+        RunSummary(count=2, failed=("j::one",)),
+    )
+    run = rig.run(GateMode.JOURNEYS)
+    assert run.failed_ids == {}
+    failed_txt = rig.results("app") / "failed.txt"
+    assert not failed_txt.exists() or "j::one" not in failed_txt.read_text()
+    run = rig.run(GateMode.ALL)
+    assert run.failed_ids == {}
+    assert "j::one" not in (rig.results("app") / "failed.txt").read_text()
 
 
 def test_a_failing_journey_fails_the_run(tmp_path: Path) -> None:
