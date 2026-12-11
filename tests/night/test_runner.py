@@ -17,6 +17,7 @@ import pytest
 from bull.Modules.foundation.Contracts import BullError, FileFormatError
 from bull.Modules.gitrepo.Contracts import GitError, Worktree
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA
+from bull.Modules.mergequeue.Contracts import PushOutcome, PushResult
 from bull.Modules.night.Contracts import (
     Merged,
     NightOutcome,
@@ -696,6 +697,112 @@ def test_the_trunk_is_the_apps_base_branch(rig: Rig) -> None:
     record = rig.run()
     assert record.main_moved is True
     assert [c[1:] for c in rig.called("fast_forward")] == [("trunk", NIGHT)]
+
+
+# step 9 (feature push-after-merge): the push
+
+
+def test_a_moved_trunk_is_pushed_once_from_the_app_root_and_the_result_recorded(
+    rig: Rig,
+) -> None:
+    pusher = rig.with_pusher()
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.main_moved is True
+    assert rig.pusher_roots == [rig.app]
+    assert [c for c in pusher.calls if c[0] == "push"] == [("push", (rig.app,))]
+    assert record.push == pusher.result
+    assert rig.on_disk().push == pusher.result
+
+
+def test_the_push_comes_after_the_tags_and_before_after_merge(rig: Rig) -> None:
+    rig.settings[rig.app].values["night.after_merge"] = AFTER
+    pusher = rig.with_pusher()
+    merged_alpha(rig)
+    rig.run()
+    assert pusher.tags_at_push == ["feature/alpha/accepted"]
+    assert pusher.after_merge_runs_at_push == 0
+    assert len(rig.runner.other) == 1
+
+
+def test_a_failed_push_is_recorded_and_changes_neither_outcome_nor_the_merge(
+    rig: Rig,
+) -> None:
+    pusher = rig.with_pusher()
+    pusher.result = PushResult(PushOutcome.FAILED, "origin", (), ("rejected",))
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.push == pusher.result
+    assert record.outcome is NightOutcome.RAN
+    assert record.main_moved is True
+    assert rig.git.heads["main"] == SHA1
+    assert "feature/alpha/accepted" in rig.git.tag_names
+
+
+def test_after_merge_still_runs_when_the_push_failed(rig: Rig) -> None:
+    rig.settings[rig.app].values["night.after_merge"] = AFTER
+    pusher = rig.with_pusher()
+    pusher.result = PushResult(PushOutcome.FAILED, "origin", (), ("rejected",))
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.after_merge is not None
+    assert record.after_merge.exit_code == 0
+
+
+@pytest.mark.parametrize(
+    "outcome", [PushOutcome.UP_TO_DATE, PushOutcome.NO_REMOTE, PushOutcome.PUSHED]
+)
+def test_any_push_result_is_stored_as_given(rig: Rig, outcome: PushOutcome) -> None:
+    pusher = rig.with_pusher()
+    pusher.result = PushResult(outcome, None, (), ())
+    merged_alpha(rig)
+    assert rig.run().push == pusher.result
+
+
+def test_a_disabled_pusher_pushes_nothing(rig: Rig) -> None:
+    pusher = rig.with_pusher()
+    pusher.is_enabled = False
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.main_moved is True
+    assert record.push is None
+    assert [c for c in pusher.calls if c[0] == "push"] == []
+
+
+def test_without_a_pusher_the_night_never_pushes(rig: Rig) -> None:
+    merged_alpha(rig)
+    record = rig.run()
+    assert record.main_moved is True
+    assert record.push is None
+
+
+@pytest.mark.parametrize("case", ["ancestor", "dirty", "working", "where-it-started"])
+def test_a_trunk_that_did_not_move_is_not_pushed(rig: Rig, case: str) -> None:
+    pusher = rig.with_pusher()
+    if case == "ancestor":
+        rig.git.ancestor = False
+        merged_alpha(rig)
+    elif case == "dirty":
+        rig.git.clean_paths[rig.app] = False
+        merged_alpha(rig)
+    elif case == "working":
+        rig.sessions[rig.app].state = SessionState(None, Activity.WORKING, None)
+        merged_alpha(rig)
+    else:
+        rig.settings[rig.app].values["night.max_fixes"] = 0
+        failed_night(rig)
+    record = rig.run()
+    assert record.main_moved is False
+    assert record.push is None
+    assert [c for c in pusher.calls if c[0] == "push"] == []
+
+
+def test_an_empty_queue_is_not_pushed(rig: Rig) -> None:
+    pusher = rig.with_pusher()
+    rig.set_queue([])
+    record = rig.run()
+    assert record.push is None
+    assert [c for c in pusher.calls if c[0] == "push"] == []
 
 
 # step 10: after_merge

@@ -23,6 +23,8 @@ from bull.Modules.mergequeue.Contracts import (
     EntryResult,
     FixResult,
     Outcome,
+    PushOutcome,
+    PushResult,
     QueueRun,
 )
 from bull.Modules.night.Contracts import (
@@ -164,6 +166,32 @@ def test_night_exits_one_when_an_app_was_missed_or_skipped(
     ]
     code, _ = rig.run()
     assert code == 1
+
+
+def pushed(app: Path, outcome: PushOutcome) -> NightRecord:
+    from dataclasses import replace
+
+    return replace(
+        rec(app, NightOutcome.RAN),
+        push=PushResult(outcome, "origin", ("main",), ("rejected",)),
+    )
+
+
+def test_night_exits_one_when_an_apps_push_failed(rig: Rig, tmp_path: Path) -> None:
+    rig.night.records = [pushed(tmp_path, PushOutcome.FAILED)]
+    code, _ = rig.run()
+    assert code == 1
+
+
+@pytest.mark.parametrize(
+    "outcome", [PushOutcome.PUSHED, PushOutcome.UP_TO_DATE, PushOutcome.NO_REMOTE]
+)
+def test_night_exits_zero_when_the_push_did_not_fail(
+    rig: Rig, tmp_path: Path, outcome: PushOutcome
+) -> None:
+    rig.night.records = [pushed(tmp_path, outcome)]
+    code, _ = rig.run()
+    assert code == 0
 
 
 # --- night report --------------------------------------------------------------------------
