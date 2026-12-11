@@ -194,7 +194,58 @@ def test_push_rejected_ref_fails_with_one_detail_per_rejection() -> None:
         "main (rejected: non-fast-forward)",
         "feature/b/accepted (rejected: already exists)",
     )
-    assert out.refs == ("feature/a/accepted",)
+    assert out.refs == ()
+
+
+def test_push_failure_leaves_out_refs_rejected_only_by_the_atomic_push() -> None:
+    pusher, git, _, _ = make()
+    git.tag_names = ["feature/a/accepted", "feature/b/accepted"]
+    git.pushed = [
+        PushedRef(TRUNK, "rejected", "non-fast-forward"),
+        PushedRef("refs/tags/feature/a/accepted", "rejected", "atomic push failed"),
+        PushedRef("refs/tags/feature/b/accepted", "new", ""),
+    ]
+    out = pusher.push(ROOT)
+    assert out.outcome is PushOutcome.FAILED
+    assert out.detail == ("main (rejected: non-fast-forward)",)
+    assert out.refs == ()
+
+
+def test_push_failure_lists_all_when_every_rejection_is_atomic_push_failed() -> None:
+    pusher, git, _, _ = make()
+    git.tag_names = ["feature/a/accepted"]
+    git.pushed = [
+        PushedRef(TRUNK, "rejected", "atomic push failed"),
+        PushedRef("refs/tags/feature/a/accepted", "rejected", "atomic push failed"),
+    ]
+    out = pusher.push(ROOT)
+    assert out.outcome is PushOutcome.FAILED
+    assert out.detail == (
+        "main (rejected: atomic push failed)",
+        "feature/a/accepted (rejected: atomic push failed)",
+    )
+    assert out.refs == ()
+
+
+def test_render_failed_without_a_remote_says_the_remote() -> None:
+    pusher, _, _, _ = make()
+    out = result(PushOutcome.FAILED, remote=None, detail=("not a git repository",))
+    assert pusher.render(out) == (
+        "push to the remote failed: not a git repository; "
+        "the merge and tags stay local, `bull queue push` retries"
+    )
+
+
+def test_render_pushed_main_and_one_tag() -> None:
+    pusher, _, _, _ = make()
+    out = result(PushOutcome.PUSHED, refs=("main", "feature/a/accepted"))
+    assert pusher.render(out) == "pushed main and 1 tag to origin"
+
+
+def test_render_pushed_only_three_tags() -> None:
+    pusher, _, _, _ = make()
+    out = result(PushOutcome.PUSHED, refs=("a/accepted", "b/accepted", "c/accepted"))
+    assert pusher.render(out) == "pushed 3 tags to origin"
 
 
 def test_push_reports_names_without_a_ref_prefix_unchanged() -> None:
@@ -207,7 +258,7 @@ def test_push_reports_names_without_a_ref_prefix_unchanged() -> None:
     ]
     out = pusher.push(ROOT)
     assert out.outcome is PushOutcome.FAILED
-    assert out.refs == ("main", "feature/a/accepted")
+    assert out.refs == ()
     assert out.detail == ("v1 (rejected: already exists)",)
 
 
@@ -226,7 +277,7 @@ def test_render_pushed_with_trunk_and_tags() -> None:
     out = result(
         PushOutcome.PUSHED, refs=("main", "feature/a/accepted", "feature/b/accepted")
     )
-    assert pusher.render(out) == "pushed main and 2 tag(s) to origin"
+    assert pusher.render(out) == "pushed main and 2 tags to origin"
 
 
 def test_render_pushed_trunk_only() -> None:
@@ -238,7 +289,7 @@ def test_render_pushed_trunk_only() -> None:
 def test_render_pushed_tags_only() -> None:
     pusher, _, _, _ = make()
     out = result(PushOutcome.PUSHED, refs=("feature/a/accepted",))
-    assert pusher.render(out) == "pushed 1 tag(s) to origin"
+    assert pusher.render(out) == "pushed 1 tag to origin"
 
 
 def test_render_up_to_date() -> None:
@@ -296,7 +347,7 @@ def test_render_pushed_uses_the_refs_trunk_name() -> None:
     pusher, _, refs, _ = make()
     refs.trunk_name = "trunk"
     out = result(PushOutcome.PUSHED, refs=("trunk", "feature/a/accepted"))
-    assert pusher.render(out) == "pushed trunk and 1 tag(s) to origin"
+    assert pusher.render(out) == "pushed trunk and 1 tag to origin"
 
 
 def test_render_up_to_date_uses_the_refs_trunk_name() -> None:
