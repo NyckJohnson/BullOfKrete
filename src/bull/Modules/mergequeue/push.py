@@ -41,14 +41,14 @@ class LiveTrunkPusher(TrunkPusher):
         except GitError as error:
             # remote stays None when push_remote itself failed.
             return PushResult(PushOutcome.FAILED, remote, (), (_first_line(error),))
-        went = tuple(_short(p.ref) for p in pushed if p.status in _CHANGED)
-        rejected = tuple(
-            f"{_short(p.ref)} (rejected: {p.detail})"
-            for p in pushed
-            if p.status == "rejected"
-        )
+        rejected = [p for p in pushed if p.status == "rejected"]
         if rejected:
-            return PushResult(PushOutcome.FAILED, remote, went, rejected)
+            # The push is atomic: one rejection means nothing went. Refs git rejected
+            # only because the atomic push failed are noise, unless they are all there is.
+            causes = [p for p in rejected if p.detail != _ATOMIC_FAILED] or rejected
+            detail = tuple(f"{_short(p.ref)} (rejected: {p.detail})" for p in causes)
+            return PushResult(PushOutcome.FAILED, remote, (), detail)
+        went = tuple(_short(p.ref) for p in pushed if p.status in _CHANGED)
         if went:
             return PushResult(PushOutcome.PUSHED, remote, went, ())
         return PushResult(PushOutcome.UP_TO_DATE, remote, (), ())
@@ -56,15 +56,15 @@ class LiveTrunkPusher(TrunkPusher):
     def render(self, result: PushResult) -> str:
         """One line describing `result`, as the memo words it."""
         trunk = self._refs.trunk()
-        remote = result.remote or ""
+        remote = result.remote or "the remote"
         if result.outcome is PushOutcome.PUSHED:
             tags = [ref for ref in result.refs if ref != trunk]
             has_trunk = len(tags) != len(result.refs)
             if has_trunk and tags:
-                return f"pushed {trunk} and {len(tags)} tag(s) to {remote}"
+                return f"pushed {trunk} and {_tags(len(tags))} to {remote}"
             if has_trunk:
                 return f"pushed {trunk} to {remote}"
-            return f"pushed {len(tags)} tag(s) to {remote}"
+            return f"pushed {_tags(len(tags))} to {remote}"
         if result.outcome is PushOutcome.UP_TO_DATE:
             return f"{remote} already has {trunk} and its tags"
         if result.outcome is PushOutcome.NO_REMOTE:
@@ -81,6 +81,12 @@ _TAGS = "refs/tags/"
 _ACCEPTED_TAGS = "feature/*/accepted"
 _TIMEOUT_SECONDS = 120
 _CHANGED = frozenset({"new", "updated"})
+_ATOMIC_FAILED = "atomic push failed"
+
+
+def _tags(count: int) -> str:
+    """ "1 tag" or "<count> tags"."""
+    return "1 tag" if count == 1 else f"{count} tags"
 
 
 def _short(ref: str) -> str:
