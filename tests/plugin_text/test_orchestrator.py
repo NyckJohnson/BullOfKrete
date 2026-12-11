@@ -1368,3 +1368,44 @@ def test_never_list_forbids_each_night_subcommand_outside_a_night(sub: str) -> N
         and "outside a night" in x
         for x in lines
     ), f"no Never line forbids bull night {sub} outside a night"
+
+
+# --- push after merge (feature push-after-merge) -----------------------------------------
+
+
+def test_feature_cycle_says_push_is_opt_in_via_push_enabled() -> None:
+    text = _norm(section(r"feature cycle"))
+    has_all(text, "push.enabled", "off by default", "bull config set push.enabled true")
+
+
+def test_feature_cycle_says_a_moved_trunk_is_pushed_with_accepted_tags_never_forced() -> (
+    None
+):
+    text = _norm(section(r"feature cycle"))
+    has_all(
+        text,
+        "bull queue run",
+        "night run",
+        "moved the trunk",
+        "feature/<slug>/accepted",
+        "remote",
+        "never forced",
+    )
+    in_order(text, "push.enabled", "moved the trunk", "accepted", "never forced")
+
+
+def test_feature_cycle_says_a_failed_push_is_reported_and_queue_push_retries() -> None:
+    text = _norm(section(r"feature cycle"))
+    has_all(
+        text,
+        "failed push is reported",
+        "nothing is undone",
+        "bull queue push",
+        "retries",
+    )
+    in_order(text, "failed push", "nothing is undone", "bull queue push", "retries")
+
+
+def test_night_run_says_the_report_says_whether_the_push_went() -> None:
+    text = _night_paragraph()
+    has_all(text, "report", "push")

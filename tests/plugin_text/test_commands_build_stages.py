@@ -1155,3 +1155,26 @@ def test_feature_decide_step_mentions_resume_for_an_abandoned_item_with_a_branch
         "abandoned" in x and "resume" in x and "branch" in x
         for x in sentences("feature")
     )
+
+
+def test_feature_acceptance_queue_run_also_pushes_when_push_enabled() -> None:
+    in_order(
+        "feature",
+        "bull queue run <slug>",
+        "merges it now",
+        "and pushes it",
+        "push.enabled",
+    )
+
+
+def test_feature_failed_push_tells_the_human_gits_message_and_that_queue_push_retries() -> (
+    None
+):
+    assert any(
+        "push" in x
+        and "fail" in x
+        and "git's message" in x
+        and "bull queue push" in x
+        and "retr" in x
+        for x in sentences("feature")
+    )

@@ -347,7 +347,10 @@ merge queue instead of merging it, so a new feature can start while accepted bra
   `queue/<date>/<slug>` branch from the trunk and runs `bull gates --all` there. On a pass it
   fast-forwards the trunk and tags `feature/<slug>/accepted`. bull merges the bookkeeping files
   (the memo, `.bull/status.json`, `.bull/backlog.json`) itself. `bull queue move`, `remove`, `run`
-  and `fix` run on the trunk with a clean tree.
+  and `fix` run on the trunk with a clean tree. With `push.enabled` on (off by default;
+  `bull config set push.enabled true`), a `bull queue run` or night run that moved the trunk pushes
+  it and its `feature/<slug>/accepted` tags to the remote, never forced. A failed push is reported
+  and nothing is undone; `bull queue push` retries once the cause is fixed.
 - **A failed branch stays queued.** When the gates failed or the merge hit a conflict, the branch
   stays queued and the trunk is untouched. `bull queue fix <slug>` reopens it as the active feature
   at verify. Its fix follows verify's rules; then accept it again.
@@ -358,7 +361,8 @@ worktree, fixes failed branches through `/bull:night`, and leaves a report that 
 shows. When the session start shows an unseen night line, tell the human what the night did before
 anything else. Take its questions to them as **Asking the human** says, and run `bull night seen`
 once they have read it. When the report says the trunk wasn't moved, `bull queue run` on the trunk
-finishes the work. Never run `bull night budget|fix|merge|ask` outside a night.
+finishes the work. The report also says whether the push went. Never run
+`bull night budget|fix|merge|ask` outside a night.
 
 **Tweaks.** A tweak is a quick series of look-only changes: the views and styles the stack's
 `tweak_glob` names. Each round is one change and one commit, with no gates between rounds. Start
