@@ -33,6 +33,10 @@ def test_sample_record_is_a_ran_night_with_merges_and_a_question() -> None:
     assert rec.questions[0].slug == rec.waiting[0].slug
 
 
+def test_sample_record_has_no_push_result() -> None:
+    assert sample_record().push is None
+
+
 def test_sample_record_uses_the_app_given() -> None:
     assert sample_record(Path("/x")).app == Path("/x")
 
