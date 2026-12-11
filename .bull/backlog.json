@@ -2,6 +2,14 @@
   "format": 1,
   "items": [
     {
+      "added": "2026-12-11T01:37:10Z",
+      "brief": "docs/features/releases.md",
+      "description": "version bumps and README updates when the trunk is pushed \u2014 where each stack keeps its version, what decides the bump, and an agent-written README update; split off from push-after-merge (2026-12-10)",
+      "slug": "releases",
+      "state": "queued",
+      "title": "Releases"
+    },
+    {
       "added": "2026-12-10T23:57:52Z",
       "brief": "docs/features/leaner-context.md",
       "description": "cut what the orchestrator loads and reads \u2014 archive old decisions-log entries out of the memo, trim module blocks (old Changes lines, long specs), a way to read one memo section instead of the whole memo, and move adoption/interfaces/night text out of orchestrator.md into the commands that use it",
