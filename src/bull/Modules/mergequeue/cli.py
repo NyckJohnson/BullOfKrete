@@ -15,10 +15,13 @@ from typing import TextIO
 from bull.Modules.mergequeue.Contracts import (
     MergeQueue,
     Outcome,
+    PushOutcome,
+    PushResult,
     QueueEntry,
     QueueRun,
     QueueSchedule,
     ScheduleInfo,
+    TrunkPusher,
 )
 
 _Run = Callable[[argparse.Namespace, TextIO], int]
@@ -30,11 +33,13 @@ def register(
     queue: Callable[[], MergeQueue],
     schedule: Callable[[], QueueSchedule],
     app_root: Callable[[], Path] = Path.cwd,
+    pusher: Callable[[], TrunkPusher] | None = None,
 ) -> None:
     """Add `queue` and its subcommands; the providers are called only when one runs.
 
-    `app_root` gives the app's root folder for `queue schedule on|off` (default: the current
-    folder; the caller passes the app it found, refusing when there is none).
+    `app_root` gives the app's root folder for `queue schedule on|off` and `queue push`
+    (default: the current folder; the caller passes the app it found, refusing when there is
+    none). `queue push` is registered only when `pusher` is given.
     """
     parser = commands.add_parser("queue", help="The merge queue")
     parser.add_argument("--json", action="store_true", help="Print the queue as JSON")
@@ -113,7 +118,8 @@ def register(
         else:
             out.write(provider.render(result))
         merged = all(r.outcome is Outcome.MERGED for r in result.results)
-        return 0 if merged else 1
+        push_failed = result.push is not None and _failed(result.push)
+        return 0 if merged and not push_failed else 1
 
     run = leaf("run", "Test and merge the queued features onto the trunk", run_run)
     run.add_argument("slug", nargs="?", default=None)
@@ -160,6 +166,23 @@ def register(
     sched.add_argument("switch", nargs="?", choices=("on", "off"), default=None)
     sched.add_argument("--json", action="store_true", help="Print the schedule as JSON")
 
+    if pusher is None:
+        return
+    push_provider = pusher
+
+    def run_push(args: argparse.Namespace, out: TextIO) -> int:
+        # By hand, whatever `push.enabled` says; no lock: it pushes refs, not the tree.
+        provider = push_provider()
+        result = provider.push(app_root())
+        if args.json:
+            out.write(json.dumps(_push_json(result), indent=2) + "\n")
+        else:
+            out.write(provider.render(result).rstrip("\n") + "\n")
+        return 1 if _failed(result) else 0
+
+    push = leaf("push", "Push the trunk and the accepted tags to its remote", run_push)
+    push.add_argument("--json", action="store_true", help="Print the push as JSON")
+
 
 def _before_their_base(entries: list[QueueEntry]) -> list[tuple[str, str]]:
     """`(slug, base)` for each entry listed before a base that is still in the queue."""
@@ -182,7 +205,21 @@ def _run_json(run: QueueRun) -> dict[str, object]:
                 "detail": list(r.detail),
             }
             for r in run.results
-        ]
+        ],
+        "push": None if run.push is None else _push_json(run.push),
+    }
+
+
+def _failed(result: PushResult) -> bool:
+    return result.outcome is PushOutcome.FAILED
+
+
+def _push_json(result: PushResult) -> dict[str, object]:
+    return {
+        "outcome": result.outcome.value,
+        "remote": result.remote,
+        "refs": list(result.refs),
+        "detail": list(result.detail),
     }
 
 

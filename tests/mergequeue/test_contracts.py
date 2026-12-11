@@ -18,12 +18,15 @@ from bull.Modules.mergequeue.Contracts import (
     MergedFile,
     MergeQueue,
     Outcome,
+    PushOutcome,
+    PushResult,
     QueueEntry,
     QueueLock,
     QueueLockedError,
     QueueRun,
     QueueSchedule,
     ScheduleInfo,
+    TrunkPusher,
 )
 
 
@@ -202,3 +205,72 @@ def test_schedule_info_holds_its_fields_and_is_immutable() -> None:
 )
 def test_night_protocol_members(proto: type, name: str, params: list[str]) -> None:
     assert _params(proto, name) == params
+
+
+@pytest.mark.parametrize(
+    ("member", "value"),
+    [
+        (PushOutcome.PUSHED, "pushed"),
+        (PushOutcome.UP_TO_DATE, "up-to-date"),
+        (PushOutcome.NO_REMOTE, "no-remote"),
+        (PushOutcome.FAILED, "failed"),
+    ],
+)
+def test_push_outcome_values(member: PushOutcome, value: str) -> None:
+    assert member.value == value
+    assert PushOutcome(value) is member
+
+
+def test_push_outcome_has_exactly_four_members() -> None:
+    assert len(list(PushOutcome)) == 4
+
+
+def test_push_outcome_rejects_unknown_value() -> None:
+    with pytest.raises(ValueError):
+        PushOutcome("forced")
+
+
+def test_push_result_fields_order_and_frozen() -> None:
+    assert [f.name for f in dataclasses.fields(PushResult)] == [
+        "outcome",
+        "remote",
+        "refs",
+        "detail",
+    ]
+    assert PushResult.__dataclass_params__.frozen  # type: ignore[attr-defined]
+
+
+def test_push_result_holds_its_fields_and_is_immutable() -> None:
+    r = PushResult(PushOutcome.PUSHED, "origin", ("main", "feature/a/accepted"), ())
+    assert r.outcome is PushOutcome.PUSHED
+    assert (r.remote, r.refs, r.detail) == (
+        "origin",
+        ("main", "feature/a/accepted"),
+        (),
+    )
+    none = PushResult(PushOutcome.NO_REMOTE, None, (), ())
+    assert none.remote is None
+    assert r == PushResult(
+        PushOutcome.PUSHED, "origin", ("main", "feature/a/accepted"), ()
+    )
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        r.remote = "x"  # type: ignore[misc]
+
+
+def test_queue_run_push_defaults_to_none() -> None:
+    assert QueueRun(()).push is None
+    run = QueueRun(())
+    assert run == QueueRun((), None)
+
+
+def test_queue_run_holds_a_push_result() -> None:
+    p = PushResult(PushOutcome.UP_TO_DATE, "origin", (), ())
+    assert QueueRun((), p).push is p
+
+
+@pytest.mark.parametrize(
+    ("name", "params"),
+    [("enabled", []), ("push", ["root"]), ("render", ["result"])],
+)
+def test_trunk_pusher_protocol_members(name: str, params: list[str]) -> None:
+    assert _params(TrunkPusher, name) == params

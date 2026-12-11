@@ -688,7 +688,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -698,7 +698,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 2,
@@ -718,7 +718,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -730,13 +730,13 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "push.py"
           ],
           "kind": "code",
           "number": 5,
-          "state": "pending"
+          "state": "done"
         }
       ]
     },
