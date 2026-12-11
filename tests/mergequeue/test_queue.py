@@ -38,6 +38,8 @@ from bull.Modules.mergequeue.Contracts import (
     FixResult,
     MergedFile,
     Outcome,
+    PushOutcome,
+    PushResult,
     QueueLockedError,
     QueueRun,
 )
@@ -45,7 +47,9 @@ from bull.Modules.mergequeue.mocks import (
     MockBookkeeping,
     MockMergeQueue,
     MockQueueLock,
+    MockTrunkPusher,
     sample_lock_info,
+    sample_push,
     sample_run,
 )
 from bull.Modules.mergequeue.queue import LiveMergeQueue
@@ -128,6 +132,7 @@ class Rig:
         self.gates = ScriptedGates(self.git)
         self.book = MockBookkeeping()
         self.lock = MockQueueLock()
+        self.pusher = MockTrunkPusher()
         self.set_queue(*items)
         self.queue = LiveMergeQueue(
             self.app,
@@ -141,6 +146,7 @@ class Rig:
             self.gates,
             self.book,
             self.lock,
+            self.pusher,
         )
 
     def set_queue(self, *items: BacklogItem) -> None:
@@ -1186,3 +1192,134 @@ def test_move_and_remove_do_not_take_the_lock() -> None:
     rig.queue.move("b", 1)
     rig.queue.remove("a")
     assert rig.lock.calls == []
+
+
+# --- push after merge (feature push-after-merge) ----------------------------------------------
+
+
+class SpyPusher(MockTrunkPusher):
+    """Records the branch and the lock state at the moment of each push."""
+
+    def __init__(self, git: MockGit, lock: MockQueueLock) -> None:
+        super().__init__()
+        self.git = git
+        self.lock = lock
+        self.seen: list[tuple[str | None, list[str]]] = []
+
+    def push(self, root):  # type: ignore[no-untyped-def]  # mirrors the mock's signature
+        self.seen.append((self.git.branch, [n for n, _ in self.lock.calls]))
+        return super().push(root)
+
+
+def pushes(rig: Rig) -> list[tuple[object, ...]]:
+    return [args for n, args in rig.pusher.calls if n == "push"]
+
+
+def failed_push() -> PushResult:
+    return PushResult(
+        PushOutcome.FAILED, "origin", (), ("main (rejected: non-fast-forward)",)
+    )
+
+
+def test_run_pushes_once_with_the_app_root_after_a_merge_when_enabled() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    run = rig.queue.run()
+    assert pushes(rig) == [(rig.app.root,)]
+    assert run.push == sample_push()
+
+
+def test_run_does_not_push_when_nothing_merged() -> None:
+    rig = Rig(queued("a"))
+    rig.gates.steps_for = [failing("t")]
+    run = rig.queue.run()
+    assert run.push is None
+    assert pushes(rig) == []
+
+
+def test_run_of_an_empty_queue_does_not_push() -> None:
+    rig = Rig()
+    assert rig.queue.run().push is None
+    assert pushes(rig) == []
+
+
+def test_run_does_not_push_when_push_is_disabled() -> None:
+    rig = Rig(queued("a"))
+    rig.pusher.is_enabled = False
+    run = rig.queue.run()
+    assert run.push is None
+    assert pushes(rig) == []
+    assert run.results[0].outcome is Outcome.MERGED
+
+
+def test_run_without_tag_never_pushes() -> None:
+    rig = Rig(queued("a"))
+    run = rig.queue.run(tag=False)
+    assert run.push is None
+    assert pushes(rig) == []
+
+
+def test_run_pushes_when_one_entry_merged_and_another_failed() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    rig.gates.steps_for = [None, failing("t")]
+    run = rig.queue.run()
+    assert [r.outcome for r in run.results] == [Outcome.MERGED, Outcome.FAILED]
+    assert pushes(rig) == [(rig.app.root,)]
+
+
+def test_run_pushes_on_the_starting_branch_while_the_lock_is_held() -> None:
+    rig = Rig(queued("a"))
+    spy = SpyPusher(rig.git, rig.lock)
+    rig.queue = LiveMergeQueue(
+        rig.app,
+        rig.git,
+        rig.files,
+        rig.clock,
+        rig.refs,
+        rig.store,
+        rig.backlog,
+        rig.cycle,
+        rig.gates,
+        rig.book,
+        rig.lock,
+        spy,
+    )
+    rig.git.branch = "feature/x/main"
+    rig.git.branches.add("feature/x/main")
+    rig.queue.run()
+    assert spy.seen == [("feature/x/main", ["acquire"])]
+    assert lock_calls(rig) == ["acquire", "release"]
+
+
+def test_a_failed_push_leaves_every_entry_outcome_unchanged() -> None:
+    rig = Rig(queued("a"), queued("b"))
+    baseline = Rig(queued("a"), queued("b")).queue.run()
+    rig.pusher.result = failed_push()
+    run = rig.queue.run()
+    assert run.results == baseline.results
+    assert run.push == failed_push()
+    assert rig.git.heads["main"] == run.results[-1].sha
+    assert "feature/a/accepted" in rig.git.tag_names
+
+
+def test_run_releases_the_lock_after_a_failed_push() -> None:
+    rig = Rig(queued("a"))
+    rig.pusher.result = failed_push()
+    rig.queue.run()
+    assert lock_calls(rig) == ["acquire", "release"]
+
+
+def test_render_puts_the_push_line_after_the_results_and_before_the_count() -> None:
+    rig = Rig()
+    rig.pusher.rendered = "pushed main and 1 tag(s) to origin"
+    plain = lines(rig.queue.render(sample_run()))
+    out = lines(rig.queue.render(replace(sample_run(), push=sample_push())))
+    assert out == [*plain[:-1], "pushed main and 1 tag(s) to origin", plain[-1]]
+    assert ("render", (sample_push(),)) in rig.pusher.calls
+
+
+def test_render_without_a_push_has_no_push_line() -> None:
+    rig = Rig()
+    rig.pusher.rendered = "PUSH LINE"
+    out = rig.queue.render(sample_run())
+    assert "PUSH LINE" not in out
+    assert [n for n, _ in rig.pusher.calls if n == "render"] == []

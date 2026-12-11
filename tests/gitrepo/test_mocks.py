@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
+from bull.Modules.gitrepo.Contracts import Git, GitError, PushedRef, Worktree
 from bull.Modules.gitrepo.mocks import SAMPLE_SHA, MockGit
 
 ROOT = Path("/tmp/apps/tally")
@@ -357,3 +357,82 @@ def test_mock_worktree_methods_raise_the_configured_error() -> None:
     with pytest.raises(GitError, match="has changes"):
         git.worktree_remove(ROOT, git.worktree_list[1].path)
     assert len(git.worktree_list) == 2
+
+
+# --- feature push-after-merge
+
+
+def test_mock_remotes_are_sorted_and_recorded() -> None:
+    git = MockGit()
+    git.remote_names = ["upstream", "backup", "origin"]
+    assert git.remotes(ROOT) == ["backup", "origin", "upstream"]
+    assert git.calls == [("remotes", (ROOT,))]
+
+
+def test_mock_push_remote_prefers_the_branchs_configured_remote() -> None:
+    git = MockGit()
+    git.upstream["main"] = "upstream"
+    assert git.push_remote(ROOT, "main") == "upstream"
+    assert git.calls == [("push_remote", (ROOT, "main"))]
+
+
+def test_mock_push_remote_falls_back_to_origin() -> None:
+    git = MockGit()
+    assert git.push_remote(ROOT, "main") == "origin"
+
+
+def test_mock_push_remote_uses_a_configured_remote_that_is_not_listed() -> None:
+    git = MockGit()
+    git.upstream["main"] = "gone"
+    assert git.push_remote(ROOT, "main") == "gone"
+
+
+def test_mock_push_remote_uses_a_configured_url_as_it_is() -> None:
+    git = MockGit()
+    git.upstream["main"] = "https://example.com/r.git"
+    assert git.push_remote(ROOT, "main") == "https://example.com/r.git"
+
+
+def test_mock_push_remote_dot_falls_back_to_origin() -> None:
+    git = MockGit()
+    git.upstream["main"] = "."
+    assert git.push_remote(ROOT, "main") == "origin"
+    git.remote_names = []
+    assert git.push_remote(ROOT, "main") is None
+
+
+def test_mock_push_remote_is_none_without_origin_or_upstream() -> None:
+    git = MockGit()
+    git.remote_names = ["backup"]
+    assert git.push_remote(ROOT, "main") is None
+    git.remote_names = []
+    assert git.push_remote(ROOT, "main") is None
+
+
+def test_mock_push_reports_every_ref_updated_by_default() -> None:
+    git = MockGit()
+    refs = ["refs/heads/main", "refs/tags/feature/x/accepted"]
+    assert git.push(ROOT, "origin", refs, 30.0) == [
+        PushedRef("refs/heads/main", "updated", ""),
+        PushedRef("refs/tags/feature/x/accepted", "updated", ""),
+    ]
+    assert git.calls == [("push", (ROOT, "origin", refs, 30.0))]
+
+
+def test_mock_push_returns_the_configured_results() -> None:
+    git = MockGit()
+    git.pushed = [PushedRef("refs/heads/main", "rejected", "non-fast-forward")]
+    assert git.push(ROOT, "origin", ["refs/heads/main"], 5.0) == git.pushed
+
+
+def test_mock_push_with_no_refs_is_empty() -> None:
+    git = MockGit()
+    git.pushed = [PushedRef("refs/heads/main", "new", "")]
+    assert git.push(ROOT, "origin", [], 5.0) == []
+
+
+def test_mock_push_raises_the_configured_error() -> None:
+    git = MockGit()
+    git.push_error = GitError("push to origin timed out after 5s")
+    with pytest.raises(GitError, match="timed out"):
+        git.push(ROOT, "origin", ["refs/heads/main"], 5.0)

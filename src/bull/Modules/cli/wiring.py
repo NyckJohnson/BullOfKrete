@@ -85,9 +85,15 @@ from bull.Modules.memo.parser import LiveMemoReader
 from bull.Modules.memo.templates import LiveTemplates
 from bull.Modules.mergequeue import cli as mergequeue_cli
 from bull.Modules.mergequeue.bookkeeping import LiveBookkeeping
-from bull.Modules.mergequeue.Contracts import MergeQueue, QueueLock, QueueSchedule
+from bull.Modules.mergequeue.Contracts import (
+    MergeQueue,
+    QueueLock,
+    QueueSchedule,
+    TrunkPusher,
+)
 from bull.Modules.mergequeue.fix import LiveFeatureResumer
 from bull.Modules.mergequeue.lock import LiveQueueLock
+from bull.Modules.mergequeue.push import LiveTrunkPusher
 from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.night import cli as night_cli
 from bull.Modules.night.Contracts import Night, NightReports, NightSession
@@ -311,6 +317,7 @@ class _LiveWiring:
             queue=self._queue,
             schedule=self._schedule,
             app_root=lambda: self._app().root,
+            pusher=lambda: self._pusher(self._app()),
         )
         night_cli.register(
             commands,
@@ -605,7 +612,13 @@ class _LiveWiring:
             self._gates(),
             LiveBookkeeping(self.git, app.root, self.memo_reader),
             self._queue_lock(),
+            self._pusher(app),
         )
+
+    def _pusher(self, app: AppLayout) -> TrunkPusher:
+        """The trunk pusher for an app, with that app's settings and refs
+        (feature push-after-merge)."""
+        return LiveTrunkPusher(self.git, self._settings(app), self._refs(app))
 
     def _queue_lock(self) -> QueueLock:
         """The queue lock shared by `bull queue run` and the night run."""
@@ -646,6 +659,7 @@ class _LiveWiring:
             ),
             reports=self._night_reports(),
             bull_argv=(sys.executable, "-m", "bull"),
+            pusher_for=lambda path: self._pusher(self.layouts.at(path)),
         )
 
     def _night_session(self) -> NightSession:

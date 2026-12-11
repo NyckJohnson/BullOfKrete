@@ -59,6 +59,12 @@ class Git(Protocol):
     def worktrees(self, root: Path) -> list[Worktree]: ...
     def worktree_add(self, root: Path, path: Path, start: str) -> None: ...
     def worktree_remove(self, root: Path, path: Path) -> None: ...
+    # feature push-after-merge:
+    def remotes(self, root: Path) -> list[str]: ...
+    def push_remote(self, root: Path, branch: str) -> str | None: ...
+    def push(
+        self, root: Path, remote: str, refs: Sequence[str], timeout: float
+    ) -> list[PushedRef]: ...
 
 
 @dataclass(frozen=True)
@@ -66,3 +72,10 @@ class Worktree:  # feature night-run
     path: Path
     head: str | None
     branch: str | None  # branch None: detached
+
+
+@dataclass(frozen=True)
+class PushedRef:  # feature push-after-merge
+    ref: str  # as given, e.g. "refs/heads/main"
+    status: str  # "new" | "updated" | "up-to-date" | "rejected"
+    detail: str  # git's reason for a rejection, else ""

@@ -664,6 +664,7 @@
       "depends": [
         "foundation",
         "gitrepo",
+        "settings",
         "memo",
         "status",
         "features",
@@ -712,6 +713,15 @@
           ],
           "kind": "code",
           "number": 4,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "push.py"
+          ],
+          "kind": "code",
+          "number": 5,
           "state": "done"
         }
       ]
@@ -903,7 +913,7 @@
           "state": "done"
         },
         {
-          "attempts": 3,
+          "attempts": 1,
           "files": [
             "worktree.py",
             "runner.py"
@@ -1112,6 +1122,7 @@
     {
       "depends": [
         "foundation",
+        "gitrepo",
         "settings",
         "usage",
         "stacks",

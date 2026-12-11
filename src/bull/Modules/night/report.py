@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from bull.Modules.foundation.Contracts import FileFormatError, Files, Layouts
+from bull.Modules.mergequeue.Contracts import PushOutcome, PushResult
 from bull.Modules.night.Contracts import (
     NightOutcome,
     NightRecord,
@@ -124,7 +125,9 @@ def _summary(record: NightRecord) -> str:
     ]
     if record.outcome is NightOutcome.RAN and not record.main_moved:
         parts.append("trunk not moved")
-    elif record.outcome is NightOutcome.MISSED:
+    if record.push is not None and record.push.outcome is PushOutcome.FAILED:
+        parts.append("push failed")
+    if record.outcome is NightOutcome.MISSED:
         parts.append("missed")
     elif record.outcome is NightOutcome.SKIPPED:
         parts.append(f"skipped: {record.reason}")
@@ -183,6 +186,9 @@ def render_report(record: NightRecord) -> str:
         )
         out += [kept, ""]
 
+    if record.push is not None:
+        out += ["## Pushed", "", _pushed(record.push), ""]
+
     if record.after_merge is not None:
         am = record.after_merge
         out += [
@@ -195,6 +201,42 @@ def render_report(record: NightRecord) -> str:
         ]
 
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+def _pushed(push: PushResult) -> str:
+    """The push line in the pusher's `render` wording, written from the record alone.
+
+    The record holds no trunk name: the trunk is the pushed name that isn't a
+    `feature/*/accepted` tag, and UP_TO_DATE says "the trunk" instead of naming it.
+    """
+    remote = push.remote if push.remote is not None else "the remote"
+    if push.outcome is PushOutcome.NO_REMOTE:
+        return "not pushed: no remote"
+    if push.outcome is PushOutcome.UP_TO_DATE:
+        return f"{remote} already has the trunk and its tags"
+    if push.outcome is PushOutcome.FAILED:
+        return (
+            f"push to {remote} failed: {'; '.join(push.detail)}; the merge and tags "
+            "stay local, `bull queue push` retries"
+        )
+    tags = [r for r in push.refs if _is_accepted_tag(r)]
+    trunks = [r for r in push.refs if not _is_accepted_tag(r)]
+    if not trunks:
+        return f"pushed {_tag_count(len(tags))} to {remote}"
+    if not tags:
+        return f"pushed {trunks[0]} to {remote}"
+    return f"pushed {trunks[0]} and {_tag_count(len(tags))} to {remote}"
+
+
+def _tag_count(n: int) -> str:
+    """ "1 tag" or "<n> tags"."""
+    return "1 tag" if n == 1 else f"{n} tags"
+
+
+def _is_accepted_tag(name: str) -> bool:
+    """Whether `name` is a `feature/<slug>/accepted` tag (as opposed to the trunk)."""
+    parts = name.split("/")
+    return len(parts) == 3 and parts[0] == "feature" and parts[2] == "accepted"
 
 
 def _session(outcome: SessionOutcome) -> str:

@@ -375,6 +375,27 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       night run is merging …"); a lock left by a process that no longer runs is taken over.
     - Failure path: `bull queue schedule on` with no `launchctl` on `PATH` is refused; `bull queue
       schedule off` for the last opted-in app calls `launchctl bootout` and removes the plist.
+21. **Push after merge** (feature push-after-merge) — after `app-accepted` on a fixture app `tally`
+    whose `main` has an upstream on a bare repo `origin` (a temporary `git init --bare`, pushed to
+    once with `git push -u origin main`), Dana runs `bull config set push.enabled true`. She builds
+    and accepts `reset-button`; `bull queue run` merges it and pushes: its output ends with "pushed
+    main and 1 tag to origin". Ends when `origin`'s `main` equals the local `main`, `origin` has the
+    tag `feature/reset-button/accepted`, and none of the other tags (`app-accepted`,
+    `feature/reset-button/done/…`, …) nor any `feature/…` or `queue/…` branch.
+    - Variant: `push.enabled` unset (the default) → `bull queue run` merges and tags as before,
+      prints no push line, and `origin` is unchanged.
+    - Variant: the night run (journey 20's setup with `origin` and `push.enabled` true) moves `main`
+      and tags it, then pushes; the report's "Pushed" line names `origin`, `main` and both tags.
+    - Failure path: no remote at all (no upstream, no `origin`) → "not pushed: no remote"; the merge
+      and tag stay; exit 0.
+    - Failure path: `origin`'s `main` has a commit the local `main` lacks → the push is rejected:
+      "push to origin failed: main (rejected: …); the merge and tags stay local, `bull queue push`
+      retries"; `main` and the tag stay local; exit 1. After Dana pulls the extra commit in by hand,
+      `bull queue push` pushes `main` and the tag the failed push left behind.
+    - Failure path: a remote that asks for a password (an `http://` remote with a stand-in
+      credential prompt) → the push fails at once with git's message instead of waiting.
+    - Failure path: a night whose push is rejected → the report says "push to origin failed" with
+      git's message, the unseen line adds ", push failed", and `bull night` exits 1.
 
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
@@ -399,7 +420,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull status` *json* (summary), `status next`, `status stage <n>`, `status checkpoint <name>`, `status init-modules [--replace]`, `status module <M> <state>`, `status unit <M> <n> <state>`, `status attempt <M> <n>`, `status unblock <M> <n>`, `status pause "<reason>"`, `status resume`, `status wait <M> "<what>"`, `status approve <M> "<note>"`, `status refscan <M> --covered n --missed n --contradicts n --not-in-spec n`, `status plan <label> <item>… / --clear`, `status tick <item>`, `status ref trunk|base|module <M>|fix <M>|tag <label>`, `status reopen <M> <n> "<reason>"`, `status tags` *json*, `status asking "<what>" / --clear` | Pipeline state; `status asking` sets the session's open question | status |
 | `bull status usage-check` *json* | OK / PAUSE / UNKNOWN | status (uses `usage`) |
 | `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>`, `park`, `unpark [--no-stash]` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features; `park`/`unpark`: feature park-and-unpark) | features |
-| `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>] [--no-tag]` *json*, `queue fix <slug>`, `queue schedule [on\|off]` *json* | The merge queue: accepted features waiting to merge; `schedule`: opt the app in or out of the night run (feature night-run; implemented in night) | mergequeue |
+| `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>] [--no-tag]` *json*, `queue fix <slug>`, `queue push` *json*, `queue schedule [on\|off]` *json* | The merge queue: accepted features waiting to merge; `push`: push the trunk and its accepted tags (feature push-after-merge); `schedule`: opt the app in or out of the night run (feature night-run; implemented in night) | mergequeue |
 | `bull night [--app <path>] [--scheduled]`, `night report` *json*, `night seen`; inside a night run only: `night budget`, `night fix <slug>`, `night merge <slug>`, `night ask <slug>` | The night run and its morning report (feature night-run) | night |
 | `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
@@ -568,6 +589,14 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   --json`. New module night; contract changes in settings, stacks, gitrepo (worktrees,
   `common_dir`), claude_code, mergequeue (lock), status (set-aside feature), hooks and appinit.
   Journey 20 (new).
+- push-after-merge (accepted 2026-12-11): with `push.enabled` on (default off), a `bull queue run`
+  or night run that moved the trunk pushes it and every `feature/*/accepted` tag to the trunk's
+  remote (its configured remote, else `origin`) in one atomic, never-forced, non-interactive push
+  (120 s timeout; ssh BatchMode unless the user set an ssh command). `bull queue push` pushes by
+  hand. A failed push undoes nothing, is reported (queue run output and `--json`, night report and
+  unseen line) and makes `queue run` / `bull night` exit 1. Also: `bull gates --journeys` counts
+  journey tests (python stacks). Contract changes in gitrepo, mergequeue, night; changes in
+  settings, plugin_text, cli, gates, stack_python_cli. Journey 21 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
@@ -662,6 +691,7 @@ Flat keys; dotted keys (`models.reviewer = "sonnet"`) or tables (`[models]`) bot
 | night.stop_at | int 0–23 | 6 | user, app |
 | night.max_fixes | int ≥ 0 | 3 | user, app |
 | night.after_merge | str | none | app |
+| push.enabled | bool | `false` | user, app |
 | models.<agent> | str | `sonnet` for test-writer, reviewer, coverage-analyst, journey-test-writer, surveyor, legacy-test-scanner; `inherit` for the rest | user, app |
 | stack | str | — | app (one-part), part |
 | dir | str | `.` | part |
@@ -677,6 +707,8 @@ without a shell) run once in the night worktree after the night moved `main`, e.
 install --reinstall .` for an app that is bull itself. One more layer, above all files, for
 `base_branch` only: the environment variable `BULL_BASE_BRANCH`, when set and not empty (layer
 `environment`); the night run sets it to its night branch inside the night worktree.
+(Feature push-after-merge) `push.enabled`: when true, a `bull queue run` or night run that moved
+the trunk pushes it and its accepted tags to the remote (module mergequeue, `TrunkPusher`).
 
 ### usage.json
 `{format: 1, time, five_hour: float|null, weekly: float|null, five_hour_resets: time|null,
@@ -722,7 +754,9 @@ list[{slug, sha, tag}], fixed: list[str], fixes_used: int, waiting: list[{slug, 
 "failed"|"conflict"|"held"|"asks", detail: list[str]}], questions: list[{slug, text}], session:
 null|{outcome: "finished"|"usage-limit"|"cut-off"|"failed", detail: str}, worktree_kept: str|null,
 after_merge: null|{argv: list[str], exit_code: int, output: str}, set_aside: null|<status.json's
-feature object>}`. Written by the runner and, during the session, by the `night` commands (found
+feature object>, push: null|{outcome: "pushed"|"up-to-date"|"no-remote"|"failed", remote:
+str|null, refs: list[str], detail: list[str]}}` (feature push-after-merge; `push` missing → null,
+format stays 1). Written by the runner and, during the session, by the `night` commands (found
 through `BULL_NIGHT_RECORD`). The report is Markdown rendered from it. `seen.json`: `{format: 1,
 seen: <name>}`, the last record `bull night seen` marked.
 
@@ -847,14 +881,14 @@ when `readers.py` defines `detect`.
 14. interfaces (depends on: foundation, settings, memo, stacks, parts, api)
 15. adoption (depends on: foundation, gitrepo, settings, memo, stacks, parts, status, features)
 16. gates (depends on: foundation, gitrepo, events, settings, memo, stacks, parts, status, coverage, api, interfaces)
-17. mergequeue (depends on: foundation, gitrepo, memo, status, features, gates)
+17. mergequeue (depends on: foundation, gitrepo, settings, memo, status, features, gates)
 18. tweak (depends on: foundation, gitrepo, memo, stacks, parts, status, features)
 19. stacktest (depends on: foundation, gitrepo, stacks)
 20. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
 21. night (depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue)
 22. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night)
 23. plugin_text (depends on: foundation)
-24. claude_code (depends on: foundation, settings, usage, stacks, hooks, plugin_text, night)
+24. claude_code (depends on: foundation, gitrepo, settings, usage, stacks, hooks, plugin_text, night)
 25. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night)
 26. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, hooks, plugin_text, claude_code, appinit)
 27. stack_fixture (depends on: stacks)
@@ -1010,6 +1044,9 @@ the `python_service` stack.)
   `merge_text`, `fast_forward`, `is_ancestor` and `merge_base`; `mocks` follows. Existing
   declarations unchanged. (Verify) `Git` gains `stage`; `mocks` follows.
 - Changes (night-run): Contracts/__init__.py, mocks/__init__.py, git.py
+- Changes (push-after-merge): Contracts/__init__.py, mocks/__init__.py, git.py
+- Contract changes (push-after-merge): new `PushedRef` dataclass; `Git` gains `push_remote`,
+  `remotes` and `push`; `mocks` follows. Existing declarations unchanged.
 - Contract changes (night-run): new `Worktree` dataclass; `Git` gains `common_dir`, `worktrees`,
   `worktree_add` and `worktree_remove`; `mocks` follows. Existing declarations unchanged
   (`fast_forward` keeps its signature; its behavior for a branch checked out in another worktree is
@@ -1060,6 +1097,12 @@ the `python_service` stack.)
       def worktrees(self, root: Path) -> list[Worktree]: ...
       def worktree_add(self, root: Path, path: Path, start: str) -> None: ...
       def worktree_remove(self, root: Path, path: Path) -> None: ...
+      # feature push-after-merge:
+      def remotes(self, root: Path) -> list[str]: ...
+      def push_remote(self, root: Path, branch: str) -> str | None: ...
+      def push(
+          self, root: Path, remote: str, refs: Sequence[str], timeout: float
+      ) -> list[PushedRef]: ...
 
 
   @dataclass(frozen=True)
@@ -1067,6 +1110,13 @@ the `python_service` stack.)
       path: Path
       head: str | None
       branch: str | None  # branch None: detached
+
+
+  @dataclass(frozen=True)
+  class PushedRef:  # feature push-after-merge
+      ref: str  # as given, e.g. "refs/heads/main"
+      status: str  # "new" | "updated" | "up-to-date" | "rejected"
+      detail: str  # git's reason for a rejection, else ""
   ```
 - Behavior spec:
   - head: full sha; unknown ref → None. current_branch: detached HEAD → None.
@@ -1123,6 +1173,24 @@ the `python_service` stack.)
     of the repo (as `worktrees` lists it): `git merge --ff-only <to>` run in that worktree's folder,
     so its files follow; that folder not clean → `GitError` "<branch> is checked out with changes
     in <path>", nothing moved. Not checked out anywhere: the ref moves as before.
+  - (Feature push-after-merge) remotes: `git remote`, sorted. push_remote(branch): the value of
+    `branch.<branch>.remote` when it is set (`.` → None), as it is: a remote name or a URL, listed
+    in `remotes` or not (a name git doesn't know makes the push fail with git's message); unset →
+    `origin` when it exists, else None.
+    push(remote, refs, timeout): `git push --porcelain --atomic <remote> <ref>:<ref>…` for each ref (full
+    names, `refs/heads/…` or `refs/tags/…`; never `--force`, never a `+` refspec), with
+    `GIT_TERMINAL_PROMPT=0` and, unless the environment already sets `GIT_SSH_COMMAND` or
+    `GIT_SSH` or the repo's config sets `core.sshCommand` (`git config --get core.sshCommand`;
+    exit 1 means unset, any other failure → `GitError`), `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`, so a push that would ask for a password or a key's
+    passphrase fails instead of waiting; run with `timeout` seconds. `--atomic`: the remote takes
+    every ref or none, so one rejected ref leaves every other ref rejected too (git's reason
+    "atomic push failed"); a remote without atomic support fails the push with no ref lines. Returns one `PushedRef` per
+    ref line of the porcelain output, in git's order: flag `*` → `new`, ` `/`+` → `updated`, `=` →
+    `up-to-date`, `!` → `rejected` with git's reason (`detail`). A rejection is returned, not
+    raised. A rejected ref line with no parenthesised reason → `rejected`, `detail` = the summary
+    text, or "rejected" when the summary is empty. (auto-approved, defensive) Git failing with no ref lines (no network, authentication, an unknown remote) →
+    `GitError` with git's stderr; the timeout → `GitError` "push to <remote> timed out after
+    <n>s". An empty `refs` → `[]`, nothing run.
   - Any failing git command → `GitError` with git's stderr (first lines) and the command.
 - Reference tests: none.
 - Contract: see `docs/api/gitrepo.md` (generated; do not edit by hand)
@@ -1173,6 +1241,7 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py | schema.py, toml_edit.py | loader.py, settings.py, cli.py
 - Changes (accept-tests-for-defensive-error): schema.py
 - Changes (night-run): Contracts/__init__.py, mocks/__init__.py, schema.py, loader.py, settings.py
+- Changes (push-after-merge): schema.py
 - Contract changes (night-run): `Layer` gains a last member `ENV = "environment"`. Existing
   declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
@@ -1262,6 +1331,8 @@ the `python_service` stack.)
     user and app; "Failed branches the night session may fix per app"), `night.after_merge` (str,
     no default, app layer only; "Command run once after a night moved the trunk"). A layer may not
     set `night.hour` outside the user file (the existing layer problem).
+  - (Feature push-after-merge) schema: `push.enabled` (bool, default false, user and app; "Push the
+    trunk and its accepted tags after a queue or night run moved it").
   - (Feature night-run) load: when the environment variable `BULL_BASE_BRANCH` is set and not empty,
     `get("base_branch")` returns it and `show` lists it with layer `ENV` (source None), above every
     file; it is not a file layer: `set` never writes it and no file may name it. Other keys ignore
@@ -2926,6 +2997,7 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py | steps.py, passes.py, failed.py | driver.py, after_merge.py | journeys.py, report.py, cli.py
 - Changes (module-tag-and-branch-share-a-name): after_merge.py
 - Changes (faster-gates-for-low-risk-changes): Contracts/__init__.py, mocks/__init__.py, passes.py, driver.py, after_merge.py
+- Changes (push-after-merge): driver.py, report.py
 - Mocks (feature faster-gates-for-low-risk-changes, verify fix): `MockPassRecords.record` logs
   `("record", (app, sha, branch, command, parts, scope))`, so tests can see the scope recorded.
 - Contract changes (faster-gates-for-low-risk-changes): new `PassScope` enum (`FULL = "full"`,
@@ -3159,6 +3231,10 @@ the `python_service` stack.)
       `interfaces(app).problems(memo)` as labels. seconds = measured wall time.
     - Journeys go through `journeys.run(...)` (journeys.py); a part whose stack has no
       `gates.journeys` gets no step (JOURNEYS mode adds "no journey tests: <part>" to the note).
+      (Feature push-after-merge) Before each journeys step the driver removes `<results>/journeys/`
+      (the part's results folder); after it, `stack.readers.test_results(<results>/journeys)`, when
+      not None, adds its `count` to `tests_run` (its failed ids are not written: `--failed` doesn't
+      rerun journeys). A stack whose journeys leave nothing there adds no count.
     - Verdict: ABORTED if any step aborted, else FAIL if any failed, else PASS. Recording (MODULE,
       ALL, AFTER_MERGE, not `skip_coverage`): `git.is_clean(root)` before the first step and after
       the last, verdict PASS → `passes.record(app, git.head(root, "HEAD"), current branch,
@@ -3215,7 +3291,8 @@ the `python_service` stack.)
     `--- <gate> <part> output ---` and the tail; then each coverage report with `triage.render`,
     followed (when it has no_data) by the hint `add "<comment> coverage-exempt-file: <reason>" in
     the first 10 lines of a file that only declares types`; then `failed tests (<part>):` and one
-    id per line; then "<n> tests run"; last "recorded" (plus the note on the next line when
+    id per line; then "<n> tests run" (feature push-after-merge: a JOURNEYS run that counted no
+    tests says "journey tests not counted" instead); last "recorded" (plus the note on the next line when
     non-empty) or the note. `run_json(run: GateRun) -> dict[str, object]`: dataclass fields,
     enums by value, paths POSIX strings, coverage reports with `clean` added, exemption `lines`
     null for whole-file.
@@ -3233,11 +3310,15 @@ the `python_service` stack.)
 - Purpose: the merge queue (feature merge-queue-and-night-run): accepted features wait here instead
   of merging at acceptance; `bull queue run` tests and merges them onto the trunk in order, and
   `bull queue fix` reopens one that failed. Plain bull: no agents, no usage checks.
-- Depends on: foundation, gitrepo, memo, status, features, gates
-- Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py | lock.py
+- Depends on: foundation, gitrepo, settings, memo, status, features, gates
+- Files: Contracts/__init__.py, mocks/__init__.py | bookkeeping.py | queue.py, fix.py, cli.py | lock.py | push.py
 - Changes (reopen-finished-units): fix.py
 - Changes (park-and-unpark): fix.py
 - Changes (night-run): Contracts/__init__.py, mocks/__init__.py, queue.py, cli.py, lock.py
+- Changes (push-after-merge): Contracts/__init__.py, mocks/__init__.py, queue.py, cli.py, push.py
+- Contract changes (push-after-merge): new `PushOutcome`, `PushResult` and the `TrunkPusher`
+  protocol; `QueueRun` gains a last field `push: PushResult | None = None`; `mocks` gains
+  `MockTrunkPusher`. Existing declarations otherwise unchanged.
 - Contract changes (night-run): `MergeQueue.run` gains a last parameter `tag: bool = True`; new
   `QueueLockedError`, `LockInfo`, `ScheduleInfo`, and the `QueueLock` and `QueueSchedule`
   protocols (`QueueSchedule` is implemented by night); `mocks` gains `MockQueueLock` and
@@ -3276,6 +3357,7 @@ the `python_service` stack.)
   @dataclass(frozen=True)
   class QueueRun:
       results: tuple[EntryResult, ...]
+      push: PushResult | None = None  # feature push-after-merge
 
 
   @dataclass(frozen=True)
@@ -3344,6 +3426,28 @@ the `python_service` stack.)
       def on(self, app: Path) -> ScheduleInfo: ...
       def off(self, app: Path) -> ScheduleInfo: ...
       def show(self) -> ScheduleInfo: ...
+
+
+  # feature push-after-merge
+  class PushOutcome(Enum):
+      PUSHED = "pushed"
+      UP_TO_DATE = "up-to-date"
+      NO_REMOTE = "no-remote"
+      FAILED = "failed"
+
+
+  @dataclass(frozen=True)
+  class PushResult:
+      outcome: PushOutcome
+      remote: str | None
+      refs: tuple[str, ...]  # PUSHED: short names the remote gained or moved
+      detail: tuple[str, ...]  # FAILED: "<ref> (rejected: <reason>)" lines or git's message
+
+
+  class TrunkPusher(Protocol):
+      def enabled(self) -> bool: ...
+      def push(self, root: Path) -> PushResult: ...
+      def render(self, result: PushResult) -> str: ...
   ```
 - Behavior spec:
   - entries: `features.merge_queue()` as `QueueEntry`s, positions 1…n, `branch` =
@@ -3489,6 +3593,35 @@ the `python_service` stack.)
       not installed" when no app does. `queue schedule on|off` (in an app) calls `on`/`off` with the
       app root and prints the same; `--json` → `{hour, stop_at, apps, installed}`. The schedule is
       given to `register` as `schedule: Callable[[], QueueSchedule]`.
+  - Push after merge (feature push-after-merge; push.py `LiveTrunkPusher`):
+    - enabled(): the `push.enabled` setting.
+    - push(root): the trunk (`Refs.trunk`) and its remote (`git.push_remote(root, <trunk>)`; None →
+      NO_REMOTE, nothing run). Pushes in one `git.push` (timeout 120 s), never forced:
+      `refs/heads/<trunk>`, then every local tag matching `feature/*/accepted` (`git.tags`), in
+      order (tags the remote already has come back `up-to-date`; this is how tags an earlier
+      failed push left behind go too). No other branch or tag is ever pushed. Every ref `new` or
+      `updated` → their short names in `refs` (the trunk first), PUSHED; none changed →
+      UP_TO_DATE; any `rejected` → FAILED, `detail` one "<short name> (rejected: <reason>)" per
+      rejected ref, leaving out refs rejected only with the reason "atomic push failed" (all of them
+      when every rejection has that reason), `refs` empty (the push is atomic, so nothing went); a `GitError` → FAILED with its message
+      (first line) as `detail`. Nothing is undone: the trunk and the tags stay as they are
+      locally. push never raises a `GitError`.
+    - render: PUSHED → "pushed <trunk> and <n> tags to <remote>" (no tags pushed → "pushed
+      <trunk> to <remote>"; only tags → "pushed <n> tags to <remote>"; "1 tag" for one);
+      UP_TO_DATE → "<remote> already has <trunk> and its tags"; NO_REMOTE → "not pushed: no
+      remote"; FAILED → "push to <remote> failed: <detail joined by '; '>; the merge and tags stay
+      local, `bull queue push` retries" ("the remote" for <remote> when the result has none).
+    - run(slug, tag=True): after the last entry, only when at least one entry is MERGED and
+      `pusher.enabled()`: `push = pusher.push(app root)` (after run is back on its starting
+      branch; the lock still held). Otherwise `push` is None. run(tag=False) (the night) never
+      pushes: the night pushes once its trunk moved. A failed push changes no entry's outcome.
+      render adds the pusher's line after the results, before the "<n> merged" line, when `push`
+      is set.
+    - cli: `queue run`'s exit code is also 1 when `push` is FAILED; `--json` gains `"push": null |
+      {outcome, remote, refs, detail}`. `bull queue push [--json]` (new): `pusher.push(app root)`
+      whatever `push.enabled` says (asking is the opt-in), with no lock, from any branch and with
+      a dirty tree (it pushes refs, not the working tree); prints `render` (or the result as
+      JSON); exit 1 when FAILED, else 0.
   - Parking follows the trunk (feature park-and-unpark): when fix or resume merges the trunk into
     a feature branch, the merged `.bull/status.json` takes `parked` from the trunk's (theirs')
     file, not the branch's: the trunk's value when it has one, else `null` (a missing field or a
@@ -3510,6 +3643,10 @@ the `python_service` stack.)
   Mapping[str, str], pid_alive: Callable[[int], bool], host: str)`; `LiveMergeQueue` gains a last
   argument `lock: QueueLock`. cli.py `register(commands, queue, schedule, app_root: Callable[[], Path]
   = Path.cwd)` (`app_root`: the app found, for `schedule on|off`).
+  (Feature push-after-merge) push.py `LiveTrunkPusher(git: Git, settings: Settings, refs: Refs)`;
+  `LiveMergeQueue` gains a last argument `pusher: TrunkPusher`; cli.py `register` gains a last
+  argument `pusher: Callable[[], TrunkPusher] | None = None` (`queue push` registered only when
+  given).
 - Reference tests: none.
 - Contract: see `docs/api/mergequeue.md` (generated; do not edit by hand)
 
@@ -3818,6 +3955,9 @@ the `python_service` stack.)
   worktree's entry, the queue lock and `info/exclude`.
 - Depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue
 - Files: Contracts/__init__.py, mocks/__init__.py | schedule.py, launchd.py | record.py, report.py | worktree.py, runner.py | session_cmds.py, cli.py
+- Changes (push-after-merge): Contracts/__init__.py, mocks/__init__.py, record.py, report.py, runner.py, cli.py
+- Contract changes (push-after-merge): `NightRecord` gains a last field `push: PushResult | None =
+  None` (mergequeue's `PushResult`). Existing declarations otherwise unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class NightOutcome(Enum):
@@ -3890,6 +4030,7 @@ the `python_service` stack.)
       worktree_kept: Path | None
       after_merge: AfterMerge | None
       set_aside: ActiveFeature | None  # status.Contracts; held during a fix
+      push: PushResult | None = None  # feature push-after-merge (mergequeue.Contracts)
 
 
   class HeadlessLauncher(Protocol):  # implemented by the provider (claude_code)
@@ -4001,6 +4142,9 @@ the `python_service` stack.)
        `main_moved` True. When it doesn't move, `main_reason` says why and the report says to
        finish with `bull queue run` on the trunk (it tests and merges them again; nothing was
        tagged, so they are still queued there).
+       (Feature push-after-merge) After the tags, when the trunk moved and the app's
+       `TrunkPusher.enabled()`: `push = pusher.push(<app root>)` (the app repo; its refs are the
+       worktree's). A trunk that didn't move → no push, `push` None.
     10. `night.after_merge` once, only when the trunk moved: split like a shell would (no shell),
        run in the worktree; its exit code and last 20 output lines go to `after_merge`.
     11. The worktree removed (`worktree_remove`); with changes (a session cut off mid-fix) → kept,
@@ -4008,12 +4152,13 @@ the `python_service` stack.)
     12. The record finished and written, and its report.
     An error inside one app (a `BullError`) ends that app's night as SKIPPED with the message;
     the next app still runs, and what the night already did (merged, the trunk moved) stays in the
-    record. Step 1 is checked before the app's settings are read. Removing the worktree (step 11)
+    record. Step 1 is checked before the app's settings are read. (Feature push-after-merge) A push
+    never raises (FAILED is recorded) and doesn't change the outcome. Removing the worktree (step 11)
     that fails keeps it (`worktree_kept`, the failure noted) without hiding the earlier reason. A
     record the session left unreadable is noted, and the night carries on with what it knew. A tag
     that fails after the trunk moved is noted by name; the other tags are still made.
     Exit code of `bull night`: 0 when every app RAN with nothing waiting,
-    or was NOTHING; else 1.
+    or was NOTHING; else 1. (Feature push-after-merge) Also 1 when an app's `push` is FAILED.
   - The session's commands (session_cmds.py; `NightSession`): each needs `BULL_NIGHT_RECORD` set
     (else `NightError` "only the night run uses this"), and loads and saves that record.
     - budget(): "the night's stop hour has come" (`BULL_NIGHT_STOP` set and the clock at or past it), "the fix
@@ -4043,13 +4188,19 @@ the `python_service` stack.)
     "Questions" (each question as written); the session's outcome ("stopped: usage limit", "cut
     off at the stop hour"); a kept worktree (its path and "remove it with `git worktree remove
     <path>` once you have kept what you need"); the after-merge command's result.
+    (Feature push-after-merge) "Pushed": when `push` is set (left out when None), a line written
+    from the record in the pusher's `render` wording: the trunk is the pushed name that isn't a
+    `feature/*/accepted` tag; UP_TO_DATE says "<remote> already has the trunk and its tags" (the
+    record holds no trunk name); FAILED says "the remote" when the record has none.
     - latest(app): the newest record (by `started`) in the app's `.bull/run/night/`, or None.
     - unseen_line(app): for the latest record not marked seen: "Night <name>: <n> merged, <m>
-      fixed, <k> waiting" (", trunk not moved", ", missed", ", skipped: <reason>" as they apply)
-      " — `.bull/run/night/<name>.md`; `bull night seen` when read"; else None.
+      fixed, <k> waiting" (", trunk not moved", ", push failed" (feature push-after-merge),
+      ", missed", ", skipped: <reason>" as they apply) " — `.bull/run/night/<name>.md`; `bull night
+      seen` when read"; else None.
     - summary_line(app): for the latest record, seen or not, the same text as unseen_line up to
       the " — " tail (so "Night <name>: <n> merged, <m> fixed, <k> waiting" with ", trunk not
-      moved", ", missed", ", skipped: <reason>" as they apply); no record → None.
+      moved", ", push failed" (feature push-after-merge), ", missed", ", skipped: <reason>" as
+      they apply); no record → None.
     - mark_seen(app): writes `seen.json` with the latest record's name.
     - machine_summary(): for each app in the night list with an unseen record, in list order,
       "<folder>: <unseen line>"; nothing unseen → [].
@@ -4077,7 +4228,8 @@ the `python_service` stack.)
   Files, runner: Runner, clock: Clock, settings_for: Callable[[Path], Settings], usage_for:
   Callable[[Path], Usage], store_for: Callable[[Path], StatusStore], session_for: Callable[[Path],
   SessionStore], stacks_for: Callable[[Path], StackOps], lock: QueueLock, launcher:
-  HeadlessLauncher, reports: NightReports, bull_argv: Sequence[str])`; worktree.py holds steps 5, 6
+  HeadlessLauncher, reports: NightReports, bull_argv: Sequence[str], pusher_for: Callable[[Path],
+  TrunkPusher] | None = None)` (feature push-after-merge; None → never pushes); worktree.py holds steps 5, 6
   and 11; schedule.py `LiveQueueSchedule(layouts, files, settings, launchd)`; launchd.py
   `Launchd(runner, files, env, bull_path)`; session_cmds.py `LiveNightSession(app, env, files,
   clock, settings, store, queue: MergeQueue, git, backlog: Backlog)` (`ask` returns the item to
@@ -4231,6 +4383,7 @@ the `python_service` stack.)
 - Changes (reopen-finished-units): orchestrator.md, commands/build.md, commands/verify.md, commands/feature.md
 - Changes (park-and-unpark): commands/feature.md, commands/resume.md
 - Changes (night-run): orchestrator.md, commands/status.md, commands/resume.md, commands/night.md
+- Changes (push-after-merge): orchestrator.md, commands/feature.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -4408,6 +4561,16 @@ the `python_service` stack.)
       take its questions to them as **Asking the human** says, and run `bull night seen` once they
       have read it. When the report says the trunk wasn't moved, `bull queue run` on the trunk
       finishes the work. Never run `bull night budget|fix|merge|ask` outside a night.
+  - Push after merge (feature push-after-merge):
+    - orchestrator.md: the Feature cycle's merge-queue bullet adds: "With `push.enabled` on (off by
+      default; `bull config set push.enabled true`), a `bull queue run` or night run that moved
+      the trunk pushes it and its `feature/<slug>/accepted` tags to the remote, never forced. A
+      failed push is reported and nothing is undone; `bull queue push` retries once the cause is
+      fixed." The night paragraph adds that the night report says whether the push went.
+    - commands/feature.md: acceptance's "`bull queue run <slug>` merges it now" adds "(and pushes
+      it, when `push.enabled` is on)"; after a `bull queue run` whose push failed, tell the human
+      git's message and that `bull queue push` retries.
+    - Text-rule tests: `queue push` is a known subcommand.
     - commands/status.md: also shows the latest night line (`bull status` prints it) and, when
       the session start said other apps have unseen reports, points to `bull night report`
       (`bull status` shows only this app's line).
@@ -4771,6 +4934,7 @@ the `python_service` stack.)
 - Changes (help-lists-tmux): help.py
 - Changes (reopen-finished-units): wiring.py, help.py
 - Changes (park-and-unpark): wiring.py, help.py
+- Changes (push-after-merge): wiring.py, help.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: no module depends on cli.
@@ -4812,6 +4976,10 @@ the `python_service` stack.)
     its `schedule`. `bull night`, `night report` (like `apps`) run anywhere and skip the format and
     settings checks; `bull night` checks each app itself. `bull help` lists `queue … schedule
     [on|off]` and a `night` line after `queue`.
+  - Feature push-after-merge: wiring builds `LiveTrunkPusher` for the app found (its `Git`,
+    `Settings` and `Refs`), gives it to `LiveMergeQueue` and to the queue cli (`queue push`), and
+    gives `LiveNight` a `pusher_for(app)` built the same way with that app's settings. `bull help`
+    lists `queue push` in the `queue` line.
   - statusline (the `bull statusline` command): reads stdin through `Provider.parse_statusline`; in
     the app found from its `cwd` (`Layouts.find`; none outside an app) records the sample with
     `Usage.record` when there is one, and prints one line: `bull · stage N[ · feature <slug>] ·
@@ -4893,6 +5061,7 @@ the `python_service` stack.)
 - Depends on: stacks
 - Files: Contracts/__init__.py | python_cli/stack.toml, python_cli/readers.py, python_cli/gates.py | python_cli/schema_check.py, python_cli/rules.md, python_cli/setup.md, python_cli/lint/ruff.toml | python_cli/DESIGN.md, python_cli/cases.json, python_cli/fixture/ | python_service/stack.toml, python_service/readers.py, python_service/openapi_check.py, python_service/serve.py | python_service/rules.md, python_service/setup.md, python_service/DESIGN.md | python_service/cases.json, python_service/fixture/
 - Changes (stack-for-the-gui): python_cli/gates.py
+- Changes (push-after-merge): python_cli/gates.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: the stack implements `stacks.Contracts.StackReaders`.
@@ -4908,7 +5077,8 @@ the `python_service` stack.)
     pytest to that module's tests); build-test-fast `<module>` (`mypy --strict` on the source
     folder as in build-test, then `pytest tests/<module>`, no coverage, junit); lint `<module>` (`ruff check` and `ruff format --check` on the module's source
     and tests; config: the app's own ruff config, else `lint/ruff.toml`; rule set without `N`);
-    rerun (`pytest <node ids>`); journeys (`pytest tests/journey`).
+    rerun (`pytest <node ids>`); journeys (`pytest tests/journey`; feature push-after-merge: with
+    `--junitxml={results}/journeys/junit.xml`, so the gates count the journey tests).
   - readers.contract_declarations: `ast`-based: top-level public classes (name, bases, decorators
     `dataclass`/`Protocol`), their public methods as `def name(args) -> ret` (prefixed with
     `@property`/`@classmethod`/`@staticmethod`/`@abstractmethod` when decorated so), dataclass fields
@@ -5397,3 +5567,8 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-10: feature night-run, verify review (2) construction — `bull night seen` from a subfolder: night's cli `register` gains `app_root: Callable[[], Path] = Path.cwd` (as mergequeue's `register` has; the default keeps cli type-checking until its own fix), cli.wiring passes `lambda: self._app().root`; night unit 5 fixed first, then cli unit 2. Internal wiring, no contract change
 - 2026-12-10: feature night-run, night coverage triage (verify fix) — set-aside feature held with no fix named: restored with `merge`'s `chore: night: restore <slug>` commit, nothing to `waiting` (orchestrator, follows the existing `merge` wording)
 - 2026-12-10: feature night-run, night coverage triage (verify fix) — a cut-off slug already merged is left alone; no worktree backlog.json → no requeue, no write; a backlog.json that isn't a backlog → FileFormatError before any write, app SKIPPED — auto-approved (defensive)
+- 2026-12-10: feature push-after-merge — human decided: push only after a `bull queue run` or night run that moved the trunk (not at acceptance, not `queue fix`); push the trunk and the `feature/<slug>/accepted` tags the remote lacks (by name: bull's tags are lightweight, so `--follow-tags` would skip them; already-pushed ones come back up to date, which also catches up tags a failed push left behind), never forced, nothing else; setting `push.enabled`, default false (user, app); version bumps and README updates left out, queued as feature automatic-version-and-readme-update. Settled in discussion: remote = the trunk's upstream, else `origin`, else "not pushed: no remote"; non-interactive push (`GIT_TERMINAL_PROMPT=0`, ssh BatchMode) with a 120 s timeout so the night can't hang; a failed push is reported (queue run output and `--json`, night report and unseen line), undoes nothing, and makes `queue run` / `bull night` exit 1. Proposed at the outline: `bull queue push` pushes by hand (retry after a failure; ignores the setting). New journey 21. Contract changes: gitrepo (`PushedRef`, `Git.remotes`, `push_remote`, `push`), mergequeue (`PushOutcome`, `PushResult`, `TrunkPusher`, `QueueRun.push`), night (`NightRecord.push`). gitrepo, settings, mergequeue, night, plugin_text, cli — approved by Nicholas Johnson
+- 2026-12-10: feature push-after-merge, outline — build order line for claude_code gains gitrepo, matching its `Depends on:` line since night-run (bookkeeping only, no code change).
+- 2026-12-10: feature push-after-merge, gitrepo coverage — auto-approved (defensive): `push` keeps a rejected porcelain ref line that has no parenthesised reason as `rejected`, `detail` = the summary text or "rejected". Reviewer confirmed the five rules.
+- 2026-12-10: feature push-after-merge, night build — human decided: the night report writes its "Pushed" line from the record (`render_report` has no pusher or trunk name), in the pusher's wording; the trunk is the pushed name that isn't a `feature/*/accepted` tag, and UP_TO_DATE reads "<remote> already has the trunk and its tags". No contract change (rejected: storing the rendered line or the trunk name in `NightRecord`).
+- 2026-12-11: feature push-after-merge hands-on — human decided: (1, 2) fix now: the push is `git push --atomic`, so a rejected ref sends nothing and "the merge and tags stay local" holds; refs rejected only because the atomic push failed are left out of the failure detail; a remote without atomic support fails the push with git's message. (3) fix now: `push_remote` uses `branch.<trunk>.remote` as it is (a URL or an unlisted name too), `origin` only when it is unset. (4) fix now: ssh BatchMode is added only when neither `GIT_SSH_COMMAND`, `GIT_SSH` nor `core.sshCommand` is set. (5) fix now: "1 tag" / "<n> tags"; "the remote" when the result names none; the night report's Pushed line no longer repeats the `bull queue push` hint. (8) fix now: the gates count journey tests from `<results>/journeys/` (python stacks write their junit there; a JOURNEYS run with no count says "journey tests not counted"); this replaces the queued journey-gate-test-count. Dropped: (6) the rare failure paths (`bull queue push` in a night worktree, a settings error during the night, a crash after a merge); (7) a note about older `bull` installs. The auto-approved (defensive) gitrepo case is kept. Fixes run as Fixing a finished module: gitrepo, mergequeue, night, gates, stack_python_cli, then journey 21. No contract change — approved by Nicholas Johnson

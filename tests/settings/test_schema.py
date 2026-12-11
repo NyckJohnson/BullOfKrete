@@ -342,3 +342,24 @@ def test_night_after_merge_parses_as_plain_text() -> None:
     assert parse_value(s, "uv tool install --reinstall .") == (
         "uv tool install --reinstall ."
     )
+
+
+def test_push_enabled_is_a_bool_defaulting_to_false_for_user_and_app() -> None:
+    s = _get("push.enabled")
+    assert s.type is SettingType.BOOL
+    assert s.default is False
+    assert _file_layers(s) == {Layer.USER, Layer.APP}
+    assert s.description == (
+        "Push the trunk and its accepted tags after a queue or night run moved it"
+    )
+
+
+def test_push_enabled_parses_true_and_false() -> None:
+    s = _get("push.enabled")
+    assert parse_value(s, "true") is True
+    assert parse_value(s, "false") is False
+
+
+def test_push_enabled_rejects_other_text() -> None:
+    with pytest.raises(BullError):
+        parse_value(_get("push.enabled"), "maybe")

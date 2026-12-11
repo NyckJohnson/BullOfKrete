@@ -12,6 +12,8 @@ from bull.Modules.mergequeue.Contracts import (
     LockInfo,
     MergedFile,
     Outcome,
+    PushOutcome,
+    PushResult,
     QueueEntry,
     QueueLockedError,
     QueueRun,
@@ -22,8 +24,10 @@ from bull.Modules.mergequeue.mocks import (
     MockMergeQueue,
     MockQueueLock,
     MockQueueSchedule,
+    MockTrunkPusher,
     sample_entries,
     sample_lock_info,
+    sample_push,
     sample_run,
 )
 
@@ -227,3 +231,51 @@ def test_schedule_raises_configured_error_per_method(name: str) -> None:
     with pytest.raises(ValueError, match=name):
         getattr(s, name)(*args)
     assert s.calls[0][0] == name
+
+
+def test_sample_push_pushed_the_trunk_and_a_tag() -> None:
+    p = sample_push()
+    assert isinstance(p, PushResult)
+    assert p.outcome is PushOutcome.PUSHED
+    assert p.remote == "origin"
+    assert len(p.refs) == 2
+
+
+def test_pusher_is_enabled_by_default_and_records_enabled() -> None:
+    m = MockTrunkPusher()
+    assert m.enabled() is True
+    m.is_enabled = False
+    assert m.enabled() is False
+    assert m.calls == [("enabled", ()), ("enabled", ())]
+
+
+def test_pusher_push_records_root_and_returns_configured_result() -> None:
+    m = MockTrunkPusher()
+    assert m.push(Path("/r")) is m.result
+    failed = PushResult(PushOutcome.FAILED, "origin", (), ("main (rejected: x)",))
+    m.result = failed
+    assert m.push(Path("/s")) is failed
+    assert m.calls == [("push", (Path("/r"),)), ("push", (Path("/s"),))]
+
+
+def test_pusher_render_records_result_and_returns_text() -> None:
+    m = MockTrunkPusher()
+    r = PushResult(PushOutcome.NO_REMOTE, None, (), ())
+    assert m.render(r) == m.rendered
+    m.rendered = "not pushed: no remote"
+    assert m.render(r) == "not pushed: no remote"
+    assert m.calls == [("render", (r,)), ("render", (r,))]
+
+
+@pytest.mark.parametrize("name", ["enabled", "push", "render"])
+def test_pusher_raises_configured_error_per_method(name: str) -> None:
+    m = MockTrunkPusher()
+    m.errors[name] = ValueError(name)
+    args: tuple[object, ...] = {
+        "enabled": (),
+        "push": (Path("/r"),),
+        "render": (m.result,),
+    }[name]
+    with pytest.raises(ValueError, match=name):
+        getattr(m, name)(*args)
+    assert m.calls[0][0] == name

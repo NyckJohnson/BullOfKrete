@@ -62,7 +62,7 @@
       "brief": "docs/features/push-after-merge.md",
       "description": "push the trunk and new tags to the remote after merges, with version bumping and README updates; details to discuss",
       "slug": "push-after-merge",
-      "state": "accepted",
+      "state": "merged",
       "title": "Push after merge"
     },
     {
@@ -426,6 +426,22 @@
       "slug": "night-run-tidy-ups",
       "state": "queued",
       "title": "Night-run tidy-ups"
+    },
+    {
+      "added": "2026-12-11T01:39:36Z",
+      "brief": "docs/features/automatic-version-and-readme-update.md",
+      "description": "when the trunk is pushed, bump the app's version and update its README automatically (where each stack keeps its version, what decides the bump, an agent-written README update); split off from push-after-merge (2026-12-10)",
+      "slug": "automatic-version-and-readme-update",
+      "state": "queued",
+      "title": "Automatic version and README update"
+    },
+    {
+      "added": "2026-12-11T01:37:10Z",
+      "brief": "docs/features/releases.md",
+      "description": "version bumps and README updates when the trunk is pushed \u2014 where each stack keeps its version, what decides the bump, and an agent-written README update; split off from push-after-merge (2026-12-10)",
+      "slug": "releases",
+      "state": "dropped",
+      "title": "Releases"
     }
   ]
 }

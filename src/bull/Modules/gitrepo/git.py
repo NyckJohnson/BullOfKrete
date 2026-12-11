@@ -8,10 +8,21 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from bull.Modules.foundation.Contracts import Runner, RunResult
-from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
+from bull.Modules.gitrepo.Contracts import Git, GitError, PushedRef, Worktree
 
 _STDERR_LINES = 5
 _MAX_CONFLICT_EXIT = 127
+# The runner's exit code for a run that hit its timeout (the `timeout(1)` convention).
+_TIMEOUT_RETURNCODE = 124
+# `git push --porcelain` flags → PushedRef status (`+` is a forced update; bull never
+# asks for one, but a remote may report it).
+_PUSH_STATUS = {
+    "*": "new",
+    " ": "updated",
+    "+": "updated",
+    "=": "up-to-date",
+    "!": "rejected",
+}
 
 
 def _failure(result: RunResult) -> GitError:
@@ -20,6 +31,38 @@ def _failure(result: RunResult) -> GitError:
     lines = [line for line in result.stderr.strip().splitlines() if line.strip()]
     detail = "\n".join(lines[:_STDERR_LINES]) or f"exit code {result.returncode}"
     return GitError(f"`{command}` failed: {detail}")
+
+
+def _raise_on_timeout(result: RunResult, remote: str, timeout: float) -> None:
+    """Raise the push's timeout `GitError` when the runner stopped `result` at its timeout."""
+    if result.returncode == _TIMEOUT_RETURNCODE and "timed out after" in result.stderr:
+        raise GitError(f"push to {remote} timed out after {timeout:g}s")
+
+
+def _parse_porcelain(out: str) -> list[PushedRef]:
+    """The ref lines of `git push --porcelain` output, in git's order.
+
+    A ref line is `<flag>\t<from>:<to>\t<summary>`; a rejection's summary reads
+    `[rejected] (<reason>)`, and the reason becomes the `detail`. Other lines
+    ("To <url>", "Done") are skipped.
+    """
+    pushed: list[PushedRef] = []
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3 or parts[0] not in _PUSH_STATUS or ":" not in parts[1]:
+            continue
+        status = _PUSH_STATUS[parts[0]]
+        ref = parts[1].partition(":")[0]
+        detail = ""
+        if status == "rejected":
+            summary = parts[2].strip()
+            opening, closing = summary.find("("), summary.rfind(")")
+            if 0 <= opening < closing:
+                detail = summary[opening + 1 : closing]
+            else:
+                detail = summary or "rejected"
+        pushed.append(PushedRef(ref, status, detail))
+    return pushed
 
 
 class LiveGit(Git):
@@ -435,3 +478,70 @@ class LiveGit(Git):
         # Never --force: git refuses a worktree with changes, and nothing is removed.
         self._run(root, "worktree", "remove", str(listed[0].path))
         self._run(root, "worktree", "prune")
+
+    # --- pushing (feature push-after-merge)
+
+    def remotes(self, root: Path) -> list[str]:
+        out = self._run(root, "remote")
+        return sorted(line.strip() for line in out.splitlines() if line.strip())
+
+    def push_remote(self, root: Path, branch: str) -> str | None:
+        result = self._try(root, "config", "--get", f"branch.{branch}.remote")
+        if result.returncode not in (0, 1):  # 1: the key is not set
+            raise _failure(result)
+        configured = result.stdout.strip() if result.returncode == 0 else ""
+        # Used as it is (a remote name or a URL, listed or not): git reports an
+        # unknown one when the push runs. "." means the branch tracks a local
+        # branch: no remote of its own.
+        if configured and configured != ".":
+            return configured
+        return "origin" if "origin" in self.remotes(root) else None
+
+    def _push_env(self, root: Path, remote: str, timeout: float) -> dict[str, str]:
+        """The environment for a push that never waits for a password or a passphrase.
+
+        `GIT_TERMINAL_PROMPT=0` always. `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`
+        only when no ssh is chosen already: `GIT_SSH_COMMAND` (passed on as it
+        is), `GIT_SSH` or the repo's `core.sshCommand`. The config lookup is part
+        of the push: it shares its timeout, exit 1 means unset, and any other
+        failure is a `GitError`.
+        """
+        env = {"GIT_TERMINAL_PROMPT": "0"}
+        chosen = os.environ.get("GIT_SSH_COMMAND")
+        if chosen:
+            env["GIT_SSH_COMMAND"] = chosen
+            return env
+        if os.environ.get("GIT_SSH"):
+            return env
+        result = self._runner.run(
+            ["git", "config", "--get", "core.sshCommand"], cwd=root, timeout=timeout
+        )
+        _raise_on_timeout(result, remote, timeout)
+        if result.returncode not in (0, 1):  # 1: the key is not set
+            raise _failure(result)
+        if result.returncode == 1 or not result.stdout.strip():
+            env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+        return env
+
+    def push(
+        self, root: Path, remote: str, refs: Sequence[str], timeout: float
+    ) -> list[PushedRef]:
+        if not refs:
+            return []
+        # Plain `<ref>:<ref>` refspecs and no --force: the remote only ever
+        # fast-forwards or gains new refs; anything else comes back rejected.
+        refspecs = [f"{ref}:{ref}" for ref in refs]
+        env = self._push_env(root, remote, timeout)
+        # --atomic: the remote takes every ref or none, so a rejected branch
+        # never leaves its tags pushed on their own.
+        result = self._runner.run(
+            ["git", "push", "--porcelain", "--atomic", remote, *refspecs],
+            cwd=root,
+            env=env,
+            timeout=timeout,
+        )
+        _raise_on_timeout(result, remote, timeout)
+        pushed = _parse_porcelain(result.stdout)
+        if result.returncode != 0 and not pushed:
+            raise _failure(result)
+        return pushed

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -54,6 +55,7 @@ _TAIL_LINES = 40
 _ABORT_EXIT = 2
 _NOTHING_TO_RERUN_LABEL = "no failed tests recorded; run `bull gates <M> --fast`"
 _MODULE_ONLY_NOTE = "module tests only"
+_JOURNEYS_RESULTS = "journeys"
 
 
 @dataclass(frozen=True)
@@ -680,6 +682,10 @@ class LiveGates(Gates):
                     results=other.results,
                 )
             )
+        # A stale journeys folder from an earlier run must not be counted
+        # when this run's journeys leave no results of their own.
+        journeys_results = target.results / _JOURNEYS_RESULTS
+        shutil.rmtree(journeys_results, ignore_errors=True)
         tally.steps.append(
             self._journeys.run(
                 target.part,
@@ -691,6 +697,11 @@ class LiveGates(Gates):
                 session.adopting,
             )
         )
+        # Journey tests add to the count only; their failed ids are never
+        # written to the failed list (`--failed` reruns unit tests only).
+        found = target.stack.readers.test_results(journeys_results)
+        if found is not None:
+            tally.tests_run += found.count
 
     # --- helpers --------------------------------------------------------
 

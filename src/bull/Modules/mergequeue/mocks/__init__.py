@@ -13,12 +13,15 @@ from bull.Modules.mergequeue.Contracts import (
     MergedFile,
     MergeQueue,
     Outcome,
+    PushOutcome,
+    PushResult,
     QueueEntry,
     QueueLock,
     QueueLockedError,
     QueueRun,
     QueueSchedule,
     ScheduleInfo,
+    TrunkPusher,
 )
 
 SAMPLE_SHA = "8d41c07b2e9f3a6c5d1e4b7a0f2c9e8d6b3a1f05"
@@ -218,3 +221,44 @@ class MockQueueSchedule(QueueSchedule):
     def show(self) -> ScheduleInfo:
         self._record("show")
         return self.info
+
+
+# feature push-after-merge
+
+
+def sample_push() -> PushResult:
+    """The trunk and one accepted tag pushed to `origin`."""
+    return PushResult(
+        PushOutcome.PUSHED,
+        "origin",
+        ("main", "feature/reset-button/accepted"),
+        (),
+    )
+
+
+class MockTrunkPusher(TrunkPusher):
+    """Enabled, pushing the trunk and one tag; each method's answer (or error) can be set."""
+
+    def __init__(self) -> None:
+        self.is_enabled = True
+        self.result: PushResult = sample_push()
+        self.rendered = "pushed main and 1 tag(s) to origin"
+        self.errors: dict[str, Exception] = {}
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def _record(self, name: str, *args: object) -> None:
+        self.calls.append((name, args))
+        if name in self.errors:
+            raise self.errors[name]
+
+    def enabled(self) -> bool:
+        self._record("enabled")
+        return self.is_enabled
+
+    def push(self, root: Path) -> PushResult:
+        self._record("push", root)
+        return self.result
+
+    def render(self, result: PushResult) -> str:
+        self._record("render", result)
+        return self.rendered

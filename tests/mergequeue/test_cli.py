@@ -25,11 +25,19 @@ from bull.Modules.mergequeue.Contracts import (
     EntryResult,
     FixResult,
     Outcome,
+    PushOutcome,
+    PushResult,
     QueueEntry,
     QueueRun,
     ScheduleInfo,
 )
-from bull.Modules.mergequeue.mocks import MockMergeQueue, MockQueueSchedule, sample_run
+from bull.Modules.mergequeue.mocks import (
+    MockMergeQueue,
+    MockQueueSchedule,
+    MockTrunkPusher,
+    sample_push,
+    sample_run,
+)
 
 
 class Rig:
@@ -423,3 +431,163 @@ def test_schedule_rejects_an_unknown_word() -> None:
 def test_schedule_provider_is_not_called_until_a_command_runs(rig: Rig) -> None:
     rig.parser.parse_args(["queue", "schedule"])
     assert rig.schedule.calls == []
+
+
+# --- push after merge (feature push-after-merge) ------------------------------------------
+
+
+ROOT = Path("/the/app")
+
+
+class PushRig(Rig):
+    def __init__(self, with_pusher: bool = True) -> None:
+        self.queue = MockMergeQueue()
+        self.schedule = MockQueueSchedule()
+        self.provided = 0
+        self.pusher = MockTrunkPusher()
+        from bull.Modules.mergequeue.cli import register
+
+        self.parser = argparse.ArgumentParser(prog="bull")
+        commands = self.parser.add_subparsers(dest="command")
+        if with_pusher:
+            register(
+                commands,
+                self._provide,
+                lambda: self.schedule,
+                lambda: ROOT,
+                lambda: self.pusher,
+            )
+        else:
+            register(commands, self._provide, lambda: self.schedule, lambda: ROOT)
+
+
+def pushed(rig: PushRig) -> list[tuple[object, ...]]:
+    return [a for n, a in rig.pusher.calls if n == "push"]
+
+
+def failed_push() -> PushResult:
+    return PushResult(
+        PushOutcome.FAILED, "origin", (), ("main (rejected: non-fast-forward)",)
+    )
+
+
+def test_queue_push_pushes_the_app_root_and_prints_the_render() -> None:
+    rig = PushRig()
+    rig.pusher.rendered = "pushed main to origin"
+    code, text = rig.run("push")
+    assert code == 0
+    assert pushed(rig) == [(ROOT,)]
+    assert text.strip() == "pushed main to origin"
+
+
+def test_queue_push_pushes_even_when_push_is_disabled() -> None:
+    rig = PushRig()
+    rig.pusher.is_enabled = False
+    code, _ = rig.run("push")
+    assert code == 0
+    assert pushed(rig) == [(ROOT,)]
+
+
+def test_queue_push_takes_no_queue_lock_and_does_not_use_the_queue() -> None:
+    rig = PushRig()
+    rig.run("push")
+    assert rig.queue.calls == []
+
+
+@pytest.mark.parametrize(
+    "outcome", [PushOutcome.PUSHED, PushOutcome.UP_TO_DATE, PushOutcome.NO_REMOTE]
+)
+def test_queue_push_exits_zero_unless_the_push_failed(outcome: PushOutcome) -> None:
+    rig = PushRig()
+    rig.pusher.result = PushResult(outcome, "origin", (), ())
+    code, _ = rig.run("push")
+    assert code == 0
+
+
+def test_queue_push_exits_one_when_the_push_failed() -> None:
+    rig = PushRig()
+    rig.pusher.result = failed_push()
+    rig.pusher.rendered = "push to origin failed: x"
+    code, text = rig.run("push")
+    assert code == 1
+    assert "push to origin failed: x" in text
+
+
+def test_queue_push_json_has_outcome_remote_refs_and_detail() -> None:
+    rig = PushRig()
+    code, text = rig.run("push", "--json")
+    assert code == 0
+    assert json.loads(text) == {
+        "outcome": "pushed",
+        "remote": "origin",
+        "refs": ["main", "feature/reset-button/accepted"],
+        "detail": [],
+    }
+
+
+def test_queue_push_json_of_a_failure_exits_one_with_the_detail() -> None:
+    rig = PushRig()
+    rig.pusher.result = failed_push()
+    code, text = rig.run("push", "--json")
+    assert code == 1
+    data = json.loads(text)
+    assert data["outcome"] == "failed"
+    assert data["detail"] == ["main (rejected: non-fast-forward)"]
+
+
+def test_queue_push_json_with_no_remote_has_a_null_remote() -> None:
+    rig = PushRig()
+    rig.pusher.result = PushResult(PushOutcome.NO_REMOTE, None, (), ())
+    code, text = rig.run("push", "--json")
+    assert code == 0
+    assert json.loads(text)["remote"] is None
+
+
+def test_queue_push_is_not_registered_without_a_pusher() -> None:
+    rig = PushRig(with_pusher=False)
+    with pytest.raises(SystemExit):
+        rig.parser.parse_args(["queue", "push"])
+
+
+def test_queue_run_exits_one_when_the_push_failed_though_every_entry_merged() -> None:
+    rig = Rig()
+    rig.queue.queue_run = QueueRun(
+        (EntryResult("a", Outcome.MERGED, "queue/x/a", "b" * 40, ()),),
+        failed_push(),
+    )
+    code, _ = rig.run("run")
+    assert code == 1
+
+
+def test_queue_run_exits_zero_when_merged_and_pushed() -> None:
+    rig = Rig()
+    rig.queue.queue_run = QueueRun(
+        (EntryResult("a", Outcome.MERGED, "queue/x/a", "b" * 40, ()),),
+        sample_push(),
+    )
+    code, _ = rig.run("run")
+    assert code == 0
+
+
+def test_queue_run_json_has_a_null_push_when_nothing_was_pushed() -> None:
+    rig = Rig()
+    rig.queue.queue_run = QueueRun(())
+    _, text = rig.run("run", "--json")
+    assert json.loads(text)["push"] is None
+
+
+def test_queue_run_json_has_the_push_result() -> None:
+    rig = Rig()
+    rig.queue.queue_run = QueueRun(
+        (EntryResult("a", Outcome.MERGED, "queue/x/a", "b" * 40, ()),),
+        failed_push(),
+    )
+    code, text = rig.run("run", "--json")
+    assert code == 1
+    assert json.loads(text)["push"] == {
+        "outcome": "failed",
+        "remote": "origin",
+        "refs": [],
+        "detail": ["main (rejected: non-fast-forward)"],
+    }
+    assert json.loads(text)["results"][0]["slug"] == "a"

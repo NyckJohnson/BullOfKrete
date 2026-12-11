@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from bull.Modules.foundation.Contracts import BullError
-from bull.Modules.gitrepo.Contracts import Git, GitError, Worktree
+from bull.Modules.gitrepo.Contracts import Git, GitError, PushedRef, Worktree
 
 PROTOCOL_METHODS = [
     "is_repo",
@@ -44,6 +44,9 @@ PROTOCOL_METHODS = [
     "worktrees",
     "worktree_add",
     "worktree_remove",
+    "remotes",
+    "push_remote",
+    "push",
 ]
 
 
@@ -86,3 +89,26 @@ def test_worktree_is_frozen() -> None:
     w = Worktree(Path("/x/wt"), "abc", "main")
     with pytest.raises(dataclasses.FrozenInstanceError):
         w.branch = "other"  # type: ignore[misc]
+
+
+def test_pushed_ref_has_ref_status_and_detail_fields() -> None:
+    assert [f.name for f in dataclasses.fields(PushedRef)] == [
+        "ref",
+        "status",
+        "detail",
+    ]
+
+
+def test_pushed_ref_holds_its_values() -> None:
+    p = PushedRef("refs/heads/main", "rejected", "non-fast-forward")
+    assert (p.ref, p.status, p.detail) == (
+        "refs/heads/main",
+        "rejected",
+        "non-fast-forward",
+    )
+
+
+def test_pushed_ref_is_frozen() -> None:
+    p = PushedRef("refs/heads/main", "new", "")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        p.status = "updated"  # type: ignore[misc]

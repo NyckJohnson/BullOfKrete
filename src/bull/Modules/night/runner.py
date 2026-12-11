@@ -25,7 +25,7 @@ from bull.Modules.foundation.Contracts import (
     Runner,
 )
 from bull.Modules.gitrepo.Contracts import Git, GitError
-from bull.Modules.mergequeue.Contracts import QueueLock
+from bull.Modules.mergequeue.Contracts import PushResult, QueueLock, TrunkPusher
 from bull.Modules.night.Contracts import (
     AfterMerge,
     HeadlessLauncher,
@@ -90,6 +90,7 @@ class _Draft:
     worktree_kept: Path | None = None
     after_merge: AfterMerge | None = None
     set_aside: ActiveFeature | None = None
+    push: PushResult | None = None
 
     def skip(self, reason: str) -> None:
         self.outcome = NightOutcome.SKIPPED
@@ -119,6 +120,7 @@ class _Draft:
             worktree_kept=self.worktree_kept,
             after_merge=self.after_merge,
             set_aside=self.set_aside,
+            push=self.push,
         )
 
     def absorb(self, written: NightRecord) -> None:
@@ -197,6 +199,7 @@ class LiveNight(Night):
         launcher: HeadlessLauncher,
         reports: NightReports,
         bull_argv: Sequence[str],
+        pusher_for: Callable[[Path], TrunkPusher] | None = None,
     ) -> None:
         self._layouts = layouts
         self._git = git
@@ -212,6 +215,7 @@ class LiveNight(Night):
         self._launcher = launcher
         self._reports = reports
         self._bull_argv = tuple(bull_argv)
+        self._pusher_for = pusher_for
 
     def run(
         self, apps: Sequence[Path] | None = None, scheduled: bool = False
@@ -439,11 +443,13 @@ class LiveNight(Night):
         config: _Config,
         sampled: bool,
     ) -> None:
-        """Steps 7-10: the queue run, the session, moving the trunk, after_merge."""
+        """Steps 7-10: the queue run, the session, moving the trunk (and its push), after_merge."""
         write_record(self._files, folder, d.record(None))
         d.add_results(self._queue_run(path, env))
         self._session(d, folder, path, env, scheduled, config, sampled)
         self._move_trunk(d, config.trunk)
+        if d.main_moved:
+            d.push = self._push(d.app)
         if d.main_moved and config.after_merge:
             d.after_merge = self._after_merge(config.after_merge, path)
 
@@ -608,6 +614,19 @@ class LiveNight(Night):
                 self._git.tag(app, m.tag, m.sha)
             except GitError as e:
                 d.note(f"tagging {m.tag} failed: {e.message}")
+
+    def _push(self, app: Path) -> PushResult | None:
+        """Step 9's push (feature push-after-merge): the moved trunk and its tags, when enabled.
+
+        None when no pusher is wired or `push.enabled` is false. The pusher never raises; a
+        FAILED result is only recorded and leaves the night's outcome as it is.
+        """
+        if self._pusher_for is None:
+            return None
+        pusher = self._pusher_for(app)
+        if not pusher.enabled():
+            return None
+        return pusher.push(app)
 
     def _why_not_move(self, app: Path, trunk: str, night: str) -> str | None:
         if not self._git.is_ancestor(app, trunk, night):
