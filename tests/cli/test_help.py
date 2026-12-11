@@ -164,3 +164,9 @@ def test_help_night_line_lists_its_options_and_subcommands() -> None:
 
     for word in ("--app", "--scheduled", "report", "seen"):
         assert word in text
+
+
+def test_help_lists_queue_push() -> None:
+    queue_lines = [line for line in render_help().splitlines() if "bull queue" in line]
+
+    assert any("push" in line.split("queue", 1)[1] for line in queue_lines)
