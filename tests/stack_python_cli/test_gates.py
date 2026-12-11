@@ -428,6 +428,12 @@ def test_journeys_run_pytest_over_the_journey_folder(app: App) -> None:
     assert "tests/journey" in call
 
 
+def test_journeys_write_junit_into_the_journeys_results_folder(app: App) -> None:
+    assert gates.main(["journeys"]) == 0
+    (call,) = app.runner.with_words("pytest")
+    assert f"--junitxml={app.results}/journeys/junit.xml" in " ".join(call)
+
+
 def test_journeys_failing_pytest_fails_the_step(app: App) -> None:
     app.runner.when("pytest", rc=1)
     assert gates.main(["journeys"]) != 0
@@ -678,6 +684,7 @@ def test_real_journeys_run_the_journey_folder(real: App) -> None:
         "from __future__ import annotations\n\n\ndef test_journey() -> None:\n    assert True\n",
     )
     assert gates.main(["journeys"]) == 0
+    assert (real.results / "journeys" / "junit.xml").is_file()
     real.write(
         "tests/journey/test_run.py", "def test_journey() -> None:\n    assert False\n"
     )
