@@ -197,6 +197,20 @@ def test_push_rejected_ref_fails_with_one_detail_per_rejection() -> None:
     assert out.refs == ("feature/a/accepted",)
 
 
+def test_push_reports_names_without_a_ref_prefix_unchanged() -> None:
+    pusher, git, _, _ = make()
+    git.tag_names = ["feature/a/accepted"]
+    git.pushed = [
+        PushedRef("main", "new", ""),
+        PushedRef("v1", "rejected", "already exists"),
+        PushedRef("refs/tags/feature/a/accepted", "updated", ""),
+    ]
+    out = pusher.push(ROOT)
+    assert out.outcome is PushOutcome.FAILED
+    assert out.refs == ("main", "feature/a/accepted")
+    assert out.detail == ("v1 (rejected: already exists)",)
+
+
 def test_push_git_error_fails_with_first_line_and_does_not_raise() -> None:
     pusher, git, _, _ = make()
     git.push_error = GitError("could not resolve host\nsecond line\nthird")
@@ -273,7 +287,7 @@ def test_tags_git_error_fails_with_first_line_and_pushes_nothing() -> None:
     pusher = LiveTrunkPusher(git, PushSettings(True), MockRefs())
     out = pusher.push(ROOT)
     assert out.outcome is PushOutcome.FAILED
-    assert out.remote in (None, "origin")
+    assert out.remote == "origin"
     assert out.detail == ("could not list tags",)
     assert push_calls(git) == []
 
