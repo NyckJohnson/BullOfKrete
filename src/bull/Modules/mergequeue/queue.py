@@ -136,7 +136,9 @@ class LiveMergeQueue(MergeQueue):
 
     Refusals are `BullError`s raised before anything is written; git failures surface as
     `GitError`s. `run` holds the queue lock (`lock`) for its whole length; a held lock raises
-    `QueueLockedError` before anything else happens.
+    `QueueLockedError` before anything else happens. A tagged run that merged at least one
+    entry pushes the trunk through `pusher` when it is enabled; a failed push is reported in
+    `QueueRun.push`, never raised.
     """
 
     def __init__(
@@ -281,7 +283,12 @@ class LiveMergeQueue(MergeQueue):
         finally:
             if self._git.current_branch(root) != start:
                 self._git.switch(root, start)
-        return QueueRun(tuple(results))
+        # Back on the starting branch, the lock still held: push only a trunk that moved.
+        # The night (tag False) pushes on its own once its trunk moved.
+        push = None
+        if tag and merged_now and self._pusher.enabled():
+            push = self._pusher.push(root)
+        return QueueRun(tuple(results), push)
 
     def _held_reason(
         self, item: BacklogItem, queued: set[str], merged_now: set[str]
@@ -401,6 +408,8 @@ class LiveMergeQueue(MergeQueue):
         lines = [_render_result(result, self._tagged) for result in run.results]
         merged = sum(1 for r in run.results if r.outcome is Outcome.MERGED)
         left = len(run.results) - merged
+        if run.push is not None:
+            lines.append(self._pusher.render(run.push))
         lines.append(f"{merged} merged, {left} left in the queue")
         return "\n".join(lines) + "\n"
 
