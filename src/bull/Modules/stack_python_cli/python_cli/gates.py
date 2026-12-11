@@ -17,7 +17,7 @@ Steps:
   `lint/ruff.toml` beside this file (not under `BULL_STACK_DIR`, so a stack that reuses this
   gates.py, such as python_service, lints with python_cli's rules).
 - `rerun <ids…>`: pytest on the given node ids, junit written.
-- `journeys`: pytest over `<test_dir>/journey`.
+- `journeys`: pytest over `<test_dir>/journey`, junit into `<results>/journeys/junit.xml`.
 
 Settings fall back to the manifest defaults: `package` → `myapp`, `source_dir` → `src/<package>`.
 The `package` setting is never put into Python source: it is passed to the interpreter as an
@@ -366,7 +366,13 @@ def _rerun(env: _Env, args: list[str]) -> int:
 
 def _journeys(env: _Env, args: list[str]) -> int:
     _no_args("journeys", args)
-    done = _run(env, ["uv", "run", "pytest", f"{env.test_dir}/{_JOURNEY}"])
+    junit = env.results / "journeys" / _JUNIT
+    junit.parent.mkdir(parents=True, exist_ok=True)
+    junit.unlink(missing_ok=True)
+    done = _run(
+        env,
+        ["uv", "run", "pytest", f"{env.test_dir}/{_JOURNEY}", f"--junitxml={junit}"],
+    )
     return 0 if done.returncode in (0, _PYTEST_NO_TESTS) else 1
 
 
