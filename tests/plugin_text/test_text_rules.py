@@ -100,7 +100,7 @@ SUBCOMMANDS = {
         "park",
         "unpark",
     },
-    "queue": {"move", "remove", "run", "fix", "schedule"},
+    "queue": {"move", "remove", "run", "fix", "schedule", "push"},
     "night": {"report", "seen", "budget", "fix", "merge", "ask"},
     "tweak": {"start", "round", "undo", "restart", "accept", "discard", "status"},
     "adopt": {"start", "legacy", "finish", "abandon"},
