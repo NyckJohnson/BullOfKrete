@@ -29,18 +29,18 @@ class LiveTrunkPusher(TrunkPusher):
         or a rejected ref comes back as a FAILED result.
         """
         trunk = self._refs.trunk()
-        remote = self._git.push_remote(root, trunk)
-        if remote is None:
-            return PushResult(PushOutcome.NO_REMOTE, None, (), ())
-        refspecs = [_HEADS + trunk] + [
-            _TAGS + tag for tag in self._git.tags(root, _ACCEPTED_TAGS)
-        ]
+        remote: str | None = None
         try:
+            remote = self._git.push_remote(root, trunk)
+            if remote is None:
+                return PushResult(PushOutcome.NO_REMOTE, None, (), ())
+            refspecs = [_HEADS + trunk] + [
+                _TAGS + tag for tag in self._git.tags(root, _ACCEPTED_TAGS)
+            ]
             pushed = self._git.push(root, remote, refspecs, _TIMEOUT_SECONDS)
         except GitError as error:
-            lines = str(error).splitlines()
-            first = lines[0] if lines else ""
-            return PushResult(PushOutcome.FAILED, remote, (), (first,))
+            # remote stays None when push_remote itself failed.
+            return PushResult(PushOutcome.FAILED, remote, (), (_first_line(error),))
         went = tuple(_short(p.ref) for p in pushed if p.status in _CHANGED)
         rejected = tuple(
             f"{_short(p.ref)} (rejected: {p.detail})"
@@ -89,3 +89,9 @@ def _short(ref: str) -> str:
         if ref.startswith(prefix):
             return ref[len(prefix) :]
     return ref
+
+
+def _first_line(error: GitError) -> str:
+    """The first line of `error`'s message, or "" when it has none."""
+    lines = str(error).splitlines()
+    return lines[0] if lines else ""
