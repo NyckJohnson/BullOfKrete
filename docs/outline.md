@@ -379,7 +379,7 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     whose `main` has an upstream on a bare repo `origin` (a temporary `git init --bare`, pushed to
     once with `git push -u origin main`), Dana runs `bull config set push.enabled true`. She builds
     and accepts `reset-button`; `bull queue run` merges it and pushes: its output ends with "pushed
-    main and 1 tag to origin". Ends when `origin`'s `main` equals the local `main`, `origin` has the
+    main and 1 tag(s) to origin". Ends when `origin`'s `main` equals the local `main`, `origin` has the
     tag `feature/reset-button/accepted`, and none of the other tags (`app-accepted`,
     `feature/reset-button/done/…`, …) nor any `feature/…` or `queue/…` branch.
     - Variant: `push.enabled` unset (the default) → `bull queue run` merges and tags as before,
