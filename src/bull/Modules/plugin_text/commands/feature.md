@@ -161,7 +161,9 @@ scope".
 
    Acceptance runs no `bull gates --all`, no merge and no tag: the merge queue does those when it
    merges the branch. Tell the human the feature's queue position (from `bull queue`), and that
-   `bull queue run <slug>` merges it now.
+   `bull queue run <slug>` merges it now (and pushes it, when `push.enabled` is on). If a
+   `bull queue run` merged but its push failed, tell the human git's message and that
+   `bull queue push` retries once the cause is fixed; nothing is undone.
 4. Name the next queued feature (from `bull feature list`) and ask whether to start it now.
 
 ## Fix a queued feature
