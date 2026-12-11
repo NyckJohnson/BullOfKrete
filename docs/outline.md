@@ -589,6 +589,14 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   --json`. New module night; contract changes in settings, stacks, gitrepo (worktrees,
   `common_dir`), claude_code, mergequeue (lock), status (set-aside feature), hooks and appinit.
   Journey 20 (new).
+- push-after-merge (accepted 2026-12-11): with `push.enabled` on (default off), a `bull queue run`
+  or night run that moved the trunk pushes it and every `feature/*/accepted` tag to the trunk's
+  remote (its configured remote, else `origin`) in one atomic, never-forced, non-interactive push
+  (120 s timeout; ssh BatchMode unless the user set an ssh command). `bull queue push` pushes by
+  hand. A failed push undoes nothing, is reported (queue run output and `--json`, night report and
+  unseen line) and makes `queue run` / `bull night` exit 1. Also: `bull gates --journeys` counts
+  journey tests (python stacks). Contract changes in gitrepo, mergequeue, night; changes in
+  settings, plugin_text, cli, gates, stack_python_cli. Journey 21 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
