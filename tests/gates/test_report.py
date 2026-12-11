@@ -226,6 +226,30 @@ def test_the_number_of_tests_run_is_shown() -> None:
     assert "12 tests run" in _lines(_run(tests_run=12))
 
 
+def _journeys_run(tests_run: int) -> GateRun:
+    return replace(
+        _run(tests_run=tests_run), request=GateRequest(GateMode.JOURNEYS, None)
+    )
+
+
+def test_a_journeys_run_that_counted_no_tests_says_journey_tests_not_counted() -> None:
+    lines = _lines(_journeys_run(0))
+    assert "journey tests not counted" in lines
+    assert "0 tests run" not in _text(_journeys_run(0))
+
+
+def test_a_journeys_run_with_a_count_shows_the_number_of_tests_run() -> None:
+    text = _text(_journeys_run(7))
+    assert "7 tests run" in _lines(_journeys_run(7))
+    assert "journey tests not counted" not in text
+
+
+def test_a_non_journeys_run_with_no_tests_keeps_zero_tests_run() -> None:
+    text = _text(_run(tests_run=0))
+    assert "0 tests run" in _lines(_run(tests_run=0))
+    assert "journey tests not counted" not in text
+
+
 def test_a_recorded_run_ends_with_recorded() -> None:
     lines = [line for line in _lines(_run(recorded=True)) if line.strip()]
     assert lines[-1] == "recorded"
