@@ -217,16 +217,20 @@ def _pushed(push: PushResult) -> str:
     if push.outcome is PushOutcome.FAILED:
         return (
             f"push to {remote} failed: {'; '.join(push.detail)}; the merge and tags "
-            "stay local, `bull queue push` retries. Run `bull queue push` once the "
-            "cause is fixed."
+            "stay local, `bull queue push` retries"
         )
     tags = [r for r in push.refs if _is_accepted_tag(r)]
     trunks = [r for r in push.refs if not _is_accepted_tag(r)]
     if not trunks:
-        return f"pushed {len(tags)} tag(s) to {remote}"
+        return f"pushed {_tag_count(len(tags))} to {remote}"
     if not tags:
         return f"pushed {trunks[0]} to {remote}"
-    return f"pushed {trunks[0]} and {len(tags)} tag(s) to {remote}"
+    return f"pushed {trunks[0]} and {_tag_count(len(tags))} to {remote}"
+
+
+def _tag_count(n: int) -> str:
+    """ "1 tag" or "<n> tags"."""
+    return "1 tag" if n == 1 else f"{n} tags"
 
 
 def _is_accepted_tag(name: str) -> bool:
