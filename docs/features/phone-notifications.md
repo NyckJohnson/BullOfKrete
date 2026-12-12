@@ -49,7 +49,7 @@ email the alternative); whether finished long steps also notify.
 
 ## Agreed scope
 
-Draft, for the human's approval:
+Approved by the human 2026-12-11.
 
 - **Outbox, not network in hooks.** Hooks never call Telegram. Each notification is appended to a
   per-user outbox; the relay sends it. So nothing is sent while the relay isn't running, which
