@@ -34,6 +34,8 @@ def test_hook_kind_values_are_the_hook_names() -> None:
         "AGENT_END": "agent-end",
         "HUMAN_REPLY": "human-reply",
         "STOP": "stop",
+        # signature updated (feature phone-notifications)
+        "NOTIFICATION": "notification",
     }
 
 
@@ -56,6 +58,7 @@ def test_hook_event_field_names() -> None:
         "prompt",
         "command",
         "paths",
+        "message",  # signature updated (feature phone-notifications)
     ]
 
 

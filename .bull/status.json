@@ -9,13 +9,16 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "hooks"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "phone-notifications",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",

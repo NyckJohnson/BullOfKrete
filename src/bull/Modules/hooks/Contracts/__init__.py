@@ -17,6 +17,7 @@ class HookKind(Enum):
     AGENT_END = "agent-end"
     HUMAN_REPLY = "human-reply"  # feature gui
     STOP = "stop"  # feature gui
+    NOTIFICATION = "notification"  # feature phone-notifications
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class HookEvent:
     prompt: str | None
     command: str | None
     paths: tuple[Path, ...]
+    message: str | None = None  # feature phone-notifications
 
 
 @dataclass(frozen=True)
