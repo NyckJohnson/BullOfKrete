@@ -397,6 +397,48 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     - Failure path: a night whose push is rejected → the report says "push to origin failed" with
       git's message, the unseen line adds ", push failed", and `bull night` exits 1.
 
+22. **Phone notifications** (feature phone-notifications) — on a fixture app `tally` (temporary
+    `XDG_CONFIG_HOME` and `XDG_DATA_HOME`), with a stand-in Telegram Bot API (an HTTP server on
+    127.0.0.1 that the test controls; `BULL_TELEGRAM_API` points bull at it). Dana runs `bull
+    notify setup` and gives the bot token on stdin; the stand-in answers `getMe` with the bot's
+    name and, on `getUpdates`, a message from Dana's account (id 42) in a supergroup with topics
+    (chat -100, `is_forum` true) where the bot is an admin allowed to manage topics. The setup
+    prints the bot, the group and the owner, and the stand-in receives "bull is connected" in the
+    group's main thread. `bull notify status --json` shows `configured` true, `relay` null and
+    `outbox` 0. Without a relay, `bull hook stop` sends nothing and the outbox stays empty. The test
+    starts `bull notify relay` in the background (it prints "relay running; Ctrl-C stops") and a
+    tmux session named as `bull apps` gives for `tally`, running `cat`. In `tally`, `bull status
+    asking "approve the memo"` and then `bull hook stop` (Claude Code's Stop JSON with
+    `last_assistant_message` "Here is the memo diff…"): the stand-in receives `createForumTopic`
+    "tally", then a message in that topic starting "tally — asks: approve the memo" and holding
+    the last message. The stand-in then delivers Dana's "approved" in that topic: the tmux pane
+    shows "approved", and the topic gets "sent to tally". Ends when the test sends the relay
+    SIGINT: it exits 0, and `bull notify status --json` shows `relay` null again.
+    - Failure path: the same text from another account (id 7) gets no answer and types nothing.
+    - Failure path: `/compact` in the topic is refused: "only plain text, /clear, /bull:resume
+      and /bull:status"; so is `!ls` ("text starting with ! is a shell command: not allowed").
+    - Failure path: after `bull hook human-reply` (the session is working), Dana's "yes" gets
+      "queued: tally is busy; it goes in when tally is idle" and nothing is typed; after `bull hook
+      stop` it is typed and the topic gets "sent to tally".
+    - Failure path: with the tmux session stopped, a reply gets "tally isn't running in tmux: open
+      it with `bull open --tmux`".
+    - `bull hook notification` (Claude Code's Notification JSON for a permission prompt, message
+      "Claude needs your permission to use Bash") → a message "tally — needs you at the Mac" with
+      that text; the session counts as working, so a reply then is queued, never typed.
+    - `/status` in the main thread → one line for `tally` (its stage, next step and "asks: …",
+      "working" or "idle").
+    - Failure path: the stand-in answers a send with "message thread not found" (Dana deleted
+      the topic) → the relay creates a new "tally" topic and sends the message there.
+    - Failure path: the stand-in stops answering → the relay prints "Telegram unreachable,
+      retrying" and keeps the notice in the outbox (`bull notify status` counts it); once the
+      stand-in is back, it is sent.
+    - Failure path: a second `bull notify relay` is refused: "a relay is already running (pid
+      <n>)".
+    - Failure path: at setup, the stand-in refuses the token (401) → "the bot token was refused",
+      and nothing is written; `bull notify relay` before any setup → "phone notifications aren't
+      set up", fix "run `bull notify setup`".
+    - Skips the tmux parts when tmux isn't installed.
+
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
   `bull` command (see **Commands**) and the plugin's slash commands (`/bull:discuss`, `/bull:outline`,
@@ -422,6 +464,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>`, `park`, `unpark [--no-stash]` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features; `park`/`unpark`: feature park-and-unpark) | features |
 | `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>] [--no-tag]` *json*, `queue fix <slug>`, `queue push` *json*, `queue schedule [on\|off]` *json* | The merge queue: accepted features waiting to merge; `push`: push the trunk and its accepted tags (feature push-after-merge); `schedule`: opt the app in or out of the night run (feature night-run; implemented in night) | mergequeue |
 | `bull night [--app <path>] [--scheduled]`, `night report` *json*, `night seen`; inside a night run only: `night budget`, `night fix <slug>`, `night merge <slug>`, `night ask <slug>` | The night run and its morning report (feature night-run) | night |
+| `bull notify setup`, `notify relay`, `notify test [path]`, `notify status` *json* | Phone notifications through a Telegram bot: guided setup, the relay (foreground; sends the outbox, types replies into tmux sessions), a test message, the state (feature phone-notifications) | notify |
 | `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
 | `bull stack detect [--apply [<stack>]]` *json* | Detection report for an existing project | adoption |
@@ -434,7 +477,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull config show [--part p]` *json*, `bull config set <key> <value> [--user\|--part p]` | Settings | settings |
 | `bull migrate` | Upgrade the app's files to the current format | formats |
 | `bull template outline\|backlog\|design` | Print a template | memo (design: stackflow) |
-| `bull hook <session-start\|before-agent\|before-shell\|before-edit\|before-read\|agent-end\|human-reply\|stop>` | Hook entry points (stdin JSON from the provider) | hooks (I/O: claude_code) |
+| `bull hook <session-start\|before-agent\|before-shell\|before-edit\|before-read\|agent-end\|human-reply\|stop\|notification>` | Hook entry points (stdin JSON from the provider) | hooks (I/O: claude_code) |
 | `bull statusline` | Status line: record usage, print the line | cli (input: claude_code) |
 | `bull help`, `bull --version` | | cli |
 
@@ -464,9 +507,12 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
 - Tools outside bull (the planned GUI) read bull's state only through `bull apps --json` and
   `bull status --json`, whose formats are public and versioned by `schema_version` (see **Data
   models**).
-- Offline: yes. Accounts: none. Sync: none. No server or network service of its own (the only
-  network listeners are service parts bound to 127.0.0.1 during tests: the fixture service, and the
-  python_service and Vite servers of the real stacks' self-tests and journey 13).
+- Offline: yes, except the optional phone notifications. Accounts: none. Sync: none. No server
+  of its own (the only network listeners are service parts bound to 127.0.0.1 during tests: the
+  fixture service, the python_service and Vite servers of the real stacks' self-tests and journey
+  13, and journey 22's stand-in Telegram API). The one network client is the relay (`bull notify
+  relay`, feature phone-notifications): outbound HTTPS to Telegram's Bot API only, started by
+  hand, standard library only (`urllib`). Hooks never touch the network.
 - Third-party: none at runtime. Development: pytest, coverage.py, ruff, mypy (python_cli stack).
 - Every file bull writes in an app is written atomically (temp file + rename) and carries a `format`
   version; committed state is JSON (written only by bull) or TOML (human-edited, validated).
@@ -493,7 +539,6 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
 
 ## Later features
 - Windows support: hooks, paths and git behave differently; macOS and Linux first. v2.0 avoids needless POSIX-only assumptions.
-- Phone notifications: send pipeline updates (paused, blocked, waiting for approval, module done) to the user's phone. Wanted soon after v2.0; first feature that needs a network service.
 - Time report: `bull status time` totals by stage, module, unit, agent and gate step, from the event log (roadmap item 4). Before it ships, reading the log must survive a torn non-UTF-8 write: today foundation's strict `read_text` makes `EventLog.read` fail on the whole file instead of skipping the damaged line (found in events review, 2026-11-08).
 - Settings page: GUI or screen for settings, beyond `bull config show/set` (roadmap item 5).
 - Other AI providers: implementations behind the provider seam (roadmap item 6).
@@ -764,6 +809,19 @@ seen: <name>}`, the last record `bull night seen` marked.
 `{format: 1, token: str, holder: "night"|"queue run", pid: int, host: str, since: time}`, in the
 folder git shares between the app folder and its worktrees, so one lock covers both.
 
+### notify.json, the bot token and the outbox (feature phone-notifications)
+- `<user config dir>/notify.json`: `{format: 1, bot: str (its @name), chat: int (the group),
+  owner: int (the owner's Telegram account id), topics: list[{app: str (absolute path), thread:
+  int}]}`. Missing → not set up.
+- `<user config dir>/notify-token`: the bot token, one line, mode 0600 (written so; a file
+  readable by others is refused with the fix `chmod 600 <path>`). Never printed or logged.
+- `<user data dir>/notify/outbox/<time>-<random>.json`: one notice per file, `{format: 1, app:
+  str, kind: "stopped"|"at-the-mac"|"night", reason: str, detail: str, time: time}`, written
+  atomically by whichever hook or night adds it (no lock needed); sent in name order and deleted
+  once Telegram accepted it.
+- `<user data dir>/notify/relay.pid`: the running relay's pid; a pid whose process is gone
+  counts as no relay.
+
 ### events.jsonl
 One JSON object per line: `{time, kind, ...data}`; kinds `status`, `gate_step`, `agent_start`,
 `agent_end`, `hook_block`, `pause`, `resume`, `decision`. Data values are str, int, float, bool or
@@ -885,16 +943,17 @@ when `readers.py` defines `detect`.
 18. tweak (depends on: foundation, gitrepo, memo, stacks, parts, status, features)
 19. stacktest (depends on: foundation, gitrepo, stacks)
 20. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
-21. night (depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue)
-22. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night)
-23. plugin_text (depends on: foundation)
-24. claude_code (depends on: foundation, gitrepo, settings, usage, stacks, hooks, plugin_text, night)
-25. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night)
-26. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, hooks, plugin_text, claude_code, appinit)
-27. stack_fixture (depends on: stacks)
-28. stack_python_cli (depends on: stacks)
-29. stack_ios (depends on: stacks)
-30. stack_react_web (depends on: stacks)
+21. notify (depends on: foundation, settings, status)
+22. night (depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue, notify)
+23. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night, notify)
+24. plugin_text (depends on: foundation)
+25. claude_code (depends on: foundation, gitrepo, settings, usage, stacks, hooks, plugin_text, night)
+26. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night)
+27. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, notify, hooks, plugin_text, claude_code, appinit)
+28. stack_fixture (depends on: stacks)
+29. stack_python_cli (depends on: stacks)
+30. stack_ios (depends on: stacks)
+31. stack_react_web (depends on: stacks)
 
 (The four stack modules depend only on `stacks`; they come last because each one's self-test runs
 `bull stack test` end to end, which needs the whole command. stack_react_web comes after
@@ -3945,6 +4004,139 @@ the `python_service` stack.)
 - Reference tests: v1-tests/test_stack_new.py::test_scaffolds_from_the_template, test_refuses_an_existing_name, test_refuses_an_invalid_name, test_refuses_the_reserved_template_name, test_refuses_inside_an_app
 - Contract: see `docs/api/stackflow.md` (generated; do not edit by hand)
 
+### notify
+- Purpose: phone notifications (feature phone-notifications): the outbox hooks and the night run
+  add notices to, and the relay the human starts by hand, which sends them to a Telegram group
+  (one forum topic per app, created on first use) and types the owner's replies into the app's
+  tmux session while it is idle. Its guided setup, test message and state.
+- Depends on: foundation, settings, status
+- Note: status is used for its contract only (`Activity`, `SessionState`). The app registry and
+  tmux are appinit's, which comes later in the build order: the relay gets them through
+  `AppDirectory`, which cli's wiring implements.
+- Files: Contracts/__init__.py, mocks/__init__.py | store.py, outbox.py | telegram.py, setup.py | relay.py, replies.py | cli.py
+- Protocol (draft; lives in `Contracts/`):
+  ```python
+  class NoticeKind(Enum):
+      STOPPED = "stopped"  # the session finished its turn and waits (stop hook)
+      AT_THE_MAC = "at-the-mac"  # a permission or choice prompt waits (notification hook)
+      NIGHT = "night"  # the night run ended for the app
+
+
+  @dataclass(frozen=True)
+  class Notice:
+      app: Path  # the app's root
+      kind: NoticeKind
+      reason: str  # one line, e.g. "asks: approve the memo"
+      detail: str  # the session's last message, the prompt's text, or ""
+      time: datetime
+
+
+  class Outbox(Protocol):
+      def relay_running(self) -> bool: ...
+      def add(self, notice: Notice) -> bool: ...  # False, nothing written, when no relay runs
+      def pending(self) -> list[tuple[str, Notice]]: ...  # (id, notice), oldest first
+      def remove(self, notice_id: str) -> None: ...
+
+
+  @dataclass(frozen=True)
+  class NotifyApp:
+      name: str  # the folder name
+      path: Path
+      tmux_session: str
+      running: bool  # its tmux session runs
+
+
+  class AppDirectory(Protocol):  # implemented in cli's wiring (appinit registry, status)
+      def apps(self) -> list[NotifyApp]: ...  # registered apps (kind app) whose folder exists
+      def session(self, path: Path) -> SessionState: ...
+      def summary(self, path: Path) -> str: ...  # one line for `/status`
+  ```
+  `mocks` holds `MockOutbox` (an in-memory list; `relay_running` settable) and
+  `MockAppDirectory`.
+- Behavior spec:
+  - Files and formats: see **Data models** (notify.json, the token file, the outbox, relay.pid).
+    The Telegram API base is `https://api.telegram.org`; `BULL_TELEGRAM_API` replaces it (for
+    tests; never documented as a user setting).
+  - Outbox (outbox.py): relay_running → relay.pid names a live process (`os.kill(pid, 0)`); a
+    missing, empty or non-numeric file, or a dead pid → false. add → when no relay runs, writes
+    nothing and returns False (so nothing piles up while the human is at the Mac); else writes one
+    file atomically and returns True. pending → the files in name order; a file that doesn't
+    parse is moved aside as `<name>.bad` with one line on stderr and skipped. remove → deletes the
+    file; already gone → nothing.
+  - Message text (one rule, for every send): `<app folder name> — <reason>`, then, when
+    `detail` isn't empty, a blank line and the detail. Plain text (no parse mode). A detail longer
+    than 3000 characters keeps its last 3000, starting with "…".
+  - LiveChatApi (telegram.py), over `urllib` with a 40 s timeout (long polls 25 s):
+    `get_me` → the bot's `@name`; `updates(offset)`; `send(chat, thread | None, text)`;
+    `create_topic(chat, name)` → thread id; `chat_member(chat, user)` → status and
+    `can_manage_topics`. Telegram's answer `ok: false` → `NotifyError` (a `BullError`) with its
+    `description` and `error_code`; 401 → "the bot token was refused", fix "run `bull notify
+    setup` again"; no connection, timeout or a 5xx → `NotifyUnreachable` (retryable). The token
+    appears in no message, log line or exception text (URLs in errors are shown with
+    `bot<token>` replaced by `bot…`).
+  - Setup (setup.py, `bull notify setup`): prints the steps, then:
+    1. The token: read with `getpass` when stdin is a terminal, else one line from stdin; empty →
+       "no token given". `get_me` checks it; refused → "the bot token was refused", nothing
+       written.
+    2. Prints: make a Telegram group, turn on Topics, add `@<bot>` as an admin allowed to manage
+       topics, then send any message in the group. Polls `updates` for up to 5 minutes for a
+       message in a chat of type `supergroup`; none → "no message reached the bot in 5 minutes",
+       nothing written. The chat isn't a forum (`is_forum` false) → "turn on Topics in the group,
+       then run `bull notify setup` again", nothing written. `chat_member` for the bot isn't an
+       administrator with `can_manage_topics` → "make `@<bot>` an admin allowed to manage topics",
+       nothing written.
+    3. The sender of that message becomes the owner. Writes the token file (0600) and notify.json
+       (bot, chat, owner; topics kept when the chat is the same as before, else empty), sends "bull
+       is connected" to the group's main thread, and prints the bot, the group's title and the
+       owner's name. Updates read during setup are confirmed (the next offset), so the relay never
+       replays them.
+  - `bull notify test [path]` (setup.py): sends `<app> — test message from bull` to the app's
+    topic (the app found from `path`, default the current folder; outside an app → `NotifyError`
+    "not inside a bull app"), creating the topic as the relay does; works without a relay.
+  - `bull notify status` *json*: `{configured: bool, bot: str|null, chat: int|null, relay:
+    {pid: int}|null, outbox: int, topics: int}`; the text form says the same in four lines.
+  - Relay (relay.py, `bull notify relay`): not set up → `NotifyError` "phone notifications aren't
+    set up", fix "run `bull notify setup`". Another relay runs → "a relay is already running (pid
+    <n>)". Else writes relay.pid, prints "relay running; Ctrl-C stops", and loops:
+    1. Sends each pending notice, oldest first: the app's topic from notify.json; none → creates
+       a topic named after the app's folder and records it. A send answered "message thread not
+       found" (a deleted topic) → creates a new topic, records it, sends there (once per notice).
+       A notice whose app has no folder any more → sent to the main thread. Sent → removed.
+    2. Polls `updates` from the last offset (25 s long poll) and handles each, as below.
+    3. Types held replies, as below.
+    `NotifyUnreachable` → one line "Telegram unreachable, retrying in <n> s" (5, 10, 20, 40,
+    then every 60 s), the outbox untouched; "the bot token was refused" stops the relay (exit 1).
+    SIGINT or SIGTERM → removes relay.pid, prints how many held replies were dropped (naming their
+    apps), exit 0.
+  - Replies (replies.py): an update counts only when its chat is notify.json's `chat` and its
+    sender is `owner`; anything else is ignored without an answer. Text only (photos, stickers,
+    edits → ignored). Each answer goes to the same thread.
+    - In the main thread: `/status` (also `/status@<bot>`) → one line per app from
+      `AppDirectory.apps()` and `summary`, or "no apps registered"; anything else → "type in an
+      app's topic; here only /status".
+    - In a topic: the topic's app (from notify.json); unknown or no longer registered → "this
+      topic's app isn't registered any more". Allowed: plain text (not starting with `/` or `!`),
+      `/clear`, `/bull:resume`, `/bull:status` (a trailing `@<bot>` dropped). Text starting with
+      `!` → "text starting with ! is a shell command: not allowed"; any other `/…` → "only plain
+      text, /clear, /bull:resume and /bull:status". Newlines become spaces.
+    - Delivery: the app's tmux session not running → "<app> isn't running in tmux: open it with
+      `bull open --tmux`". Idle (session activity `idle`, and no reply typed since that
+      `activity_since`) → typed now: `tmux send-keys -t =<session>: -l <text>`, then `Enter`;
+      answer "sent to <app>". Otherwise (working, or activity unknown) → held, in order, answer
+      "queued: <app> is busy; it goes in when <app> is idle". The relay types at most one reply per
+      idle period: after typing, the app counts as busy until `activity_since` is later than the
+      typing time. A tmux command failing → "couldn't type into <app>: <tmux's message>".
+  - A permission or choice prompt leaves the session `working` (no Stop has come), so a reply
+    sent then is held, never typed into the prompt.
+- Construction (internal; not contracts): `LiveOutbox(layouts, files, clock)`; `NotifyStore(layouts,
+  files)` (store.py: notify.json and the token file); `LiveChatApi(base_url, token)`;
+  `NotifySetup(store, api_for, outbox, directory, out, err, stdin)`; `Relay(store, api, outbox,
+  directory, runner, clock, out, err)`; `notify_cli.register(...)` in cli.py. `NotifyError` and
+  `NotifyUnreachable` live in `Contracts/` (subclasses of foundation `BullError`) since cli
+  prints them.
+- Reference tests: none.
+- Contract: (written after the module is built)
+
 ### night
 - Purpose: the night run (feature night-run): a scheduled, plain-bull run that, for each app that
   opted in, tests and merges the merge queue in a fresh git worktree outside the app folder,
@@ -3953,8 +4145,9 @@ the `python_service` stack.)
   parking, no stash, no branch switch (the one exception: a fast-forward of a clean, idle trunk
   checked out there). Git's shared folder (`.git`) is written, as any worktree needs: the
   worktree's entry, the queue lock and `info/exclude`.
-- Depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue
+- Depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue, notify
 - Files: Contracts/__init__.py, mocks/__init__.py | schedule.py, launchd.py | record.py, report.py | worktree.py, runner.py | session_cmds.py, cli.py
+- Changes (phone-notifications): runner.py
 - Changes (push-after-merge): Contracts/__init__.py, mocks/__init__.py, record.py, report.py, runner.py, cli.py
 - Contract changes (push-after-merge): `NightRecord` gains a last field `push: PushResult | None =
   None` (mergequeue's `PushResult`). Existing declarations otherwise unchanged.
@@ -4224,12 +4417,18 @@ the `python_service` stack.)
     -1 and the reason (the night carries on); `BULL_NIGHT_STOP` that isn't ISO → `NightError`, one
     without a timezone read as local time; a record outside `.bull/run/night` without `app` → the
     folder above it; a summary detail without ": " printed as is.
+- (Feature phone-notifications) After writing an app's record, `LiveNight` adds one notice to
+  the outbox: kind `night`, reason = `NightReports.summary_line(app)` (or "night run finished"
+  when it is None), detail "". `Outbox.add` sends nothing when no relay runs; a failure to add
+  (`BullError`, `OSError`) is one line on stderr and never changes the night's outcome or exit
+  code.
 - Construction (internal; not contracts): runner.py `LiveNight(layouts: Layouts, git: Git, files:
   Files, runner: Runner, clock: Clock, settings_for: Callable[[Path], Settings], usage_for:
   Callable[[Path], Usage], store_for: Callable[[Path], StatusStore], session_for: Callable[[Path],
   SessionStore], stacks_for: Callable[[Path], StackOps], lock: QueueLock, launcher:
   HeadlessLauncher, reports: NightReports, bull_argv: Sequence[str], pusher_for: Callable[[Path],
-  TrunkPusher] | None = None)` (feature push-after-merge; None → never pushes); worktree.py holds steps 5, 6
+  TrunkPusher] | None = None, outbox: Outbox | None = None)` (feature push-after-merge; None →
+  never pushes; feature phone-notifications: notify's `Outbox`, None → no notices); worktree.py holds steps 5, 6
   and 11; schedule.py `LiveQueueSchedule(layouts, files, settings, launchd)`; launchd.py
   `Launchd(runner, files, env, bull_path)`; session_cmds.py `LiveNightSession(app, env, files,
   clock, settings, store, queue: MergeQueue, git, backlog: Backlog)` (`ask` returns the item to
@@ -4245,8 +4444,12 @@ the `python_service` stack.)
 ### hooks
 - Purpose: the safeguards as provider-neutral decisions: session start, usage guard, merge guard,
   test protection, reference protection, agent start/end events.
-- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night
-- Files: Contracts/__init__.py, mocks/__init__.py | merge_guard.py, protection.py | usage_guard.py, session.py, dispatch.py
+- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night, notify
+- Files: Contracts/__init__.py, mocks/__init__.py | merge_guard.py, protection.py | usage_guard.py, session.py, dispatch.py | notices.py
+- Changes (phone-notifications): Contracts/__init__.py, dispatch.py
+- Contract changes (phone-notifications): `HookKind` gains `NOTIFICATION = "notification"`;
+  `HookEvent` gains a last field `message: str | None = None` (STOP: the session's last message;
+  NOTIFICATION: the prompt's text). Existing declarations otherwise unchanged.
 - Changes (night-run): session.py
 - Changes (tweak-flow): protection.py
 - Changes (module-tag-and-branch-share-a-name): merge_guard.py
@@ -4264,6 +4467,7 @@ the `python_service` stack.)
       AGENT_END = "agent-end"
       HUMAN_REPLY = "human-reply"
       STOP = "stop"  # feature gui
+      NOTIFICATION = "notification"  # feature phone-notifications
 
 
   @dataclass(frozen=True)
@@ -4275,6 +4479,7 @@ the `python_service` stack.)
       prompt: str | None
       command: str | None
       paths: tuple[Path, ...]
+      message: str | None = None  # feature phone-notifications
 
 
   @dataclass(frozen=True)
@@ -4313,6 +4518,18 @@ the `python_service` stack.)
     `set_activity(IDLE)` (an open question stays); allow with an empty message.
   - HUMAN_REPLY and STOP never block, like SESSION_START and AGENT_END: a failure allows with
     the "could not run" message. Outside an app and in a stack repo they record nothing.
+  - (Feature phone-notifications; notices.py) STOP, after recording idle, adds one notice to the
+    outbox (`Outbox.add`, which writes nothing when no relay runs): kind `stopped`, detail =
+    `event.message` or "", reason = the first that holds: the session's open question → "asks:
+    <what>"; `status.pause` → "paused: <reason>"; `status.waiting` → "waits for approval: the <M>
+    contract change (<what>)"; a unit `blocked` → "blocked: <M> unit <n>" (the first in build
+    order); else "waiting for you". Not inside a night run (`BULL_NIGHT_RECORD` set in the hook's
+    environment): the night reports for itself.
+  - NOTIFICATION (feature phone-notifications; a permission or choice prompt waits): adds a
+    notice of kind `at-the-mac`, reason "needs you at the Mac", detail `event.message` or "" (not
+    inside a night run either). It records no activity and never blocks.
+  - Adding a notice is best effort: a failure (`BullError`, `OSError`) allows with the "could not
+    run" message on stderr; the activity is still recorded.
   - BEFORE_AGENT: usage check PAUSE → block with its reason; waiting for an approval → block
     "waiting for the human to approve the <M> contract change"; UNKNOWN → allow with a warning;
     target `test-writer` or `code-writer` whose prompt mentions the reference folder
@@ -4366,6 +4583,9 @@ the `python_service` stack.)
   LookFiles` (cli's wiring builds them for the hook's app, as it builds `Protection` today). cli's
   wiring builds it for the hook's app, as it builds the hooks' other collaborators.
   (Feature night-run) `SessionStart` gains a last argument `night: NightReports`.
+  (Feature phone-notifications) `LiveHooks` gains last arguments `notices: StopNotices` (notices.py:
+  `StopNotices(outbox: Outbox, store: StatusStore, session: SessionStore, clock: Clock, env:
+  Mapping[str, str])`, building the notice above) and routes NOTIFICATION to it.
 - Reference tests: v1-tests/test_merge_guard.py (all); v1-tests/test_parts.py::test_code_writer_kept_out_of_every_part_s_tests
 - Contract: see `docs/api/hooks.md` (generated; do not edit by hand)
 
@@ -4658,6 +4878,7 @@ the `python_service` stack.)
 - Changes (night-run): headless.py
 - Changes (context-use-in-the-status-line): hook_io.py
 - Changes (gui): hooks_json.py, hook_io.py
+- Changes (phone-notifications): hooks_json.py, hook_io.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -4712,6 +4933,15 @@ the `python_service` stack.)
     working), any message on stderr, even for a decision that doesn't allow.
   - parse_hook for HUMAN_REPLY and STOP (feature gui): cwd as for the other kinds; `prompt` from
     UserPromptSubmit's `prompt` when present; the other fields None or empty.
+  - (Feature phone-notifications) hooks.json also maps Notification with matcher
+    `permission_prompt` → `bull hook notification`, and PreToolUse on `AskUserQuestion` →
+    `bull hook notification` (a choice prompt is about to wait). parse_hook for STOP: `message` =
+    the Stop JSON's `last_assistant_message` when it is a string, else the text of the last
+    assistant entry in the JSONL file at `transcript_path` (unreadable or none → None). For
+    NOTIFICATION: from Notification, `message`; from PreToolUse on `AskUserQuestion`, each
+    question of `tool_input.questions` on its own line with its options' labels after it
+    ("  - <label>"), then "answer it at the Mac". hook_output for NOTIFICATION: always exit 0,
+    nothing on stdout, any message on stderr (as STOP), so the prompt goes ahead.
   - parse_statusline: reads `cwd` (or `workspace.current_dir`) and the rate-limit fields (5-hour and
     7-day used percentage and reset time) when present → UsageSample; absent → usage None. The
     fields are `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and
@@ -4924,8 +5154,9 @@ the `python_service` stack.)
 
 ### cli
 - Purpose: the composition root, the argument parser and `main`.
-- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, hooks, plugin_text, claude_code, appinit
+- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, notify, hooks, plugin_text, claude_code, appinit
 - Files: Contracts/__init__.py | wiring.py, main.py, help.py, statusline.py
+- Changes (phone-notifications): wiring.py, main.py, help.py
 - Changes (night-run): wiring.py, main.py, help.py
 - Changes (tweak-flow): wiring.py, help.py
 - Changes (context-use-in-the-status-line): statusline.py
@@ -4959,6 +5190,14 @@ the `python_service` stack.)
   - Feature tweak-flow: wiring builds `LiveTweaks` and `LiveLookFiles` for the app found, registers
     `bull tweak …`, and gives the hooks' `Protection` the status store and the look files; `bull
     help` lists `tweak` after `queue`.
+  - Feature phone-notifications: wiring builds `LiveOutbox` (for the hooks' `StopNotices` and
+    `LiveNight`), registers `bull notify …`, and maps `bull hook notification` to its kind. It
+    implements notify's `AppDirectory` from appinit's registry and tmux and status's stores:
+    `apps` = registry entries of kind app whose folder exists; `session` = that app's
+    `SessionStore.load()`; `summary` = "<name>: stage <n>, next: <next step>" plus "; asks:
+    <what>", "; working" or "; idle" (an app whose status can't be read → "<name>: can't read
+    status: <error>"). `bull notify …` (like `apps`) runs anywhere and skips the format and
+    settings checks. `bull help` lists `notify` after `night`.
   - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
     `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
   - Feature reopen-finished-units: wiring builds `LiveRefs` with the git and the app root (every
@@ -5572,3 +5811,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-10: feature push-after-merge, gitrepo coverage — auto-approved (defensive): `push` keeps a rejected porcelain ref line that has no parenthesised reason as `rejected`, `detail` = the summary text or "rejected". Reviewer confirmed the five rules.
 - 2026-12-10: feature push-after-merge, night build — human decided: the night report writes its "Pushed" line from the record (`render_report` has no pusher or trunk name), in the pusher's wording; the trunk is the pushed name that isn't a `feature/*/accepted` tag, and UP_TO_DATE reads "<remote> already has the trunk and its tags". No contract change (rejected: storing the rendered line or the trunk name in `NightRecord`).
 - 2026-12-11: feature push-after-merge hands-on — human decided: (1, 2) fix now: the push is `git push --atomic`, so a rejected ref sends nothing and "the merge and tags stay local" holds; refs rejected only because the atomic push failed are left out of the failure detail; a remote without atomic support fails the push with git's message. (3) fix now: `push_remote` uses `branch.<trunk>.remote` as it is (a URL or an unlisted name too), `origin` only when it is unset. (4) fix now: ssh BatchMode is added only when neither `GIT_SSH_COMMAND`, `GIT_SSH` nor `core.sshCommand` is set. (5) fix now: "1 tag" / "<n> tags"; "the remote" when the result names none; the night report's Pushed line no longer repeats the `bull queue push` hint. (8) fix now: the gates count journey tests from `<results>/journeys/` (python stacks write their junit there; a JOURNEYS run with no count says "journey tests not counted"); this replaces the queued journey-gate-test-count. Dropped: (6) the rare failure paths (`bull queue push` in a night worktree, a settings error during the night, a crash after a merge); (7) a note about older `bull` installs. The auto-approved (defensive) gitrepo case is kept. Fixes run as Fixing a finished module: gitrepo, mergequeue, night, gates, stack_python_cli, then journey 21. No contract change — approved by Nicholas Johnson
+- 2026-12-11: feature phone-notifications — human decided: Telegram (not email), one bot and one relay for every registered app, a private group with one forum topic per app, created automatically on an app's first notice; anything that stops and waits for the human notifies (an open question, a pause, an approval wait, a blocked unit, a stage or checkpoint reached, a finished queue or night run), plus permission and choice prompts marked "needs you at the Mac" (replies never answer those prompts; fewer prompts could come later by widening bull's own allowed commands); replies are plain text, `/clear`, `/bull:resume`, `/bull:status`, from the owner only, typed into the app's tmux session only while it is idle, else queued; `/status` in the main thread summarises every app; the relay is started by hand (`bull notify relay`), no login service; the token sits in a per-user 0600 file, not the macOS Keychain, so nothing ties it to the Mac. Design: hooks and the night only add notices to a per-user outbox, and only while a relay runs (so no flood when the human returns, and hooks never touch the network); the relay sends them and polls Telegram outbound-only (`urllib`, no dependency). Claude Code's Remote Control was checked: it drives one session from the Claude app, without per-app topics, bull's reasons or night runs, so it is no replacement; nothing is built for it. New module notify (before night in the build order; the registry and tmux reach it through `AppDirectory`, implemented in cli's wiring); changes in hooks (new unit notices.py), claude_code, night, cli. Contract changes: hooks (`HookKind.NOTIFICATION`, `HookEvent.message`). Journey 22 (new). Removed from Later features.
