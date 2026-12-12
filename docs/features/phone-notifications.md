@@ -25,6 +25,11 @@ email the alternative); whether finished long steps also notify.
   feature, over a private network such as Tailscale, read-only progress first.
 - To check during discuss: Claude Code's own Remote Control (driving a local session from the
   Claude mobile app) might cover answering a session; if so, the reply half could shrink.
-- Still open: whether finished long steps also notify; how topics are created for new apps.
+- 2026-12-11: decided: **anything that needs the human to continue notifies**, finished long steps
+  included (a stage or checkpoint reached, a feature accepted, a queue run or night run done), not
+  only waits, blocks and pauses. Rule of thumb: a session that stops and won't go on by itself sends
+  a message.
+- 2026-12-11: confirmed: separate apps by Telegram's threads (forum topics), one per app, as above.
+- Still open: how topics are created for new apps.
 
 ## Agreed scope
