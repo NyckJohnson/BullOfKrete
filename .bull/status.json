@@ -10,7 +10,9 @@
   ],
   "feature": {
     "applied_contracts": [],
-    "checkpoints": [],
+    "checkpoints": [
+      "outline-approved"
+    ],
     "slug": "phone-notifications",
     "stage": 2
   },
@@ -873,19 +875,83 @@
     {
       "depends": [
         "foundation",
+        "settings",
+        "status"
+      ],
+      "name": "notify",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "pending",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py",
+            "mocks/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "store.py",
+            "outbox.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "telegram.py",
+            "setup.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "relay.py",
+            "replies.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "cli.py"
+          ],
+          "kind": "code",
+          "number": 5,
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "foundation",
         "gitrepo",
         "settings",
         "usage",
         "stacks",
         "status",
         "features",
-        "mergequeue"
+        "mergequeue",
+        "notify"
       ],
       "name": "night",
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -925,7 +991,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -952,19 +1018,14 @@
         "status",
         "gates",
         "tweak",
-        "night"
+        "night",
+        "notify"
       ],
       "name": "hooks",
       "part": "app",
       "reference_tests": true,
-      "scan": {
-        "contradicts": 0,
-        "covered": 0,
-        "missed": 0,
-        "not_in_spec": 0,
-        "time": "2026-11-24T01:09:05.152704Z"
-      },
-      "state": "done",
+      "scan": null,
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -974,7 +1035,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -995,7 +1056,16 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "notices.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "pending"
         }
       ]
     },
@@ -1139,7 +1209,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1160,7 +1230,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -1170,7 +1240,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -1264,6 +1334,7 @@
         "stacktest",
         "stackflow",
         "night",
+        "notify",
         "hooks",
         "plugin_text",
         "claude_code",
@@ -1273,7 +1344,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1294,7 +1365,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
