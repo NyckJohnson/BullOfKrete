@@ -16,6 +16,7 @@ _TABLE_ORDER = [
     "feature",
     "queue",
     "night",
+    "notify",
     "tweak",
     "adopt",
     "gates",
@@ -170,3 +171,20 @@ def test_help_lists_queue_push() -> None:
     queue_lines = [line for line in render_help().splitlines() if "bull queue" in line]
 
     assert any("push" in line.split("queue", 1)[1] for line in queue_lines)
+
+
+def test_help_lists_notify_with_its_subcommands_and_the_commands_row_text() -> None:
+    text = render_help()
+
+    for leaf in ("setup", "relay", "test [path]", "status"):
+        assert leaf in text
+    assert "bull notify" in text
+    assert "Phone notifications through a Telegram bot" in text
+
+
+def test_help_lists_notify_right_after_night() -> None:
+    tokens = _first_tokens(render_help())
+
+    last_night = max(i for i, token in enumerate(tokens) if token == "night")
+
+    assert tokens[last_night + 1] == "notify"
