@@ -27,8 +27,12 @@ from bull.Modules.night.Contracts import (
     SessionRun,
     Waiting,
 )
+from bull.Modules.night.mocks import MockNightReports
 from bull.Modules.night.record import read_record, write_record
 from bull.Modules.night.report import render_report
+from bull.Modules.night.runner import LiveNight
+from bull.Modules.notify.Contracts import NoticeKind
+from bull.Modules.notify.mocks import MockOutbox
 from bull.Modules.status.Contracts import (
     ActiveFeature,
     Activity,
@@ -1790,3 +1794,146 @@ def test_a_worktree_backlog_that_is_not_a_backlog_skips_the_app_naming_it(
     assert backlog_file(rig).read_text() == junk
     assert record.main_moved is False
     assert "fast_forward" not in calls_log(rig)
+
+
+# feature phone-notifications: one notice per app, after its record is written
+
+
+class _RecordFirstReports(MockNightReports):
+    """Its `summary_line` notes whether the app's record file already exists on disk."""
+
+    def __init__(self, rig: Rig) -> None:
+        super().__init__()
+        self._rig = rig
+        self.records_seen: list[bool] = []
+
+    def summary_line(self, app: Path) -> str | None:
+        folder = self._rig.record_dir(app)
+        self.records_seen.append(folder.is_dir() and any(folder.glob("*.json")))
+        return super().summary_line(app)
+
+
+def notifying_night(rig: Rig, outbox: MockOutbox | None) -> None:
+    rig.night = LiveNight(
+        layouts=rig.layouts,
+        git=rig.git,
+        files=rig.files,
+        runner=rig.runner,
+        clock=rig.clock,
+        settings_for=lambda p: rig.settings[p],
+        usage_for=lambda p: rig.usages.get(p, rig.usage),
+        store_for=rig._store_for,
+        session_for=lambda p: rig.sessions[p],
+        stacks_for=lambda p: rig.stacks,
+        lock=rig.lock,
+        launcher=rig.launcher,
+        reports=rig.reports,
+        bull_argv=BULL,
+        outbox=outbox,
+    )
+
+
+def test_adds_one_night_notice_with_the_summary_line_after_the_record(
+    rig: Rig,
+) -> None:
+    outbox = MockOutbox()
+    reports = _RecordFirstReports(rig)
+    rig.reports = reports
+    notifying_night(rig, outbox)
+    rig.run()
+    assert len(outbox.notices) == 1
+    notice = outbox.notices[0][1]
+    assert notice.kind is NoticeKind.NIGHT
+    assert notice.app == rig.app
+    assert notice.reason == reports.brief
+    assert notice.detail == ""
+    assert reports.records_seen == [True]
+
+
+def test_the_notice_says_night_run_finished_when_there_is_no_summary_line(
+    rig: Rig,
+) -> None:
+    outbox = MockOutbox()
+    rig.reports.record = None
+    notifying_night(rig, outbox)
+    rig.run()
+    assert [n.reason for _, n in outbox.notices] == ["night run finished"]
+
+
+def test_adds_one_notice_for_each_app_that_runs(rig: Rig) -> None:
+    b = rig.make_app("b")
+    outbox = MockOutbox()
+    notifying_night(rig, outbox)
+    rig.night.run([rig.app, b])
+    assert [n.app for _, n in outbox.notices] == [rig.app, b]
+    assert all(n.kind is NoticeKind.NIGHT for _, n in outbox.notices)
+
+
+def test_a_night_that_found_nothing_to_do_still_adds_its_notice(rig: Rig) -> None:
+    rig.set_queue([])
+    outbox = MockOutbox()
+    notifying_night(rig, outbox)
+    assert rig.run().outcome is NightOutcome.NOTHING
+    assert len(outbox.notices) == 1
+
+
+def test_a_skipped_night_still_adds_its_notice(rig: Rig) -> None:
+    gone = rig.make_app("gone", exists=False)
+    outbox = MockOutbox()
+    notifying_night(rig, outbox)
+    assert rig.night.run([gone])[0].outcome is NightOutcome.SKIPPED
+    assert [n.app for _, n in outbox.notices] == [gone]
+
+
+def test_a_missed_night_still_adds_its_notice(rig: Rig) -> None:
+    rig.at(7, 30)
+    outbox = MockOutbox()
+    notifying_night(rig, outbox)
+    assert rig.run(scheduled=True).outcome is NightOutcome.MISSED
+    assert len(outbox.notices) == 1
+
+
+def test_no_outbox_means_no_notices_and_the_night_runs_as_before(rig: Rig) -> None:
+    notifying_night(rig, None)
+    record = rig.run()
+    assert record.outcome is not NightOutcome.SKIPPED
+    assert rig.on_disk().app == rig.app
+
+
+def test_no_relay_means_the_outbox_takes_nothing_and_the_night_runs(rig: Rig) -> None:
+    outbox = MockOutbox(running=False)
+    notifying_night(rig, outbox)
+    record = rig.run()
+    assert record.outcome is not NightOutcome.SKIPPED
+    assert outbox.notices == []
+
+
+@pytest.mark.parametrize(
+    "error", [BullError("outbox is broken"), OSError("disk full")], ids=["bull", "os"]
+)
+def test_a_failure_to_add_a_notice_is_one_stderr_line_and_changes_nothing(
+    rig: Rig, capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
+    baseline = Rig(rig.tmp / "baseline")
+    expected = baseline.run()
+    outbox = MockOutbox()
+    outbox.error = error
+    notifying_night(rig, outbox)
+    record = rig.run()
+    assert record.outcome is expected.outcome
+    assert record.reason == expected.reason
+    assert rig.on_disk().outcome is expected.outcome
+    err = capsys.readouterr().err
+    assert len([line for line in err.splitlines() if line.strip()]) == 1
+
+
+def test_a_failed_notice_for_one_app_does_not_stop_the_next_app(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    b = rig.make_app("b")
+    outbox = MockOutbox()
+    outbox.error = OSError("disk full")
+    notifying_night(rig, outbox)
+    records = rig.night.run([rig.app, b])
+    assert [r.app for r in records] == [rig.app, b]
+    assert len(capsys.readouterr().err.strip().splitlines()) == 2
