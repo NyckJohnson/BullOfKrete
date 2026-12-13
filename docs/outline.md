@@ -5227,6 +5227,8 @@ the `python_service` stack.)
     <what>", "; working" or "; idle" (an app whose status can't be read → "<name>: can't read
     status: <error>"). `bull notify …` (like `apps`) runs anywhere and skips the format and
     settings checks. `bull help` lists `notify` after `night`.
+    (Auto-approved, defensive) An app folder that isn't a git repo is summarised with no branch
+    known (its next step worked out without one), not as "can't read status".
   - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
     `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
   - Feature reopen-finished-units: wiring builds `LiveRefs` with the git and the app root (every
@@ -5848,3 +5850,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-12: feature phone-notifications, hooks unit 4 — orchestrator: `StopNotices` takes the app root as its first argument (`Notice.app`; the stores expose no path and `event.cwd` may be a subfolder); cli's wiring passes `app.root`. Internal construction only; no contract change.
 - 2026-12-12: feature phone-notifications, claude_code coverage — auto-approved (defensive): a transcript entry with a non-object `message` or a `content` that is neither string nor list is skipped; a non-object AskUserQuestion question is skipped; too-deeply-nested JSON counts as malformed. Reviewer confirmed the five rules.
 - 2026-12-12: feature phone-notifications, claude_code coverage — human decided: the STOP notice's message from the transcript is the last assistant entry that has text; text-less entries (tool use only) are skipped (rejected: strict last entry, which gives an empty detail when a turn ends on a tool call).
+- 2026-12-12: feature phone-notifications, cli unit 2 review — auto-approved (defensive): the AppDirectory summary of an app folder that isn't a git repo works out its next step with no branch known, instead of "can't read status". Reviewer confirmed the five rules.
