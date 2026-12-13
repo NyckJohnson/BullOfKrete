@@ -1687,27 +1687,7 @@
   ],
   "parked": null,
   "pause": null,
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "missed-tests"
-      },
-      {
-        "done": true,
-        "name": "defensive-tests"
-      },
-      {
-        "done": false,
-        "name": "pid-file-required"
-      },
-      {
-        "done": false,
-        "name": "recheck"
-      }
-    ],
-    "label": "notify coverage"
-  },
+  "plan": null,
   "stage": 6,
   "tweak": null,
   "waiting": null

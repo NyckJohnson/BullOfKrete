@@ -40,8 +40,8 @@ class _Interrupted(BaseException):
 class Relay:
     """The foreground relay loop: sends pending notices and handles the owner's replies.
 
-    `pid_file` is relay.pid (`<user data dir>/notify/relay.pid`, which the caller passes: the
-    relay has no `Layouts`; leaving it out raises `ValueError`); `sleep(seconds)` is the wait
+    `pid_file` (required) is relay.pid (`<user data dir>/notify/relay.pid`, which the caller
+    passes: the relay has no `Layouts`); `sleep(seconds)` is the wait
     before a retry (default `time.sleep`).
     """
 
@@ -56,7 +56,7 @@ class Relay:
         out: TextIO,
         err: TextIO,
         *,
-        pid_file: Path | None = None,
+        pid_file: Path,
         sleep: Callable[[float], None] | None = None,
     ) -> None:
         self._store = store
@@ -67,8 +67,6 @@ class Relay:
         self._clock = clock
         self._out = out
         self._err = err
-        if pid_file is None:
-            raise ValueError("Relay needs pid_file (the path of relay.pid)")
         self._pid_file = pid_file
         self._sleep = sleep or time.sleep
         self._replies = Replies(store, api, directory, runner, clock)

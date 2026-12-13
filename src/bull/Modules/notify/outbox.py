@@ -102,7 +102,7 @@ class LiveOutbox(Outbox):
 
     def remove(self, notice_id: str) -> None:
         """Deletes the notice's file; an id already gone (or never valid) does nothing."""
-        if not notice_id or Path(notice_id).name != notice_id:
+        if notice_id in ("", ".", "..") or Path(notice_id).name != notice_id:
             return
         (self._outbox_dir / notice_id).unlink(missing_ok=True)
 
