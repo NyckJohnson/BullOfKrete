@@ -269,7 +269,7 @@ class LiveNight(Night):
         record = draft.record(self._clock.now())
         if exists:  # a missing folder is never created
             write_record(self._files, folder, record)
-        self._notify(app)
+            self._notify(app)  # a notice follows a written record only
         return record
 
     def _notify(self, app: Path) -> None:
