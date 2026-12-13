@@ -426,3 +426,98 @@ def test_parse_notification_malformed_json_allow_everything() -> None:
         command=None,
         paths=(),
     )
+
+
+def _tool_only() -> dict[str, object]:
+    return {
+        "type": "assistant",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "name": "Bash", "input": {}}],
+        },
+    }
+
+
+def test_parse_stop_skips_a_last_assistant_entry_without_text(tmp_path: Path) -> None:
+    path = _transcript(tmp_path, [_assistant("earlier words"), _tool_only()])
+    assert _stop(tmp_path, transcript_path=str(path)).message == "earlier words"
+
+
+def test_parse_stop_no_assistant_entry_has_text_gives_none(tmp_path: Path) -> None:
+    path = _transcript(tmp_path, [_tool_only(), _tool_only()])
+    assert _stop(tmp_path, transcript_path=str(path)).message is None
+
+
+def test_parse_stop_reads_assistant_content_given_as_a_plain_string(
+    tmp_path: Path,
+) -> None:
+    entry = {"type": "assistant", "message": {"role": "assistant", "content": "plain"}}
+    path = _transcript(tmp_path, [entry])
+    assert _stop(tmp_path, transcript_path=str(path)).message == "plain"
+
+
+@pytest.mark.parametrize("bad_message", ["text", 5, ["x"], None])
+def test_parse_stop_skips_an_entry_whose_message_is_not_an_object(
+    tmp_path: Path, bad_message: object
+) -> None:
+    bad = {"type": "assistant", "message": bad_message}
+    with_earlier = _transcript(tmp_path, [_assistant("earlier"), bad])
+    assert _stop(tmp_path, transcript_path=str(with_earlier)).message == "earlier"
+    only_bad = tmp_path / "only.jsonl"
+    only_bad.write_text(json.dumps(bad) + "\n")
+    assert _stop(tmp_path, transcript_path=str(only_bad)).message is None
+
+
+@pytest.mark.parametrize("bad_content", [5, {"a": 1}, None])
+def test_parse_stop_skips_an_entry_whose_content_is_not_a_string_or_list(
+    tmp_path: Path, bad_content: object
+) -> None:
+    bad = {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": bad_content},
+    }
+    with_earlier = _transcript(tmp_path, [_assistant("earlier"), bad])
+    assert _stop(tmp_path, transcript_path=str(with_earlier)).message == "earlier"
+    only_bad = tmp_path / "only.jsonl"
+    only_bad.write_text(json.dumps(bad) + "\n")
+    assert _stop(tmp_path, transcript_path=str(only_bad)).message is None
+
+
+def test_parse_notification_skips_a_question_that_is_not_an_object() -> None:
+    event = _provider().parse_hook(
+        HookKind.NOTIFICATION,
+        _raw(
+            cwd="/work/app",
+            tool_name="AskUserQuestion",
+            tool_input={
+                "questions": [
+                    "just a string",
+                    {"question": "Which?", "options": [{"label": "a"}]},
+                    7,
+                    {"question": "Then?", "options": [{"label": "b"}]},
+                ]
+            },
+        ),
+    )
+    assert event.message == "Which?\n  - a\nThen?\n  - b\nanswer it at the Mac"
+
+
+def test_parse_hook_too_deeply_nested_json_gives_allow_everything_event() -> None:
+    event = _provider().parse_hook(HookKind.BEFORE_SHELL, "[" * 100000)
+    assert event == HookEvent(
+        kind=HookKind.BEFORE_SHELL,
+        cwd=Path("."),
+        agent=None,
+        target_agent=None,
+        prompt=None,
+        command=None,
+        paths=(),
+    )
+
+
+def test_parse_stop_too_deeply_nested_transcript_line_is_skipped(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "session.jsonl"
+    path.write_text(json.dumps(_assistant("kept")) + "\n" + "[" * 100000 + "\n")
+    assert _stop(tmp_path, transcript_path=str(path)).message == "kept"
