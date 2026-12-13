@@ -4605,7 +4605,10 @@ the `python_service` stack.)
   (Feature night-run) `SessionStart` gains a last argument `night: NightReports`.
   (Feature phone-notifications) `LiveHooks` gains last arguments `notices: StopNotices` (notices.py:
   `StopNotices(outbox: Outbox, store: StatusStore, session: SessionStore, clock: Clock, env:
-  Mapping[str, str])`, building the notice above) and routes NOTIFICATION to it.
+  Mapping[str, str])`, building the notice above) and routes NOTIFICATION to it. Its methods:
+  `stopped(event: HookEvent) -> None` (STOP's notice) and `at_the_mac(event: HookEvent) -> None`
+  (NOTIFICATION's); each does nothing inside a night run and lets a `BullError` or `OSError`
+  from the store or the outbox through, which `LiveHooks` turns into the best-effort rule above.
 - Reference tests: v1-tests/test_merge_guard.py (all); v1-tests/test_parts.py::test_code_writer_kept_out_of_every_part_s_tests
 - Contract: see `docs/api/hooks.md` (generated; do not edit by hand)
 
