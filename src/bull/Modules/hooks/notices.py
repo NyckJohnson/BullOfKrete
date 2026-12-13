@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from bull.Modules.foundation.Contracts import Clock
+from bull.Modules.hooks.Contracts import HookEvent
 from bull.Modules.notify.Contracts import Outbox
 from bull.Modules.status.Contracts import SessionStore, StatusStore
 
@@ -28,3 +29,15 @@ class StopNotices:
         self._session = session
         self._clock = clock
         self._env = env
+
+    def stopped(self, event: HookEvent) -> None:
+        """Adds STOP's `stopped` notice (unit 4)."""
+        raise NotImplementedError(
+            "Not implemented: StopNotices.stopped (feature phone-notifications)"
+        )
+
+    def at_the_mac(self, event: HookEvent) -> None:
+        """Adds NOTIFICATION's `at-the-mac` notice (unit 4)."""
+        raise NotImplementedError(
+            "Not implemented: StopNotices.at_the_mac (feature phone-notifications)"
+        )

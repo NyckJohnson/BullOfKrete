@@ -6,6 +6,7 @@ from bull.Modules.events.Contracts import EventKind, EventLog
 from bull.Modules.foundation.Contracts import AppLayout, BullError, Files, Layouts
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind, Hooks
 from bull.Modules.hooks.merge_guard import MergeGuard, merge_targets
+from bull.Modules.hooks.notices import StopNotices
 from bull.Modules.hooks.protection import Protection, agent_name
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
@@ -44,6 +45,9 @@ class LiveHooks(Hooks):
     "bull safeguard could not run: <reason>"; the other kinds allow with it.
     HUMAN_REPLY records the session as working and clears its open question; STOP records
     it as idle. Both allow with an empty message.
+    STOP then adds its `stopped` notice, and NOTIFICATION adds an `at-the-mac` notice (recording
+    no activity); a notice that fails allows with the "could not run" message, and STOP's idle
+    has already been recorded by then.
     """
 
     def __init__(
@@ -56,6 +60,7 @@ class LiveHooks(Hooks):
         events: EventLog,
         files: Files,
         sessions: SessionStore,
+        notices: StopNotices,
     ) -> None:
         self._layouts = layouts
         self._session = session
@@ -65,6 +70,7 @@ class LiveHooks(Hooks):
         self._events = events
         self._files = files
         self._sessions = sessions
+        self._notices = notices
 
     def handle(self, event: HookEvent) -> HookDecision:
         app = self._layouts.find(event.cwd)
@@ -98,6 +104,10 @@ class LiveHooks(Hooks):
             return _ALLOW
         if kind is HookKind.STOP:
             self._sessions.set_activity(Activity.IDLE)
+            self._notices.stopped(event)
+            return _ALLOW
+        if kind is HookKind.NOTIFICATION:
+            self._notices.at_the_mac(event)
             return _ALLOW
         # AGENT_END
         self._events.append(EventKind.AGENT_END, agent=agent_name(event.agent))
