@@ -150,7 +150,8 @@ def test_hook_output_block_exits_2_with_message_on_stderr() -> None:
 
 
 _NEVER_EXIT_2 = [HookKind.HUMAN_REPLY, HookKind.STOP]
-_BLOCKABLE_KINDS = [k for k in HookKind if k not in _NEVER_EXIT_2]
+_OUTPUT_NEVER_BLOCK = [*_NEVER_EXIT_2, HookKind.NOTIFICATION]
+_BLOCKABLE_KINDS = [k for k in HookKind if k not in _OUTPUT_NEVER_BLOCK]
 
 
 @pytest.mark.parametrize("kind", _BLOCKABLE_KINDS)
@@ -241,7 +242,7 @@ def test_parse_hook_reply_and_stop_malformed_json_allow_everything(
     )
 
 
-@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+@pytest.mark.parametrize("kind", _OUTPUT_NEVER_BLOCK)
 def test_hook_output_reply_and_stop_with_message_use_stderr_only(
     kind: HookKind,
 ) -> None:
@@ -249,7 +250,7 @@ def test_hook_output_reply_and_stop_with_message_use_stderr_only(
     assert out == HookOutput(stdout="", stderr="note", exit_code=0)
 
 
-@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+@pytest.mark.parametrize("kind", _OUTPUT_NEVER_BLOCK)
 def test_hook_output_reply_and_stop_without_message_print_nothing(
     kind: HookKind,
 ) -> None:
@@ -257,7 +258,7 @@ def test_hook_output_reply_and_stop_without_message_print_nothing(
     assert out == HookOutput(stdout="", stderr="", exit_code=0)
 
 
-@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+@pytest.mark.parametrize("kind", _OUTPUT_NEVER_BLOCK)
 def test_hook_output_reply_and_stop_block_decision_still_exits_0(
     kind: HookKind,
 ) -> None:
@@ -265,9 +266,163 @@ def test_hook_output_reply_and_stop_block_decision_still_exits_0(
     assert out == HookOutput(stdout="", stderr="nope", exit_code=0)
 
 
-@pytest.mark.parametrize("kind", _NEVER_EXIT_2)
+@pytest.mark.parametrize("kind", _OUTPUT_NEVER_BLOCK)
 def test_hook_output_reply_and_stop_block_without_message_is_silent(
     kind: HookKind,
 ) -> None:
     out = _provider().hook_output(kind, HookDecision(allow=False, message=""))
     assert out == HookOutput(stdout="", stderr="", exit_code=0)
+
+
+def _stop(tmp_path: Path, **fields: object) -> HookEvent:
+    return _provider().parse_hook(HookKind.STOP, _raw(cwd="/work/app", **fields))
+
+
+def _transcript(tmp_path: Path, entries: list[object]) -> Path:
+    path = tmp_path / "session.jsonl"
+    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    return path
+
+
+def _assistant(text: str) -> dict[str, object]:
+    return {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": text}]},
+    }
+
+
+def test_parse_stop_message_is_last_assistant_message_field() -> None:
+    event = _provider().parse_hook(
+        HookKind.STOP, _raw(cwd="/work/app", last_assistant_message="all done")
+    )
+    assert event.message == "all done"
+
+
+def test_parse_stop_field_wins_over_the_transcript(tmp_path: Path) -> None:
+    path = _transcript(tmp_path, [_assistant("from file")])
+    event = _stop(
+        tmp_path, last_assistant_message="from json", transcript_path=str(path)
+    )
+    assert event.message == "from json"
+
+
+def test_parse_stop_reads_last_assistant_entry_of_transcript(tmp_path: Path) -> None:
+    path = _transcript(
+        tmp_path,
+        [
+            {"type": "user", "message": {"role": "user", "content": "hi"}},
+            _assistant("first"),
+            {"type": "user", "message": {"role": "user", "content": "more"}},
+            _assistant("the last one"),
+            {"type": "user", "message": {"role": "user", "content": "thanks"}},
+        ],
+    )
+    event = _stop(tmp_path, transcript_path=str(path))
+    assert event.message == "the last one"
+
+
+def test_parse_stop_non_string_field_falls_back_to_transcript(tmp_path: Path) -> None:
+    path = _transcript(tmp_path, [_assistant("fallback text")])
+    event = _stop(tmp_path, last_assistant_message=42, transcript_path=str(path))
+    assert event.message == "fallback text"
+
+
+def test_parse_stop_missing_transcript_gives_none(tmp_path: Path) -> None:
+    event = _stop(tmp_path, transcript_path=str(tmp_path / "absent.jsonl"))
+    assert event.message is None
+
+
+def test_parse_stop_without_field_or_path_gives_none(tmp_path: Path) -> None:
+    assert _stop(tmp_path).message is None
+
+
+def test_parse_stop_transcript_without_assistant_entry_gives_none(
+    tmp_path: Path,
+) -> None:
+    path = _transcript(
+        tmp_path, [{"type": "user", "message": {"role": "user", "content": "x"}}]
+    )
+    assert _stop(tmp_path, transcript_path=str(path)).message is None
+
+
+def test_parse_stop_unreadable_transcript_gives_none(tmp_path: Path) -> None:
+    path = tmp_path / "session.jsonl"
+    path.write_bytes(b"\xff\xfe not json\n{{{\n")
+    assert _stop(tmp_path, transcript_path=str(path)).message is None
+
+
+def test_parse_stop_transcript_path_that_is_a_folder_gives_none(tmp_path: Path) -> None:
+    assert _stop(tmp_path, transcript_path=str(tmp_path)).message is None
+
+
+def test_parse_notification_reads_the_message_field() -> None:
+    event = _provider().parse_hook(
+        HookKind.NOTIFICATION,
+        _raw(cwd="/work/app", message="Claude needs your permission to use Bash"),
+    )
+    assert event.message == "Claude needs your permission to use Bash"
+    assert event.cwd == Path("/work/app")
+    assert event.kind is HookKind.NOTIFICATION
+
+
+def test_parse_notification_without_message_has_none() -> None:
+    event = _provider().parse_hook(HookKind.NOTIFICATION, _raw(cwd="/work/app"))
+    assert event.message is None
+
+
+def test_parse_notification_lists_a_question_with_its_options() -> None:
+    event = _provider().parse_hook(
+        HookKind.NOTIFICATION,
+        _raw(
+            cwd="/work/app",
+            tool_name="AskUserQuestion",
+            tool_input={
+                "questions": [
+                    {
+                        "question": "Which database?",
+                        "options": [{"label": "SQLite"}, {"label": "Postgres"}],
+                    }
+                ]
+            },
+        ),
+    )
+    assert (
+        event.message
+        == "Which database?\n  - SQLite\n  - Postgres\nanswer it at the Mac"
+    )
+    assert event.cwd == Path("/work/app")
+
+
+def test_parse_notification_lists_every_question_in_order() -> None:
+    event = _provider().parse_hook(
+        HookKind.NOTIFICATION,
+        _raw(
+            cwd="/work/app",
+            tool_name="AskUserQuestion",
+            tool_input={
+                "questions": [
+                    {"question": "First?", "options": [{"label": "a"}]},
+                    {
+                        "question": "Second?",
+                        "options": [{"label": "b"}, {"label": "c"}],
+                    },
+                ]
+            },
+        ),
+    )
+    assert event.message == (
+        "First?\n  - a\nSecond?\n  - b\n  - c\nanswer it at the Mac"
+    )
+
+
+def test_parse_notification_malformed_json_allow_everything() -> None:
+    event = _provider().parse_hook(HookKind.NOTIFICATION, "{")
+    assert event == HookEvent(
+        kind=HookKind.NOTIFICATION,
+        cwd=Path("."),
+        agent=None,
+        target_agent=None,
+        prompt=None,
+        command=None,
+        paths=(),
+    )
