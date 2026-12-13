@@ -5229,6 +5229,8 @@ the `python_service` stack.)
     settings checks. `bull help` lists `notify` after `night`.
     (Auto-approved, defensive) An app folder that isn't a git repo is summarised with no branch
     known (its next step worked out without one), not as "can't read status".
+    The summary's stage is the active track's (the adoption's, else the feature's, else the
+    app's); a session with no open question and no recorded activity adds no suffix.
   - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
     `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
   - Feature reopen-finished-units: wiring builds `LiveRefs` with the git and the app root (every
