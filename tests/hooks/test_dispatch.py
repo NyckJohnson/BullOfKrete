@@ -8,11 +8,12 @@ import pytest
 
 from bull.Modules.events.Contracts import EventKind, EventValue
 from bull.Modules.events.mocks import MockEventLog
-from bull.Modules.foundation.Contracts import AppLayout, FileFormatError
+from bull.Modules.foundation.Contracts import AppLayout, BullError, FileFormatError
 from bull.Modules.foundation.mocks import MockFiles, MockLayouts, sample_layout
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind
 from bull.Modules.hooks.dispatch import LiveHooks
 from bull.Modules.hooks.merge_guard import MergeGuard
+from bull.Modules.hooks.notices import StopNotices
 from bull.Modules.hooks.protection import Protection
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
@@ -66,6 +67,25 @@ class _SpySession(SessionStart):
         return self.decision
 
 
+class _FakeNotices(StopNotices):
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, HookEvent]] = []
+        self.error: Exception | None = None
+        self.order: list[str] | None = None
+
+    def stopped(self, event: HookEvent) -> None:
+        self.calls.append(("stopped", event))
+        if self.order is not None:
+            self.order.append("notice")
+        if self.error is not None:
+            raise self.error
+
+    def at_the_mac(self, event: HookEvent) -> None:
+        self.calls.append(("at_the_mac", event))
+        if self.error is not None:
+            raise self.error
+
+
 class _Rig:
     def __init__(self, root: Path) -> None:
         self.app = sample_layout(root)
@@ -79,6 +99,7 @@ class _Rig:
         self.usage = _SpyUsageGuard(HookDecision(False, "usage-says-no"))
         self.session = _SpySession(HookDecision(True, "session-context"))
         self.store = MockSessionStore()
+        self.notices = _FakeNotices()
         self.hooks = LiveHooks(
             self.layouts,
             self.session,
@@ -88,6 +109,7 @@ class _Rig:
             self.events,
             self.files,
             self.store,
+            self.notices,
         )
 
     def event(
@@ -118,6 +140,7 @@ def test_outside_a_bull_app_every_hook_allows_with_an_empty_message(
     assert rig.session.seen == []
     assert rig.events.events == []
     assert rig.store.calls == []
+    assert rig.notices.calls == []
 
 
 def test_the_app_is_looked_up_from_the_event_cwd(tmp_path: Path) -> None:
@@ -242,6 +265,7 @@ def test_in_a_stack_repo_every_hook_allows_with_an_empty_message(
     assert rig.session.seen == []
     assert rig.events.events == []
     assert rig.store.calls == []
+    assert rig.notices.calls == []
 
 
 def test_a_status_file_of_another_kind_is_not_a_stack_repo(tmp_path: Path) -> None:
@@ -303,6 +327,7 @@ def test_a_failing_event_log_on_agent_end_allows_with_the_message(
         _FailingEvents(),
         rig.files,
         rig.store,
+        rig.notices,
     )
     decision = rig.hooks.handle(rig.event(HookKind.AGENT_END, agent="code-writer"))
     assert decision.allow
@@ -391,8 +416,82 @@ def test_a_failing_session_store_still_sends_the_full_session_start_message(
         rig.events,
         rig.files,
         store,
+        rig.notices,
     )
     decision = hooks.handle(rig.event(HookKind.SESSION_START))
     assert decision.allow
     assert "could not run" not in decision.message
     assert decision.message.startswith("bull: stage 5")
+
+
+def test_stop_records_idle_then_adds_one_stopped_notice_and_allows_silently(
+    tmp_path: Path,
+) -> None:
+    rig = _Rig(tmp_path)
+    order: list[str] = []
+    rig.notices.order = order
+    original = rig.store.set_activity
+
+    def recording(activity: Activity, *, clear_asking: bool = False) -> None:
+        order.append("idle")
+        original(activity, clear_asking=clear_asking)
+
+    rig.store.set_activity = recording  # type: ignore[method-assign]
+    event = rig.event(HookKind.STOP)
+    decision = rig.hooks.handle(event)
+    assert decision == HookDecision(True, "")
+    assert order == ["idle", "notice"]
+    assert rig.notices.calls == [("stopped", event)]
+
+
+def test_notification_adds_one_at_the_mac_notice_and_records_no_activity(
+    tmp_path: Path,
+) -> None:
+    rig = _Rig(tmp_path)
+    event = rig.event(HookKind.NOTIFICATION)
+    decision = rig.hooks.handle(event)
+    assert decision == HookDecision(True, "")
+    assert rig.notices.calls == [("at_the_mac", event)]
+    assert rig.store.calls == []
+
+
+@pytest.mark.parametrize(
+    "error", [BullError("outbox broken", "fix it"), OSError("disk full")]
+)
+def test_a_failing_stop_notice_allows_with_the_message_and_keeps_idle(
+    tmp_path: Path, error: Exception
+) -> None:
+    rig = _Rig(tmp_path)
+    rig.notices.error = error
+    decision = rig.hooks.handle(rig.event(HookKind.STOP))
+    assert decision.allow
+    assert decision.message.startswith("bull safeguard could not run:")
+    assert ("outbox broken" in decision.message) or ("disk full" in decision.message)
+    assert rig.store.calls == [("set_activity", (Activity.IDLE, False))]
+    assert rig.store.state.activity is Activity.IDLE
+
+
+@pytest.mark.parametrize(
+    "error", [BullError("outbox broken", "fix it"), OSError("disk full")]
+)
+def test_a_failing_notification_never_blocks_and_gives_the_message(
+    tmp_path: Path, error: Exception
+) -> None:
+    rig = _Rig(tmp_path)
+    rig.notices.error = error
+    decision = rig.hooks.handle(rig.event(HookKind.NOTIFICATION))
+    assert decision.allow
+    assert decision.message.startswith("bull safeguard could not run:")
+    assert ("outbox broken" in decision.message) or ("disk full" in decision.message)
+    assert rig.store.calls == []
+
+
+@pytest.mark.parametrize(
+    "kind", [k for k in HookKind if k not in (HookKind.STOP, HookKind.NOTIFICATION)]
+)
+def test_other_kinds_never_add_a_notice(tmp_path: Path, kind: HookKind) -> None:
+    rig = _Rig(tmp_path)
+    rig.hooks.handle(
+        rig.event(kind, agent="code-writer", command="git merge x", paths=(tmp_path,))
+    )
+    assert rig.notices.calls == []
