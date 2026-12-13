@@ -2300,3 +2300,78 @@ def test_the_directory_summary_reports_an_unreadable_status(
 
     assert text.startswith("tally: can't read status: ")
     assert len(text) > len("tally: can't read status: ")
+
+
+def test_the_directory_summary_uses_the_adoptions_stage_when_one_is_in_progress(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = {
+        **_FULL_STATUS,
+        "stage": 6,
+        "adoption": {"stage": 4, "checkpoints": ["outline-approved", "setup"]},
+    }
+    tally = _folder(isolated / "tally", status)
+    monkeypatch.chdir(tally)
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert text.startswith("tally: stage 4, next: ")
+
+
+def test_the_directory_summary_uses_the_features_stage_when_there_is_no_adoption(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = {
+        **_FULL_STATUS,
+        "stage": 6,
+        "feature": {
+            "slug": "dark-mode",
+            "stage": 2,
+            "checkpoints": ["outline-approved"],
+            "applied_contracts": [],
+        },
+    }
+    tally = _folder(isolated / "tally", status)
+    monkeypatch.chdir(tally)
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert text.startswith("tally: stage 2, next: ")
+
+
+def test_the_directory_summary_has_no_suffix_without_question_or_activity(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tally = _folder(isolated / "tally", {**_FULL_STATUS, "stage": 3})
+    monkeypatch.chdir(tally)
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert text.startswith("tally: stage 3, next: ")
+    assert "; " not in text
+    assert not text.endswith(("working", "idle"))
+
+
+def test_the_directory_summary_of_a_git_repo_still_works_out_the_next_step(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tally = _folder(isolated / "tally", {**_FULL_STATUS, "stage": 3})
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+    }
+    for args in (
+        ["init", "-q", "-b", "trunk-x"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "first"],
+    ):
+        subprocess.run(["git", *args], cwd=tally, env=env, check=True)
+    monkeypatch.chdir(tally)
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert "can't read status" not in text
+    assert text.startswith("tally: stage 3, next: ")
