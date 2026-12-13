@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -50,6 +51,7 @@ from bull.Modules.night.worktree import (
     start_night_branch,
     worktree_path,
 )
+from bull.Modules.notify.Contracts import Notice, NoticeKind, Outbox
 from bull.Modules.settings.Contracts import Settings
 from bull.Modules.stacks.Contracts import StackOps
 from bull.Modules.status.Contracts import (
@@ -200,6 +202,7 @@ class LiveNight(Night):
         reports: NightReports,
         bull_argv: Sequence[str],
         pusher_for: Callable[[Path], TrunkPusher] | None = None,
+        outbox: Outbox | None = None,
     ) -> None:
         self._layouts = layouts
         self._git = git
@@ -216,6 +219,7 @@ class LiveNight(Night):
         self._reports = reports
         self._bull_argv = tuple(bull_argv)
         self._pusher_for = pusher_for
+        self._outbox = outbox
 
     def run(
         self, apps: Sequence[Path] | None = None, scheduled: bool = False
@@ -265,7 +269,33 @@ class LiveNight(Night):
         record = draft.record(self._clock.now())
         if exists:  # a missing folder is never created
             write_record(self._files, folder, record)
+        self._notify(app)
         return record
+
+    def _notify(self, app: Path) -> None:
+        """Add the app's night notice to the outbox (feature phone-notifications).
+
+        No outbox means nothing is added. A `BullError` or `OSError` from the summary line or
+        from adding is one line on stderr; the night's outcome, record and exit code stay as
+        they are.
+        """
+        if self._outbox is None:
+            return
+        try:
+            reason = self._reports.summary_line(app) or "night run finished"
+            self._outbox.add(
+                Notice(
+                    app=app,
+                    kind=NoticeKind.NIGHT,
+                    reason=reason,
+                    detail="",
+                    time=self._clock.now(),
+                )
+            )
+        except BullError as e:
+            print(f"bull: {app}: night notice not added: {e.message}", file=sys.stderr)
+        except OSError as e:
+            print(f"bull: {app}: night notice not added: {e}", file=sys.stderr)
 
     def _night(
         self,
