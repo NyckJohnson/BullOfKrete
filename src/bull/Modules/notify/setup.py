@@ -12,7 +12,11 @@ from typing import TextIO
 from bull.Modules.foundation.Contracts import FileFormatError
 from bull.Modules.notify.Contracts import AppDirectory, NotifyApp, NotifyError, Outbox
 from bull.Modules.notify.store import NotifyConfig, NotifyStore, Topic
-from bull.Modules.notify.telegram import LiveChatApi, compose_message
+from bull.Modules.notify.telegram import (
+    LiveChatApi,
+    compose_message,
+    token_is_well_formed,
+)
 
 _WAIT = 300.0  # seconds setup waits for the group message
 _IDLE_PAUSE = 1.0  # seconds between polls that came back empty
@@ -110,12 +114,13 @@ class NotifySetup:
             if previous is not None and previous.chat == message.chat
             else []
         )
-        self._store.write_token(token)
+        # notify.json first: if it can't be written, the old token stays with its own config.
         self._store.write_config(
             NotifyConfig(
                 bot=bot, chat=message.chat, owner=message.sender, topics=topics
             )
         )
+        self._store.write_token(token)
         api.send(message.chat, None, "bull is connected")
         self._out.write(
             f"Connected: bot {bot}, group {message.title}, owner {message.sender_name}.\n"
@@ -135,6 +140,8 @@ class NotifySetup:
         token = line.strip()
         if not token:
             raise NotifyError("no token given", _SETUP_FIX)
+        if not token_is_well_formed(token):
+            raise NotifyError("the bot token was refused", _SETUP_FIX)
         return token
 
     def _wait_for_group_message(self, api: LiveChatApi) -> _GroupMessage:

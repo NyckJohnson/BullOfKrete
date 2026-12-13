@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -14,6 +15,15 @@ _LONG_POLL = 25  # seconds Telegram holds a getUpdates call open
 _DETAIL_LIMIT = 3000
 _REFUSED = "the bot token was refused"
 _REFUSED_FIX = "run `bull notify setup` again"
+
+
+def token_is_well_formed(token: str) -> bool:
+    """Whether `token` can go into a Bot API URL: printable ASCII, no space or control character.
+
+    A token that fails this is refused before any request, so it never reaches `http.client`
+    (whose errors would quote it).
+    """
+    return bool(token) and all("!" <= ch <= "~" for ch in token)
 
 
 def compose_message(app: str, reason: str, detail: str) -> str:
@@ -86,6 +96,8 @@ class LiveChatApi:
 
     def _call(self, method: str, params: dict[str, object]) -> Any:
         """POSTs `params` as JSON to `method`; returns Telegram's `result`."""
+        if not token_is_well_formed(self._token):
+            raise NotifyError(_REFUSED, _REFUSED_FIX)
         url = f"{self._base_url}/bot{self._token}/{method}"
         request = urllib.request.Request(
             url,
@@ -101,14 +113,27 @@ class LiveChatApi:
             status = exc.code
             try:
                 raw = exc.read()
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 raw = b""
             finally:
                 exc.close()
+        except (http.client.InvalidURL, ValueError):
+            # The URL couldn't be formed; the exception text would quote the token.
+            raise NotifyError(_REFUSED, _REFUSED_FIX) from None
         except OSError as exc:  # URLError, a refused connection or a timeout
             reason = getattr(exc, "reason", exc)
             raise NotifyUnreachable(
                 self._redact(f"Telegram unreachable ({method}): {reason}"),
+                "check the network connection",
+            ) from None
+        except (
+            http.client.HTTPException
+        ) as exc:  # a dropped body or a garbage status line
+            raise NotifyUnreachable(
+                self._redact(
+                    f"Telegram unreachable ({method}): broken answer"
+                    f" ({type(exc).__name__})"
+                ),
                 "check the network connection",
             ) from None
         return self._answer(method, status, raw)
