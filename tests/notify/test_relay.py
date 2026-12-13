@@ -424,6 +424,95 @@ def test_a_refused_token_stops_the_pass_with_the_error(env: Env) -> None:
     assert env.sleeps == []
 
 
+# --- other Telegram errors keep the relay running ---
+
+SECRET = "123456:SECRET-token-value"
+
+
+def other_error(reason: str = "Bad Request: chat not found") -> NotifyError:
+    return NotifyError(f"Telegram refused sendMessage: {reason} (error 400)")
+
+
+def test_a_send_with_another_error_drops_the_notice_and_the_relay_goes_on(
+    env: Env,
+) -> None:
+    env.store.write_token(SECRET)
+    env.configure([Topic(str(env.app_dir), 7), Topic(str(env.other_dir), 8)])
+    env.add(notice(env.app_dir, "bad one"), notice(env.other_dir, "good one", minute=1))
+    original = env.api.send
+
+    def send(chat: int, thread: int | None, text: str) -> None:
+        if thread == 7:
+            raise other_error()
+        original(chat, thread, text)
+
+    env.api.send = send  # type: ignore[method-assign]
+    env.relay().step()  # does not raise
+    assert env.outbox.notices == []
+    assert env.api.sent == [(CHAT, 8, compose_message("tally", "good one", ""))]
+    lines = [ln for ln in env.err.getvalue().splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert "pomodoro" in lines[0]
+    assert "chat not found" in lines[0]
+    assert SECRET not in env.shown()
+
+
+def test_a_second_thread_not_found_drops_the_notice_and_the_relay_goes_on(
+    env: Env,
+) -> None:
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.api.dead_threads = {7, 50}  # the recreated topic is gone too
+    env.add(notice(env.app_dir, "lost"))
+    env.relay().step()  # does not raise
+    assert env.api.created == [(CHAT, "pomodoro")]  # recreated only once
+    assert env.api.sent == []
+    assert env.outbox.notices == []
+    lines = [ln for ln in env.err.getvalue().splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert "pomodoro" in lines[0]
+    assert GONE in lines[0]
+
+
+def test_run_keeps_going_after_another_error_and_sends_later_notices(
+    env: Env, restore_signals: Any
+) -> None:
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.add(notice(env.app_dir, "bad"))
+    env.api.send_error = other_error()
+    relay = env.relay()
+    passes: list[int] = []
+
+    def on_updates() -> None:
+        passes.append(1)
+        if len(passes) == 1:
+            env.api.send_error = None
+            env.add(notice(env.app_dir, "later", minute=1))
+        elif len(passes) == 3:
+            relay.stop()
+
+    env.api.on_updates = on_updates
+    assert relay.run() == 0
+    assert env.outbox.notices == []
+    assert env.api.sent == [(CHAT, 7, compose_message("pomodoro", "later", ""))]
+    assert "chat not found" in env.err.getvalue()
+
+
+def test_a_failed_answer_to_a_reply_is_dropped_and_the_relay_goes_on(
+    env: Env,
+) -> None:
+    env.store.write_token(SECRET)
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.api.pages = [[reply_update("hello", 7, 100)], []]
+    env.api.send_error = other_error("Bad Request: message is too long")
+    relay = env.relay()
+    relay.step()  # does not raise
+    assert SECRET not in env.shown()
+    env.api.send_error = None
+    relay.step()
+    assert env.api.offsets == [None, 101]  # the update was consumed, not replayed
+    assert env.api.sent == []  # the dropped answer is not retried
+
+
 # --- run and stop ---
 
 

@@ -920,14 +920,14 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "relay.py",
             "replies.py"
           ],
           "kind": "code",
           "number": 4,
-          "state": "code"
+          "state": "tests"
         },
         {
           "attempts": 1,

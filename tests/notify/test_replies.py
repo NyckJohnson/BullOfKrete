@@ -323,10 +323,32 @@ def test_after_typing_the_app_is_busy_until_its_activity_is_later_than_the_typin
     env.set_session(Activity.IDLE, NOW)  # not later than the typing time
     env.replies.handle(update("second", update_id=2))
     assert env.answers() == ["sent to pomodoro", BUSY]
+    assert env.tmux() == typed_argvs("first")
+    env.replies.type_held()
+    assert env.tmux() == typed_argvs("first")  # still busy: nothing typed
     env.set_session(Activity.IDLE, LATER)
-    env.replies.handle(update("third", update_id=3))
-    assert env.tmux()[-2:] == typed_argvs("third")
-    assert env.answers()[-1] == "sent to pomodoro"
+    env.replies.type_held()
+    assert env.tmux() == typed_argvs("first") + typed_argvs("second")
+
+
+def test_a_new_reply_to_an_idle_app_goes_behind_the_replies_already_held(
+    env: Env,
+) -> None:
+    env.set_session(Activity.WORKING, EARLIER)
+    env.replies.handle(update("held", update_id=1))
+    env.set_session(Activity.IDLE, LATER)  # idle now, the held reply not typed yet
+    env.replies.handle(update("newer", update_id=2))
+    assert env.answers() == [BUSY, BUSY]
+    assert env.tmux() == []
+    assert env.replies.held_apps() == ["pomodoro", "pomodoro"]
+    env.replies.type_held()
+    env.replies.type_held()
+    assert env.tmux() == typed_argvs("held")  # one per idle period, oldest first
+    assert env.replies.held_apps() == ["pomodoro"]
+    env.set_session(Activity.IDLE, LATER + timedelta(minutes=10))
+    env.replies.type_held()
+    assert env.tmux() == typed_argvs("held") + typed_argvs("newer")
+    assert env.replies.held_apps() == []
 
 
 def test_a_failing_tmux_command_reports_tmuxs_message(env: Env) -> None:
