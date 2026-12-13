@@ -16,6 +16,7 @@ The memo names only the constructor, so this file fixes the rest:
 from __future__ import annotations
 
 import io
+import json
 import stat
 from pathlib import Path
 from typing import Any
@@ -531,3 +532,177 @@ def test_test_message_to_a_deleted_topic_creates_a_new_one_once_and_sends_there(
     config = env.store.read_config()
     assert config is not None
     assert [(t.app, t.thread) for t in config.topics] == [(str(app), 88)]
+
+
+# --- coverage triage ---
+
+
+class TtyStdin(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def test_setup_on_a_terminal_reads_the_token_with_getpass(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def fake_getpass(prompt: str = "", stream: Any = None) -> str:
+        asked.append(prompt)
+        return TOKEN + "\n"
+
+    monkeypatch.setattr(notify_setup.getpass, "getpass", fake_getpass)
+    env.api.pages = [[group_message()]]
+
+    def api_for(token: str) -> FakeApi:
+        env.tokens.append(token)
+        return env.api
+
+    notify_setup.NotifySetup(
+        env.store,
+        api_for,
+        env.outbox,
+        env.directory,
+        env.out,
+        env.err,
+        TtyStdin("this must not be read\n"),
+        sleep=env.clock.sleep,
+        monotonic=env.clock.monotonic,
+    ).run()
+    assert len(asked) == 1
+    assert env.tokens == [TOKEN]
+    assert env.store.read_token() == TOKEN
+    assert TOKEN not in env.shown()
+
+
+def test_setup_confirms_what_it_read_before_giving_up_after_five_minutes(
+    env: Env,
+) -> None:
+    env.api.pages = [[group_message(30, chat_type="private")]]
+    with pytest.raises(NotifyError) as caught:
+        env.setup().run()
+    assert "no message reached the bot in 5 minutes" in caught.value.message
+    assert env.api.offsets[-1] == 31
+    assert env.nothing_written()
+
+
+def test_setup_ignores_an_update_without_a_message_while_waiting(env: Env) -> None:
+    env.api.pages = [[{"update_id": 5}], [group_message(6)]]
+    env.setup().run()
+    config = env.store.read_config()
+    assert config is not None
+    assert config.chat == CHAT
+    assert 7 in env.api.offsets
+
+
+def malformed_updates() -> list[dict[str, Any]]:
+    def with_message(**changes: Any) -> dict[str, Any]:
+        update = group_message(1)
+        update["message"].update(changes)
+        return update
+
+    def with_chat(**changes: Any) -> dict[str, Any]:
+        update = group_message(1)
+        update["message"]["chat"].update(changes)
+        return update
+
+    def with_sender(**changes: Any) -> dict[str, Any]:
+        update = group_message(1)
+        update["message"]["from"].update(changes)
+        return update
+
+    return [
+        {"update_id": 1, "message": "text"},
+        with_message(chat="supergroup"),
+        with_message(chat=None),
+        with_message(**{"from": "sam"}),
+        with_message(**{"from": None}),
+        with_chat(id="-1001234"),
+        with_chat(id=True),
+        with_chat(id=None),
+        with_sender(id="777"),
+        with_sender(id=True),
+        with_sender(id=None),
+        with_sender(is_bot=True),
+    ]
+
+
+@pytest.mark.parametrize("bad", malformed_updates(), ids=lambda u: repr(u)[:60])
+def test_setup_skips_a_malformed_update_and_goes_on_waiting(
+    env: Env, bad: dict[str, Any]
+) -> None:
+    env.api.pages = [[bad], [group_message(2)]]
+    env.setup().run()
+    config = env.store.read_config()
+    assert config is not None
+    assert (config.chat, config.owner) == (CHAT, OWNER)
+
+
+def test_setup_replaces_an_unreadable_notify_json_with_one_stderr_line(
+    env: Env,
+) -> None:
+    env.store.config_path.parent.mkdir(parents=True)
+    env.store.config_path.write_text("{ this is not json")
+    env.api.pages = [[group_message()]]
+    env.setup().run()
+    assert len(env.err.getvalue().strip().splitlines()) == 1
+    config = env.store.read_config()
+    assert config is not None
+    assert config.topics == []
+    assert (config.chat, config.owner) == (CHAT, OWNER)
+    assert env.store.read_token() == TOKEN
+
+
+def test_setup_replaces_a_notify_json_of_the_wrong_shape_and_keeps_no_topics(
+    env: Env,
+) -> None:
+    env.store.config_path.parent.mkdir(parents=True)
+    env.store.config_path.write_text(
+        json.dumps(
+            {
+                "format": 2,
+                "bot": "@x",
+                "chat": CHAT,
+                "owner": 1,
+                "topics": [{"app": "/apps/a", "thread": 4}],
+            }
+        )
+    )
+    env.api.pages = [[group_message()]]
+    env.setup().run()
+    assert len(env.err.getvalue().strip().splitlines()) == 1
+    config = env.store.read_config()
+    assert config is not None
+    assert config.topics == []
+
+
+def test_setup_with_a_token_without_a_numeric_bot_id_is_refused_and_writes_nothing(
+    env: Env,
+) -> None:
+    env.api.pages = [[group_message()]]
+    with pytest.raises(NotifyError) as caught:
+        env.setup("abcdef:SECRET-xyz\n").run()
+    assert "the bot token was refused" in caught.value.message
+    assert env.nothing_written()
+    assert env.api.sent == []
+    assert "SECRET" not in message_of(caught.value)
+    assert "SECRET" not in env.shown()
+
+
+def test_test_message_to_an_existing_topic_with_another_send_error_propagates(
+    env: Env,
+) -> None:
+    app = register_app(env)
+    configure(env, [Topic(app=str(app), thread=5)])
+
+    def send(chat: int, thread: int | None, text: str) -> None:
+        raise NotifyError("Forbidden: bot was kicked from the group (403)")
+
+    env.api.send = send  # type: ignore[method-assign]
+    with pytest.raises(NotifyError) as caught:
+        env.setup().test(app)
+    assert "bot was kicked" in caught.value.message
+    assert env.api.created == []
+    config = env.store.read_config()
+    assert config is not None
+    assert [(t.app, t.thread) for t in config.topics] == [(str(app), 5)]

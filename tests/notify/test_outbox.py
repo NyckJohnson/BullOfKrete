@@ -244,3 +244,135 @@ def test_remove_of_an_id_already_gone_does_nothing(rig: Rig) -> None:
     rig.outbox.remove(notice_id)
     rig.outbox.remove("never-existed")
     assert rig.files() == []
+
+
+# --- coverage triage ---
+
+
+def test_a_live_process_of_another_user_counts_as_a_relay(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.relay(4242)
+
+    def kill(pid: int, sig: int) -> None:
+        raise PermissionError("not yours")
+
+    monkeypatch.setattr(os, "kill", kill)
+    assert rig.outbox.relay_running() is True
+
+
+@pytest.mark.parametrize("pid", ["0", "-1", "-4242", "+5", "99999999999999999999999"])
+def test_a_pid_of_zero_or_below_or_too_large_counts_as_no_relay(
+    rig: Rig, pid: str
+) -> None:
+    rig.relay(pid)
+    assert rig.outbox.relay_running() is False
+
+
+def write_notice_file(rig: Rig, name: str, data: object) -> Path:
+    rig.outbox_dir.mkdir(parents=True, exist_ok=True)
+    path = rig.outbox_dir / name
+    path.write_text(json.dumps(data))
+    return path
+
+
+def good_notice_data() -> dict[str, object]:
+    return {
+        "format": 1,
+        "app": "/apps/x",
+        "kind": "stopped",
+        "reason": "r",
+        "detail": "",
+        "time": T0.isoformat(),
+    }
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [1, 2, 3],
+        "text",
+        {**good_notice_data(), "format": 2},
+        {**good_notice_data(), "format": "1"},
+        {**good_notice_data(), "app": 5},
+        {**good_notice_data(), "kind": 7},
+        {**good_notice_data(), "reason": None},
+        {**good_notice_data(), "detail": ["x"]},
+        {**good_notice_data(), "time": 12345},
+        {**good_notice_data(), "kind": "sleeping"},
+        {**good_notice_data(), "time": "yesterday"},
+    ],
+    ids=[
+        "list",
+        "string",
+        "format-2",
+        "format-string",
+        "app-int",
+        "kind-int",
+        "reason-null",
+        "detail-list",
+        "time-int",
+        "kind-unknown",
+        "time-unparseable",
+    ],
+)
+def test_a_notice_file_of_the_wrong_shape_is_moved_aside_with_one_stderr_line(
+    rig: Rig, capsys: pytest.CaptureFixture[str], data: object
+) -> None:
+    path = write_notice_file(rig, "1-odd.json", data)
+    assert rig.outbox.pending() == []
+    assert not path.exists()
+    assert (rig.outbox_dir / "1-odd.json.bad").exists()
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1
+    assert "1-odd.json" in err
+
+
+def test_a_notice_file_that_vanishes_while_pending_runs_is_skipped(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_notice_file(rig, "1-gone.json", good_notice_data())
+    write_notice_file(rig, "2-here.json", {**good_notice_data(), "reason": "here"})
+
+    class Racing(LiveFiles):
+        def read_text(self, path: Path) -> str | None:
+            if path.name == "1-gone.json":
+                path.unlink()
+                return None
+            return super().read_text(path)
+
+    outbox = LiveOutbox(TmpLayouts(rig.data.parent.parent), Racing(), rig.clock)
+    assert [n.reason for _, n in outbox.pending()] == ["here"]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_bad_file_already_gone_when_moved_aside_is_skipped_silently(
+    rig: Rig, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_notice_file(rig, "1-bad.json", {"format": 9})
+    write_notice_file(rig, "2-ok.json", {**good_notice_data(), "reason": "ok"})
+
+    def replace(src: object, dst: object) -> None:
+        raise FileNotFoundError("someone else moved it")
+
+    monkeypatch.setattr(os, "replace", replace)
+    assert [n.reason for _, n in rig.outbox.pending()] == ["ok"]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("bad_id", ["", "../x", "sub/a.json", "/etc/passwd", "..", "."])
+def test_remove_ignores_an_id_that_is_not_a_plain_file_name(
+    rig: Rig, bad_id: str
+) -> None:
+    rig.relay(os.getpid())
+    rig.outbox.add(notice())
+    outside = rig.data / "x"
+    outside.write_text("keep me")
+    nested = rig.outbox_dir / "sub"
+    nested.mkdir()
+    (nested / "a.json").write_text("keep me too")
+    rig.outbox.remove(bad_id)
+    assert outside.read_text() == "keep me"
+    assert (nested / "a.json").read_text() == "keep me too"
+    assert rig.outbox_dir.is_dir()
+    assert len(rig.outbox.pending()) == 1

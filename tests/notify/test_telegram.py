@@ -437,3 +437,138 @@ def test_a_garbage_status_line_is_unreachable(raw_server_for: Any) -> None:
     with pytest.raises(NotifyUnreachable) as caught:
         LiveChatApi(server.url, TOKEN).get_me()
     assert_token_hidden(caught.value)
+
+
+# --- coverage triage: repr, wrong shapes, unreadable bodies, unformable URLs ---
+
+
+def test_repr_hides_the_token(telegram: FakeTelegram) -> None:
+    assert TOKEN not in repr(api(telegram))
+    assert "SECRET" not in repr(api(telegram))
+
+
+@pytest.mark.parametrize("status", [200, 400, 403])
+def test_an_ok_false_body_with_error_code_401_means_the_token_was_refused(
+    telegram: FakeTelegram, status: int
+) -> None:
+    telegram.answer(
+        "getMe",
+        status,
+        {"ok": False, "error_code": 401, "description": "Unauthorized"},
+    )
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).get_me()
+    assert "the bot token was refused" in caught.value.message
+    assert caught.value.fix == "run `bull notify setup` again"
+    assert_token_hidden(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("method", "call", "result"),
+    [
+        ("getMe", lambda a: a.get_me(), ["not", "an", "object"]),
+        ("getMe", lambda a: a.get_me(), {"id": 1}),
+        ("getMe", lambda a: a.get_me(), {"username": 5}),
+        ("getUpdates", lambda a: a.updates(None), {"not": "a list"}),
+        ("createForumTopic", lambda a: a.create_topic(-1, "x"), {"name": "x"}),
+        (
+            "createForumTopic",
+            lambda a: a.create_topic(-1, "x"),
+            {"message_thread_id": True},
+        ),
+        (
+            "createForumTopic",
+            lambda a: a.create_topic(-1, "x"),
+            {"message_thread_id": "7"},
+        ),
+        ("createForumTopic", lambda a: a.create_topic(-1, "x"), [1]),
+        ("getChatMember", lambda a: a.chat_member(-1, 2), "administrator"),
+        ("getChatMember", lambda a: a.chat_member(-1, 2), {"status": 3}),
+        ("getChatMember", lambda a: a.chat_member(-1, 2), {"can_manage_topics": True}),
+    ],
+)
+def test_an_ok_true_answer_of_the_wrong_shape_is_an_error_naming_the_method(
+    telegram: FakeTelegram, method: str, call: Any, result: Any
+) -> None:
+    telegram.answer(method, 200, {"ok": True, "result": result})
+    with pytest.raises(NotifyError) as caught:
+        call(api(telegram))
+    assert (
+        f"Telegram sent an answer to {method} bull can't read" in caught.value.message
+    )
+    assert not isinstance(caught.value, NotifyUnreachable)
+    assert_token_hidden(caught.value)
+
+
+def test_a_json_answer_that_is_not_an_object_is_an_unreadable_answer(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer("sendMessage", 200, [1, 2, 3])
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).send(-1, None, "x")
+    assert "Telegram sent an answer to sendMessage bull can't read" in (
+        caught.value.message
+    )
+
+
+def test_a_non_json_answer_with_status_200_is_an_unreadable_answer(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer("getMe", 200, b"<html>hello</html>")
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).get_me()
+    assert "Telegram sent an answer to getMe bull can't read" in caught.value.message
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 409])
+def test_a_non_json_answer_with_status_400_or_more_says_telegram_refused(
+    telegram: FakeTelegram, status: int
+) -> None:
+    telegram.answer("sendMessage", status, b"not json at all")
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).send(-1, None, "x")
+    assert caught.value.message == f"Telegram refused sendMessage (HTTP {status})"
+    assert not isinstance(caught.value, NotifyUnreachable)
+
+
+def test_a_non_json_401_still_means_the_token_was_refused(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer("getMe", 401, b"nope")
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).get_me()
+    assert "the bot token was refused" in caught.value.message
+
+
+def test_an_unreadable_error_body_counts_as_empty_and_the_status_decides(
+    raw_server_for: Any,
+) -> None:
+    server = raw_server_for(
+        b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n"
+        b"Content-Length: 500\r\n\r\n" + b'{"ok": fa'
+    )
+    with pytest.raises(NotifyError) as caught:
+        LiveChatApi(server.url, TOKEN).get_me()
+    assert caught.value.message == "Telegram refused getMe (HTTP 404)"
+
+
+def test_an_unreadable_401_body_still_means_the_token_was_refused(
+    raw_server_for: Any,
+) -> None:
+    server = raw_server_for(
+        b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 500\r\n\r\n" + b'{"ok'
+    )
+    with pytest.raises(NotifyError) as caught:
+        LiveChatApi(server.url, TOKEN).get_me()
+    assert "the bot token was refused" in caught.value.message
+
+
+def test_a_url_that_cannot_be_formed_is_refused_and_quotes_no_url() -> None:
+    with pytest.raises(NotifyError) as caught:
+        LiveChatApi("http://localhost:notaport", TOKEN).get_me()
+    assert "the bot token was refused" in caught.value.message
+    assert not isinstance(caught.value, NotifyUnreachable)
+    assert_token_hidden(caught.value)
+    for text in (str(caught.value), caught.value.message, caught.value.fix):
+        assert "localhost" not in text
+        assert "notaport" not in text

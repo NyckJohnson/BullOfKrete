@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from bull.Modules.foundation.Contracts import FileFormatError
 from bull.Modules.foundation.files import LiveFiles
 from bull.Modules.foundation.mocks import MockLayouts
 from bull.Modules.notify import store as store_module
@@ -176,3 +177,138 @@ def test_token_with_owner_only_modes_is_accepted(store: NotifyStore) -> None:
     store.write_token(TOKEN)
     os.chmod(store.token_path, 0o400)
     assert store.read_token() == TOKEN
+
+
+# --- coverage triage: invalid notify.json, vanished token, failed token write ---
+
+
+def write_raw_config(store: NotifyStore, data: object) -> None:
+    store.config_path.parent.mkdir(parents=True, exist_ok=True)
+    store.config_path.write_text(json.dumps(data))
+
+
+def good_config() -> dict[str, Any]:
+    return {
+        "format": 1,
+        "bot": "@b",
+        "chat": -100,
+        "owner": 7,
+        "topics": [{"app": "/a", "thread": 3}],
+    }
+
+
+def with_change(**changes: Any) -> dict[str, Any]:
+    data = good_config()
+    data.update(changes)
+    return data
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [1, 2],
+        "text",
+        with_change(format=2),
+        with_change(format="1"),
+        with_change(topics={"app": "/a"}),
+        with_change(topics="x"),
+        with_change(topics=[{"app": 5, "thread": 3}]),
+        with_change(topics=[{"app": "/a", "thread": "3"}]),
+        with_change(topics=[{"app": "/a", "thread": True}]),
+        with_change(topics=[{"app": "/a"}]),
+        with_change(topics=[5]),
+        with_change(bot=5),
+        with_change(bot=None),
+        with_change(chat=True),
+        with_change(chat="-100"),
+        with_change(chat=1.5),
+        with_change(owner=True),
+        with_change(owner="7"),
+        with_change(owner=None),
+    ],
+    ids=[
+        "list",
+        "string",
+        "format-2",
+        "format-string",
+        "topics-object",
+        "topics-string",
+        "topic-app-int",
+        "topic-thread-string",
+        "topic-thread-bool",
+        "topic-thread-missing",
+        "topic-not-object",
+        "bot-int",
+        "bot-null",
+        "chat-bool",
+        "chat-string",
+        "chat-float",
+        "owner-bool",
+        "owner-string",
+        "owner-null",
+    ],
+)
+def test_an_invalid_notify_json_raises_a_file_format_error(
+    store: NotifyStore, data: object
+) -> None:
+    write_raw_config(store, data)
+    with pytest.raises(FileFormatError) as caught:
+        store.read_config()
+    assert caught.value.fix == "run `bull notify setup` again"
+    assert str(store.config_path) in caught.value.message
+
+
+@pytest.mark.parametrize("missing", ["bot", "chat", "owner", "topics", "format"])
+def test_a_notify_json_missing_a_field_raises_a_file_format_error(
+    store: NotifyStore, missing: str
+) -> None:
+    data = good_config()
+    del data[missing]
+    write_raw_config(store, data)
+    with pytest.raises(FileFormatError):
+        store.read_config()
+
+
+def test_a_token_file_removed_while_being_read_counts_as_missing(
+    store: NotifyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.write_token(TOKEN)
+    real_read_text = Path.read_text
+
+    def vanish(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self.name == "notify-token":
+            self.unlink()
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", vanish)
+    assert store.read_token() is None
+
+
+def test_a_failed_token_write_leaves_no_temp_file_and_keeps_the_old_token(
+    store: NotifyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.write_token(TOKEN)
+
+    def boom(src: object, dst: object) -> None:
+        raise OSError("disk on fire")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError, match="disk on fire"):
+        store.write_token("999:new-token")
+    monkeypatch.undo()
+    assert store.read_token() == TOKEN
+    assert sorted(p.name for p in store.token_path.parent.iterdir()) == ["notify-token"]
+
+
+def test_a_failed_first_token_write_leaves_no_file_at_all(
+    store: NotifyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(src: object, dst: object) -> None:
+        raise OSError("disk on fire")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        store.write_token(TOKEN)
+    monkeypatch.undo()
+    assert store.read_token() is None
+    assert list(store.token_path.parent.iterdir()) == []

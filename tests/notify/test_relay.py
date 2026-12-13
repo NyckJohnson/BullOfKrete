@@ -2,8 +2,8 @@
 
 The memo names only the constructor, so this file fixes the rest (the code-writer follows it):
 
-- `Relay(store, api, outbox, directory, runner, clock, out, err, *, pid_file=None, sleep=None)`:
-  `pid_file` is the path of relay.pid; `sleep(seconds)` is the backoff wait (default: the real
+- `Relay(store, api, outbox, directory, runner, clock, out, err, *, pid_file, sleep=None)`:
+  `pid_file` (required) is the path of relay.pid; `sleep(seconds)` is the backoff wait (default: the real
   one). The relay builds its reply handler itself:
   `replies.Replies(store, api, directory, runner, clock)` (see test_replies.py).
 - `start() -> None`: the checks, then writes the pid file (this process's pid) and prints
@@ -12,8 +12,9 @@ The memo names only the constructor, so this file fixes the rest (the code-write
 - `step() -> None`: one pass: send the pending notices, poll `updates` once and hand each update
   to the reply handler, then `type_held()`. A `NotifyUnreachable` anywhere in the pass is caught:
   it prints "Telegram unreachable, retrying in <n> s" (5, 10, 20, 40, then 60 s; reset by a
-  pass that works) and calls `sleep(n)`. Any other `NotifyError` ("the bot token was refused")
-  propagates.
+  pass that works) and calls `sleep(n)`. Only "the bot token was refused" propagates; any
+  other `NotifyError` prints one stderr line naming the app and Telegram's reason, removes the
+  notice (or drops the answer), and the relay carries on.
 - `stop() -> None`: removes the pid file and prints how many held replies are dropped, naming
   their apps (to `out`). Makes `run()` return.
 - `run() -> int`: `start()`, installs SIGINT/SIGTERM handlers that call `stop()` (restored on
@@ -610,3 +611,135 @@ def test_stop_with_nothing_held_still_cleans_up_quietly(env: Env) -> None:
     relay.start()
     relay.stop()
     assert not env.pid_file.exists()
+
+
+# --- coverage triage ---
+
+
+def running_pomodoro(env: Env) -> None:
+    """Topic 7 is pomodoro's; its tmux session runs and is busy (working)."""
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.directory.app_list = [
+        type(env.directory.app_list[0])("pomodoro", env.app_dir, "bull-pomodoro", True)
+    ]
+    env.directory.sessions[env.app_dir] = SessionState(None, Activity.WORKING, EARLIER)
+
+
+def test_a_failed_answer_while_typing_held_replies_is_dropped_and_the_relay_goes_on(
+    env: Env,
+) -> None:
+    from bull.Modules.foundation.Contracts import RunResult
+
+    env.store.write_token(SECRET)
+    running_pomodoro(env)
+    env.api.pages = [[reply_update("hello", 7, 100)], []]
+    relay = env.relay()
+    relay.step()  # held: "queued" goes out fine
+    assert env.err.getvalue() == ""
+    env.runner.results["tmux"] = RunResult(
+        argv=("tmux",), returncode=1, stdout="", stderr="no server running", seconds=0.1
+    )
+    env.api.send_error = other_error("Bad Request: chat not found")
+    env.directory.sessions[env.app_dir] = SessionState(None, Activity.IDLE, LATER)
+    relay.step()  # types the held reply, fails, the failure answer fails too: no raise
+    lines = [ln for ln in env.err.getvalue().splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert "pomodoro" in lines[0]
+    assert "chat not found" in lines[0]
+    assert SECRET not in env.shown()
+    env.api.send_error = None
+    relay.step()  # the dropped answer is not retried, nothing is held any more
+    assert env.api.sent[-1][2].startswith("queued:")
+    assert len(env.api.sent) == 1
+    assert len([ln for ln in env.err.getvalue().splitlines() if ln.strip()]) == 1
+
+
+def test_stop_called_twice_does_nothing_the_second_time(env: Env) -> None:
+    relay = env.relay()
+    relay.start()
+    relay.stop()
+    first = env.out.getvalue()
+    env.pid_file.write_text("1\n")  # a file that is not this relay's
+    relay.stop()
+    assert env.out.getvalue() == first
+    assert env.pid_file.read_text() == "1\n"
+
+
+def test_a_send_answered_the_bot_token_was_refused_stops_the_relay(
+    env: Env, restore_signals: Any
+) -> None:
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.add(notice(env.app_dir))
+    env.api.send_error = NotifyError(
+        "the bot token was refused", "run `bull notify setup` again"
+    )
+    with pytest.raises(NotifyError) as caught:
+        env.relay().step()
+    assert caught.value.message == "the bot token was refused"
+    assert env.sleeps == []
+    env.pid_file.unlink(missing_ok=True)
+    assert env.relay().run() == 1
+    assert "the bot token was refused" in env.err.getvalue()
+    assert not env.pid_file.exists()
+
+
+def test_a_refused_token_while_answering_a_reply_stops_the_relay(
+    env: Env, restore_signals: Any
+) -> None:
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.api.pages = [[reply_update("hello", 7, 100)]]
+    env.api.send_error = NotifyError(
+        "the bot token was refused", "run `bull notify setup` again"
+    )
+    assert env.relay().run() == 1
+    assert "the bot token was refused" in env.err.getvalue()
+    assert not env.pid_file.exists()
+
+
+def test_a_refused_token_while_answering_a_failed_typing_stops_the_relay(
+    env: Env,
+) -> None:
+    from bull.Modules.foundation.Contracts import RunResult
+
+    running_pomodoro(env)
+    env.api.pages = [[reply_update("hello", 7, 100)], []]
+    relay = env.relay()
+    relay.step()
+    env.runner.results["tmux"] = RunResult(
+        argv=("tmux",), returncode=1, stdout="", stderr="boom", seconds=0.1
+    )
+    env.api.send_error = NotifyError(
+        "the bot token was refused", "run `bull notify setup` again"
+    )
+    env.directory.sessions[env.app_dir] = SessionState(None, Activity.IDLE, LATER)
+    with pytest.raises(NotifyError) as caught:
+        relay.step()
+    assert caught.value.message == "the bot token was refused"
+
+
+def test_notify_json_removed_mid_run_prints_one_line_removes_the_notice_and_goes_on(
+    env: Env,
+) -> None:
+    env.add(notice(env.app_dir, "orphaned"))
+    env.store.config_path.unlink()
+    relay = env.relay()
+    relay.step()  # does not raise
+    lines = [ln for ln in env.err.getvalue().splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert "pomodoro" in lines[0]
+    assert "aren't set up" in lines[0]
+    assert env.outbox.notices == []
+    assert env.api.sent == []
+    assert env.api.offsets == [None]  # the pass went on to poll
+    relay.step()
+    assert env.api.offsets == [None, None]
+
+
+def test_start_when_the_other_relays_pid_cannot_be_read_says_pid_question_mark(
+    env: Env,
+) -> None:
+    env.outbox.running = True  # a relay runs, but relay.pid is not there to read
+    assert not env.pid_file.exists()
+    with pytest.raises(NotifyError) as caught:
+        env.relay().start()
+    assert caught.value.message == "a relay is already running (pid ?)"

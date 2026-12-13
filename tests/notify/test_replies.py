@@ -21,10 +21,11 @@ from typing import Any
 
 import pytest
 
-from bull.Modules.foundation.Contracts import RunResult
+from bull.Modules.foundation.Contracts import RunResult, ToolMissing
 from bull.Modules.foundation.files import LiveFiles
 from bull.Modules.foundation.mocks import MockClock, MockLayouts, MockRunner
 from bull.Modules.notify import store as store_module
+from bull.Modules.notify.Contracts import NotifyUnreachable
 from bull.Modules.notify.mocks import SAMPLE_APP, SAMPLE_OTHER_APP, MockAppDirectory
 from bull.Modules.notify.store import NotifyStore
 from bull.Modules.status.Contracts import Activity, SessionState
@@ -394,6 +395,92 @@ def test_held_replies_go_in_order_one_per_idle_period(env: Env) -> None:
 
 
 def test_type_held_with_nothing_held_does_nothing(env: Env) -> None:
+    env.replies.type_held()
+    assert env.tmux() == []
+    assert env.api.sent == []
+
+
+# --- coverage triage ---
+
+
+def test_a_failing_tmux_command_while_typing_a_held_reply_answers_in_its_topic(
+    env: Env,
+) -> None:
+    env.set_session(Activity.WORKING, EARLIER)
+    env.replies.handle(update("later", thread=POMODORO_THREAD))
+    env.api.sent.clear()
+    env.runner.results["tmux"] = RunResult(
+        argv=("tmux",), returncode=1, stdout="", stderr="no server running", seconds=0.1
+    )
+    env.set_session(Activity.IDLE, LATER)
+    env.replies.type_held()
+    assert env.api.sent == [
+        (CHAT, POMODORO_THREAD, "couldn't type into pomodoro: no server running")
+    ]
+
+
+def test_a_failing_tmux_command_with_no_message_still_names_the_app(env: Env) -> None:
+    env.runner.results["tmux"] = RunResult(
+        argv=("tmux",), returncode=3, stdout="", stderr="", seconds=0.1
+    )
+    env.replies.handle(update("hi"))
+    ((_, thread, text),) = env.api.sent
+    assert thread == POMODORO_THREAD
+    assert text.startswith("couldn't type into pomodoro: ")
+
+
+def test_a_runner_that_raises_a_bull_error_is_reported_as_a_typing_failure(
+    env: Env,
+) -> None:
+    def run(argv: Any, cwd: Path, env_: Any = None, timeout: Any = None) -> Any:
+        raise ToolMissing("tmux isn't installed", "install tmux")
+
+    env.runner.run = run  # type: ignore[method-assign]
+    env.replies.handle(update("hi"))
+    assert env.api.sent == [
+        (CHAT, POMODORO_THREAD, "couldn't type into pomodoro: tmux isn't installed")
+    ]
+
+
+def test_an_answer_raising_notify_unreachable_propagates(env: Env) -> None:
+    def send(chat: int, thread: int | None, text: str) -> None:
+        raise NotifyUnreachable("Telegram unreachable (sendMessage): timed out")
+
+    env.api.send = send  # type: ignore[method-assign]
+    with pytest.raises(NotifyUnreachable):
+        env.replies.handle(update("hi"))
+
+
+def test_an_unreachable_answer_to_a_held_reply_failure_propagates(env: Env) -> None:
+    env.set_session(Activity.WORKING, EARLIER)
+    env.replies.handle(update("later"))
+    env.runner.results["tmux"] = RunResult(
+        argv=("tmux",), returncode=1, stdout="", stderr="boom", seconds=0.1
+    )
+
+    def send(chat: int, thread: int | None, text: str) -> None:
+        raise NotifyUnreachable("Telegram unreachable (sendMessage): timed out")
+
+    env.api.send = send  # type: ignore[method-assign]
+    env.set_session(Activity.IDLE, LATER)
+    with pytest.raises(NotifyUnreachable):
+        env.replies.type_held()
+
+
+def test_updates_are_ignored_when_notify_json_is_gone(env: Env) -> None:
+    env.store.config_path.unlink()
+    env.replies.handle(update("hi"))
+    env.replies.handle(update("/status", thread=None))
+    assert env.api.sent == []
+    assert env.tmux() == []
+
+
+def test_nothing_is_typed_when_notify_json_is_gone(env: Env) -> None:
+    env.set_session(Activity.WORKING, EARLIER)
+    env.replies.handle(update("later"))
+    env.api.sent.clear()
+    env.store.config_path.unlink()
+    env.set_session(Activity.IDLE, LATER)
     env.replies.type_held()
     assert env.tmux() == []
     assert env.api.sent == []

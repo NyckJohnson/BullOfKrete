@@ -473,3 +473,32 @@ def test_status_json_with_a_dead_relay_pid_is_null(rig: Rig) -> None:
     rig.pid_file.write_text("999999999\n")
     _, out = rig.run("status", "--json")
     assert json.loads(out)["relay"] is None
+
+
+# --- coverage triage (review minors) ---
+
+
+def test_status_counts_only_valid_notices_and_leaves_the_bad_file(
+    rig: Rig, tmp_path: Path
+) -> None:
+    rig.set_up()
+    app = make_app(rig, tmp_path)
+    add_notice(rig, app)
+    outbox_dir = rig.base / "data" / "notify" / "outbox"
+    bad = outbox_dir / "0000-unreadable.json"
+    bad.write_text("{ this is not a notice")
+    _, out = rig.run("status", "--json")
+    assert json.loads(out)["outbox"] == 1
+    assert not bad.exists()
+    assert (outbox_dir / "0000-unreadable.json.bad").read_text() == (
+        "{ this is not a notice"
+    )
+
+
+def test_relay_with_notify_json_but_no_token_file_says_not_set_up(rig: Rig) -> None:
+    rig.store.write_config(NotifyConfig(bot=BOT, chat=CHAT, owner=OWNER, topics=[]))
+    with pytest.raises(NotifyError, match="phone notifications aren't set up") as info:
+        rig.run("relay")
+    assert info.value.fix == "run `bull notify setup`"
+    assert not rig.pid_file.exists()
+    assert rig.factory_calls == []
