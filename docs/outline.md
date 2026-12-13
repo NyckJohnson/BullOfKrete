@@ -4095,6 +4095,8 @@ the `python_service` stack.)
     "not inside a bull app"), creating the topic as the relay does; works without a relay.
   - `bull notify status` *json*: `{configured: bool, bot: str|null, chat: int|null, relay:
     {pid: int}|null, outbox: int, topics: int}`; the text form says the same in four lines.
+    `outbox` counts what the outbox's `pending` returns, so a notice file that doesn't parse is
+    moved aside there too (the token is never read).
   - Relay (relay.py, `bull notify relay`): not set up → `NotifyError` "phone notifications aren't
     set up", fix "run `bull notify setup`". Another relay runs → "a relay is already running (pid
     <n>)". Else writes relay.pid, prints "relay running; Ctrl-C stops", and loops:
@@ -4106,6 +4108,9 @@ the `python_service` stack.)
     3. Types held replies, as below.
     `NotifyUnreachable` → one line "Telegram unreachable, retrying in <n> s" (5, 10, 20, 40,
     then every 60 s), the outbox untouched; "the bot token was refused" stops the relay (exit 1).
+    Any other `NotifyError` keeps the relay running: one line on stderr naming the app and
+    Telegram's reason; a notice that can't be sent is removed from the outbox (never retried),
+    and a failed answer to a reply is dropped.
     SIGINT or SIGTERM → removes relay.pid, prints how many held replies were dropped (naming their
     apps), exit 0.
   - Replies (replies.py): an update counts only when its chat is notify.json's `chat` and its
@@ -4128,6 +4133,21 @@ the `python_service` stack.)
       typing time. A tmux command failing → "couldn't type into <app>: <tmux's message>".
   - A permission or choice prompt leaves the session `working` (no Stop has come), so a reply
     sent then is held, never typed into the prompt.
+  - Defensive (auto-approved, coverage triage): a pid of 0 or below, or one too large to exist,
+    counts as no relay; a notice file removed while `pending` runs is skipped, and a bad file
+    already gone when moved aside is skipped silently; `remove` ignores an id that isn't a plain
+    file name; when relay.pid can't be read the "already running" message says "pid ?"; updates
+    are ignored and nothing is typed when notify.json is gone; setup replaces an unreadable
+    notify.json with one stderr line (its topics are not kept); malformed updates are skipped
+    while setup waits for the group message; a token without a numeric bot id is refused ("the
+    bot token was refused"); a notify.json that isn't valid raises foundation's `FileFormatError`
+    (fix "run `bull notify setup` again"); a token file removed while being read counts as
+    missing; a failed token write removes its own temp file and keeps the old token; an `ok: true`
+    answer of the wrong shape raises `NotifyError` "Telegram sent an answer to <method> bull can't
+    read"; an unreadable HTTP error body counts as empty; a URL that can't be formed raises
+    "the bot token was refused", quoting no URL; a non-JSON answer raises `NotifyError`
+    ("Telegram refused <method> (HTTP <n>)" for a status of 400 or more, else the "can't read"
+    error).
 - Construction (internal; not contracts): `LiveOutbox(layouts, files, clock)`; `NotifyStore(layouts,
   files)` (store.py: notify.json and the token file); `LiveChatApi(base_url, token)`;
   `NotifySetup(store, api_for, outbox, directory, out, err, stdin)`; `Relay(store, api, outbox,
@@ -5812,3 +5832,6 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-10: feature push-after-merge, night build — human decided: the night report writes its "Pushed" line from the record (`render_report` has no pusher or trunk name), in the pusher's wording; the trunk is the pushed name that isn't a `feature/*/accepted` tag, and UP_TO_DATE reads "<remote> already has the trunk and its tags". No contract change (rejected: storing the rendered line or the trunk name in `NightRecord`).
 - 2026-12-11: feature push-after-merge hands-on — human decided: (1, 2) fix now: the push is `git push --atomic`, so a rejected ref sends nothing and "the merge and tags stay local" holds; refs rejected only because the atomic push failed are left out of the failure detail; a remote without atomic support fails the push with git's message. (3) fix now: `push_remote` uses `branch.<trunk>.remote` as it is (a URL or an unlisted name too), `origin` only when it is unset. (4) fix now: ssh BatchMode is added only when neither `GIT_SSH_COMMAND`, `GIT_SSH` nor `core.sshCommand` is set. (5) fix now: "1 tag" / "<n> tags"; "the remote" when the result names none; the night report's Pushed line no longer repeats the `bull queue push` hint. (8) fix now: the gates count journey tests from `<results>/journeys/` (python stacks write their junit there; a JOURNEYS run with no count says "journey tests not counted"); this replaces the queued journey-gate-test-count. Dropped: (6) the rare failure paths (`bull queue push` in a night worktree, a settings error during the night, a crash after a merge); (7) a note about older `bull` installs. The auto-approved (defensive) gitrepo case is kept. Fixes run as Fixing a finished module: gitrepo, mergequeue, night, gates, stack_python_cli, then journey 21. No contract change — approved by Nicholas Johnson
 - 2026-12-11: feature phone-notifications — human decided: Telegram (not email), one bot and one relay for every registered app, a private group with one forum topic per app, created automatically on an app's first notice; anything that stops and waits for the human notifies (an open question, a pause, an approval wait, a blocked unit, a stage or checkpoint reached, a finished queue or night run), plus permission and choice prompts marked "needs you at the Mac" (replies never answer those prompts; fewer prompts could come later by widening bull's own allowed commands); replies are plain text, `/clear`, `/bull:resume`, `/bull:status`, from the owner only, typed into the app's tmux session only while it is idle, else queued; `/status` in the main thread summarises every app; the relay is started by hand (`bull notify relay`), no login service; the token sits in a per-user 0600 file, not the macOS Keychain, so nothing ties it to the Mac. Design: hooks and the night only add notices to a per-user outbox, and only while a relay runs (so no flood when the human returns, and hooks never touch the network); the relay sends them and polls Telegram outbound-only (`urllib`, no dependency). Claude Code's Remote Control was checked: it drives one session from the Claude app, without per-app topics, bull's reasons or night runs, so it is no replacement; nothing is built for it. New module notify (before night in the build order; the registry and tmux reach it through `AppDirectory`, implemented in cli's wiring); changes in hooks (new unit notices.py), claude_code, night, cli. Contract changes: hooks (`HookKind.NOTIFICATION`, `HookEvent.message`). Journey 22 (new). Removed from Later features.
+- 2026-12-12: feature phone-notifications, notify unit 4 review — human decided: only "the bot token was refused" stops the relay; any other `NotifyError` (e.g. "chat not found", a second "message thread not found", a failed answer to a reply) prints one stderr line naming the app and Telegram's reason, the notice is removed from the outbox (not retried) or the answer dropped, and the relay carries on (rejected: any chat error stops the relay, which let one bad notice block it at every start). No contract change.
+- 2026-12-12: feature phone-notifications, notify coverage — auto-approved (defensive): the 17 cases listed in notify's Behavior spec "Defensive (auto-approved, coverage triage)" (pid bounds, vanished outbox files, plain-name ids for `remove`, "pid ?", notify.json gone mid-run, setup replacing an unreadable notify.json, malformed setup updates, a non-numeric bot id, an invalid notify.json → FileFormatError, a vanished token file, a failed token write, wrong-shaped or non-JSON Telegram answers, an unreadable error body, an unformable URL). Reviewer confirmed the five rules.
+- 2026-12-12: feature phone-notifications, notify coverage — human decided: `Relay`'s `pid_file` becomes a required argument and its `ValueError` guard is removed (cli always passes `<user data dir>/notify/relay.pid`). No contract change (the constructor is internal).
