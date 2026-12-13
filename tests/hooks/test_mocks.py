@@ -43,10 +43,25 @@ def test_mock_starts_with_no_calls_and_no_decision_override() -> None:
         HookKind.AGENT_END,
         HookKind.HUMAN_REPLY,
         HookKind.STOP,
+        HookKind.NOTIFICATION,
     ],
 )
 def test_handle_allows_everything_with_an_empty_message(kind: HookKind) -> None:
     assert MockHooks().handle(_event(kind)) == HookDecision(True, "")
+
+
+def test_handle_allows_a_notification_event_carrying_a_message() -> None:
+    event = HookEvent(
+        kind=HookKind.NOTIFICATION,
+        cwd=Path("/tmp/app"),
+        agent=None,
+        target_agent=None,
+        prompt=None,
+        command=None,
+        paths=(),
+        message="needs you",
+    )
+    assert MockHooks().handle(event) == HookDecision(True, "")
 
 
 def test_session_start_allows_with_a_short_context_message() -> None:

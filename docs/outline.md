@@ -4604,8 +4604,12 @@ the `python_service` stack.)
   wiring builds it for the hook's app, as it builds the hooks' other collaborators.
   (Feature night-run) `SessionStart` gains a last argument `night: NightReports`.
   (Feature phone-notifications) `LiveHooks` gains last arguments `notices: StopNotices` (notices.py:
-  `StopNotices(outbox: Outbox, store: StatusStore, session: SessionStore, clock: Clock, env:
-  Mapping[str, str])`, building the notice above) and routes NOTIFICATION to it.
+  `StopNotices(app: Path, outbox: Outbox, store: StatusStore, session: SessionStore, clock:
+  Clock, env: Mapping[str, str])`, building the notice above; `app` is the app root, the notice's
+  `app`) and routes NOTIFICATION to it. Its methods:
+  `stopped(event: HookEvent) -> None` (STOP's notice) and `at_the_mac(event: HookEvent) -> None`
+  (NOTIFICATION's); each does nothing inside a night run and lets a `BullError` or `OSError`
+  from the store or the outbox through, which `LiveHooks` turns into the best-effort rule above.
 - Reference tests: v1-tests/test_merge_guard.py (all); v1-tests/test_parts.py::test_code_writer_kept_out_of_every_part_s_tests
 - Contract: see `docs/api/hooks.md` (generated; do not edit by hand)
 
@@ -5835,3 +5839,5 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-12: feature phone-notifications, notify unit 4 review — human decided: only "the bot token was refused" stops the relay; any other `NotifyError` (e.g. "chat not found", a second "message thread not found", a failed answer to a reply) prints one stderr line naming the app and Telegram's reason, the notice is removed from the outbox (not retried) or the answer dropped, and the relay carries on (rejected: any chat error stops the relay, which let one bad notice block it at every start). No contract change.
 - 2026-12-12: feature phone-notifications, notify coverage — auto-approved (defensive): the 17 cases listed in notify's Behavior spec "Defensive (auto-approved, coverage triage)" (pid bounds, vanished outbox files, plain-name ids for `remove`, "pid ?", notify.json gone mid-run, setup replacing an unreadable notify.json, malformed setup updates, a non-numeric bot id, an invalid notify.json → FileFormatError, a vanished token file, a failed token write, wrong-shaped or non-JSON Telegram answers, an unreadable error body, an unformable URL). Reviewer confirmed the five rules.
 - 2026-12-12: feature phone-notifications, notify coverage — human decided: `Relay`'s `pid_file` becomes a required argument and its `ValueError` guard is removed (cli always passes `<user data dir>/notify/relay.pid`). No contract change (the constructor is internal).
+- 2026-12-12: feature phone-notifications, hooks unit 3 — orchestrator: the build gate type-checks the whole package, so unit 3 adds placeholder `StopNotices.stopped`/`at_the_mac` (raising NotImplementedError; unit 4 implements them) and the one `notices=StopNotices(LiveOutbox(...), store, sessions, clock, os.environ)` argument in cli's wiring.py ahead of cli's unit 2, which tests it. No spec or contract change.
+- 2026-12-12: feature phone-notifications, hooks unit 4 — orchestrator: `StopNotices` takes the app root as its first argument (`Notice.app`; the stores expose no path and `event.cwd` may be a subfolder); cli's wiring passes `app.root`. Internal construction only; no contract change.

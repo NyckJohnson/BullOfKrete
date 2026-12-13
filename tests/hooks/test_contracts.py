@@ -80,6 +80,21 @@ def test_hook_event_keeps_the_values_it_is_given() -> None:
     assert event.paths == (Path("a.py"), Path("b.py"))
 
 
+def test_hook_event_message_defaults_to_none() -> None:
+    assert _event().message is None
+
+
+def test_hook_event_keeps_a_given_message() -> None:
+    event = _event(kind=HookKind.NOTIFICATION, message="needs permission")
+    assert event.kind is HookKind.NOTIFICATION
+    assert event.message == "needs permission"
+
+
+def test_notification_kind_value_is_notification() -> None:
+    assert HookKind.NOTIFICATION.value == "notification"
+    assert HookKind("notification") is HookKind.NOTIFICATION
+
+
 def test_hook_event_optional_fields_accept_none() -> None:
     event = _event()
     assert event.agent is None

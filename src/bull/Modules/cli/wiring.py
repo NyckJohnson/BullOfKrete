@@ -74,6 +74,7 @@ from bull.Modules.gitrepo.git import LiveGit
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind, Hooks
 from bull.Modules.hooks.dispatch import LiveHooks
 from bull.Modules.hooks.merge_guard import MergeGuard, merge_targets
+from bull.Modules.hooks.notices import StopNotices
 from bull.Modules.hooks.protection import Protection
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
@@ -102,6 +103,7 @@ from bull.Modules.night.report import LiveNightReports
 from bull.Modules.night.runner import LiveNight
 from bull.Modules.night.schedule import LiveQueueSchedule
 from bull.Modules.night.session_cmds import LiveNightSession
+from bull.Modules.notify.outbox import LiveOutbox
 from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
 from bull.Modules.parts.parts import LiveParts
@@ -810,6 +812,14 @@ class _LiveWiring:
             events,
             self.files,
             sessions,
+            StopNotices(
+                app.root,
+                LiveOutbox(self.layouts, self.files, self.clock),
+                store,
+                sessions,
+                self.clock,
+                os.environ,
+            ),
         )
 
 
