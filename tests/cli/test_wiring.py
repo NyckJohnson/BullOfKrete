@@ -18,6 +18,7 @@ from bull.Modules.adoption.adopt import LiveAdoption
 from bull.Modules.api.snapshots import LiveApiSnapshots
 from bull.Modules.appinit.doctor import LiveDoctor
 from bull.Modules.appinit.init import LiveAppInit
+from bull.Modules.appinit.mocks import MockTmux
 from bull.Modules.claude_code.headless import LiveHeadless
 from bull.Modules.claude_code.mocks import MockProvider
 from bull.Modules.cli import wiring
@@ -37,6 +38,8 @@ from bull.Modules.mergequeue.queue import LiveMergeQueue
 from bull.Modules.night.report import LiveNightReports
 from bull.Modules.night.runner import LiveNight
 from bull.Modules.night.session_cmds import LiveNightSession
+from bull.Modules.notify.Contracts import AppDirectory, NotifyApp
+from bull.Modules.notify.outbox import LiveOutbox
 from bull.Modules.settings.loader import LiveSettingsLoader
 from bull.Modules.stackflow.mocks import MockStackWorkflow
 from bull.Modules.stacks.Contracts import Stack
@@ -57,6 +60,7 @@ _COMMANDS = [
     "feature",
     "queue",
     "night",
+    "notify",
     "tweak",
     "adopt",
     "gates",
@@ -320,6 +324,7 @@ def _hook(
         ("agent-end", HookKind.AGENT_END),
         ("human-reply", HookKind.HUMAN_REPLY),
         ("stop", HookKind.STOP),
+        ("notification", HookKind.NOTIFICATION),
     ],
 )
 def test_a_hook_is_parsed_by_the_provider_and_handled_as_its_kind(
@@ -2091,3 +2096,207 @@ def test_queue_push_without_a_remote_says_not_pushed_and_succeeds(
 
     assert code == 0
     assert "not pushed: no remote" in capsys.readouterr().out
+
+
+# --- feature phone-notifications --------------------------------------------------------
+
+
+def test_the_notify_command_has_every_subcommand_of_the_commands_table() -> None:
+    notify = _table().choices["notify"]
+    leaves = [
+        action
+        for action in notify._actions
+        if isinstance(action, argparse._SubParsersAction)
+    ]
+
+    assert len(leaves) == 1
+    assert {"setup", "relay", "test", "status"} <= set(leaves[0].choices)
+
+
+def test_the_night_is_given_a_live_outbox(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(isolated)
+    built, _ = _patch_night(monkeypatch)
+
+    main(["night"])
+
+    _, kwargs = built[0]
+    assert isinstance(kwargs["outbox"], LiveOutbox)
+
+
+def test_the_hooks_get_stop_notices_for_the_apps_root_over_a_live_outbox(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[object, ...]] = []
+    original = wiring.StopNotices.__init__
+
+    def init(self: object, *args: object, **kwargs: object) -> None:
+        seen.append((*args, *kwargs.values()))
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(wiring.StopNotices, "__init__", init)
+
+    wiring.get_wiring().live_hooks(real_app)
+
+    assert len(seen) == 1
+    assert seen[0][0] == real_app.root
+    assert any(isinstance(value, LiveOutbox) for value in seen[0])
+
+
+def _directory(monkeypatch: pytest.MonkeyPatch) -> AppDirectory:
+    """The `AppDirectory` the composition root hands to notify's command registration."""
+    from bull.Modules.notify import cli as notify_cli
+
+    captured: list[object] = []
+
+    def register(*args: object, **kwargs: object) -> None:
+        captured.append(kwargs["directory"] if "directory" in kwargs else args[4])
+
+    monkeypatch.setattr(notify_cli, "register", register)
+    _table()
+    assert len(captured) == 1
+    provider = captured[0]
+    assert callable(provider)
+    directory: AppDirectory = provider()
+    return directory
+
+
+def _register(isolated: Path, *entries: tuple[Path, str]) -> None:
+    config = wiring.get_wiring().layouts.user_config_dir()
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "apps.json").write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "apps": [
+                    {
+                        "path": str(path),
+                        "kind": kind,
+                        "added": "2026-12-01T00:00:00+00:00",
+                    }
+                    for path, kind in entries
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_the_directory_lists_registered_apps_whose_folder_exists(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(isolated)
+    tally = _folder(isolated / "tally", _FULL_STATUS)
+    stack = _folder(isolated / "mystack", _STACK_STATUS)
+    _register(
+        isolated,
+        (tally, "app"),
+        (isolated / "gone", "app"),
+        (stack, "stack"),
+    )
+
+    apps = _directory(monkeypatch).apps()
+
+    assert [app.path for app in apps] == [tally]
+    assert apps[0].name == "tally"
+    assert isinstance(apps[0], NotifyApp)
+
+
+def test_the_directory_names_the_tmux_session_as_appinit_does_and_says_if_it_runs(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(isolated)
+    tally = _folder(isolated / "tally", _FULL_STATUS)
+    _register(isolated, (tally, "app"))
+    built = wiring.get_wiring()
+    expected = built._tmux().session_name(tally)
+
+    stopped = _directory(monkeypatch).apps()[0]
+
+    assert stopped.tmux_session == expected
+    assert stopped.running is False
+
+    tmux = MockTmux()
+    tmux.running_names = {tmux.session_name(tally)}
+    monkeypatch.setattr(built, "_tmux", lambda: tmux)
+
+    running = _directory(monkeypatch).apps()[0]
+
+    assert running.running is True
+    assert running.tmux_session == tmux.session_name(tally)
+
+
+def test_the_directory_session_is_the_apps_session_store_state(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(isolated)
+    tally = _folder(isolated / "tally", _FULL_STATUS)
+    _register(isolated, (tally, "app"))
+    _run_real_hook("stop", tally, monkeypatch)
+    directory = _directory(monkeypatch)
+
+    state = directory.session(tally)
+
+    assert state.asking is None
+    assert state.activity is not None
+    assert state.activity.value == "idle"
+
+
+def _summary(isolated: Path, monkeypatch: pytest.MonkeyPatch, tally: Path) -> str:
+    _register(isolated, (tally, "app"))
+    return _directory(monkeypatch).summary(tally)
+
+
+def test_the_directory_summary_gives_the_stage_and_next_step_with_the_open_question(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tally = _folder(isolated / "tally", {**_FULL_STATUS, "stage": 3})
+    monkeypatch.chdir(tally)
+    main(["status", "asking", "approve the memo"])
+    capsys.readouterr()
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert text.startswith("tally: stage 3, next: ")
+    assert text.endswith("; asks: approve the memo")
+
+
+def test_the_directory_summary_says_working_while_the_agent_works(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tally = _folder(isolated / "tally", {**_FULL_STATUS, "stage": 3})
+    monkeypatch.chdir(tally)
+    _run_real_hook("human-reply", tally, monkeypatch, "go")
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert text.startswith("tally: stage 3, next: ")
+    assert text.endswith("; working")
+
+
+def test_the_directory_summary_says_idle_when_the_agent_stopped(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tally = _folder(isolated / "tally", {**_FULL_STATUS, "stage": 3})
+    monkeypatch.chdir(tally)
+    _run_real_hook("stop", tally, monkeypatch)
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert text.startswith("tally: stage 3, next: ")
+    assert text.endswith("; idle")
+
+
+def test_the_directory_summary_reports_an_unreadable_status(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tally = _folder(isolated / "tally", None, raw="{not json")
+    monkeypatch.chdir(tally)
+
+    text = _summary(isolated, monkeypatch, tally)
+
+    assert text.startswith("tally: can't read status: ")
+    assert len(text) > len("tally: can't read status: ")
