@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 # One group per row of the Commands table, in its order: (usage lines, what the row does).
-# The `night` row's lines close the `queue` group, so they follow the queue lines directly.
+# The `night` row's lines close the `queue` group, so they follow the queue lines directly;
+# the `notify` row's lines follow the night's in the same group (feature phone-notifications).
 # Continuation lines are written in full (`bull <command> …`) so every line names its command.
 _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
@@ -51,8 +52,14 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
             "bull queue schedule [on|off] [--json]",
             "bull night [--app <path>] [--scheduled] | report [--json] | seen",
             "bull night budget | fix <slug> | merge <slug> | ask <slug> (night run only)",
+            "bull notify setup | relay | test [path] | status [--json]",
         ),
-        "The merge queue: accepted features waiting to merge; the night run and its report",
+        (
+            "The merge queue: accepted features waiting to merge; the night run and its"
+            " report. Phone notifications through a Telegram bot: guided setup, the relay"
+            " (foreground; sends the outbox, types replies into tmux sessions), a test"
+            " message, the state"
+        ),
     ),
     (
         (
@@ -110,7 +117,7 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
         (
             "bull hook session-start|before-agent|before-shell|before-edit|before-read|agent-end",
-            "bull hook human-reply|stop",
+            "bull hook human-reply|stop|notification",
         ),
         "Hook entry points (input on stdin from the provider)",
     ),

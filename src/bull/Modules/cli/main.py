@@ -15,7 +15,9 @@ from bull.Modules.settings.Contracts import ConfigError, ConfigProblem
 
 # Commands that run without the formats check and settings load (help and --version are
 # answered before parsing).
-_EXEMPT = frozenset({"init", "apps", "doctor", "help", "hook", "statusline", "migrate"})
+_EXEMPT = frozenset(
+    {"init", "apps", "doctor", "help", "hook", "statusline", "migrate", "notify"}
+)
 # `bull night` (the run, which checks each app itself) and `bull night report` run anywhere
 # without the checks; the other night subcommands check as usual (feature night-run).
 _NIGHT = "night"
@@ -33,8 +35,8 @@ def main(argv: Sequence[str] | None = None, *, wiring: Wiring | None = None) -> 
     """Run the `bull` command line `argv` (default: `sys.argv[1:]`); return the exit code.
 
     No arguments or `help` prints the command list; `--version` the version. Inside an app,
-    every command but `init`, `apps`, `doctor`, `hook`, `statusline`, `migrate`, `night` (the run)
-    and `night report` first checks file formats and loads settings. A `BullError` prints
+    every command but `init`, `apps`, `doctor`, `hook`, `statusline`, `migrate`, `notify`,
+    `night` (the run) and `night report` first checks file formats and loads settings. A `BullError` prints
     `bull: <message>` and `  fix: <fix>` on stderr (exit 1); any other exception a one-line
     summary (exit 70). `hook` and `statusline` never fail the session: they exit 0 (the status
     line printing `bull`), details on stderr.
