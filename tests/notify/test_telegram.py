@@ -334,11 +334,106 @@ def test_a_detail_of_exactly_3000_characters_is_kept_whole() -> None:
 
 
 def test_a_longer_detail_keeps_its_last_3000_characters_after_an_ellipsis() -> None:
-    detail = "".join(chr(97 + i % 26) for i in range(4000))
+    detail = "HEAD" + "".join(chr(97 + i % 26) for i in range(3996))
     text = compose_message("a", "r", detail)
     head, _, kept = text.partition("\n\n")
     assert head == "a — r"
     assert kept.startswith("…")
     assert kept.endswith(detail[-2990:])
     assert 3000 <= len(kept) <= 3001
-    assert detail[:100] not in kept
+    assert detail[:4] not in kept
+
+
+# --- malformed tokens and dropped connections ---
+
+
+@pytest.mark.parametrize(
+    "bad_token",
+    [
+        "123:ABC DEF",
+        "123:ABC\nDEF",
+        "123:ABC\x00DEF",
+        "123:ABC\rDEF",
+        "123:ABC\tDEF",
+    ],
+    ids=["space", "newline", "nul", "carriage-return", "tab"],
+)
+def test_a_token_with_a_space_or_control_character_raises_notify_error_without_it(
+    telegram: FakeTelegram, bad_token: str
+) -> None:
+    with pytest.raises(NotifyError) as caught:
+        LiveChatApi(telegram.url, bad_token).get_me()
+    exc = caught.value
+    message = getattr(exc, "message", "")
+    fix = getattr(exc, "fix", "")
+    for text in (str(exc), repr(exc), message, fix):
+        assert bad_token not in text
+        assert "DEF" not in text or "ABC" not in text
+
+
+class RawServer:
+    """A socket server that sends fixed bytes for every request, then closes."""
+
+    def __init__(self, payload: bytes) -> None:
+        self.payload = payload
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(5)
+        self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.listener.accept()
+            except OSError:
+                return
+            try:
+                conn.settimeout(2)
+                try:
+                    conn.recv(65536)
+                except OSError:
+                    pass
+                conn.sendall(self.payload)
+            except OSError:
+                pass
+            finally:
+                conn.close()
+
+    def close(self) -> None:
+        self.listener.close()
+        self.thread.join(timeout=5)
+
+
+@pytest.fixture
+def raw_server_for() -> Iterator[Any]:
+    servers: list[RawServer] = []
+
+    def make(payload: bytes) -> RawServer:
+        server = RawServer(payload)
+        servers.append(server)
+        return server
+
+    try:
+        yield make
+    finally:
+        for server in servers:
+            server.close()
+
+
+def test_a_connection_dropped_mid_body_is_unreachable(raw_server_for: Any) -> None:
+    server = raw_server_for(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+        b"Content-Length: 500\r\n\r\n" + b'{"ok": tr'
+    )
+    with pytest.raises(NotifyUnreachable) as caught:
+        LiveChatApi(server.url, TOKEN).get_me()
+    assert_token_hidden(caught.value)
+
+
+def test_a_garbage_status_line_is_unreachable(raw_server_for: Any) -> None:
+    server = raw_server_for(b"this is not http\r\n\r\n")
+    with pytest.raises(NotifyUnreachable) as caught:
+        LiveChatApi(server.url, TOKEN).get_me()
+    assert_token_hidden(caught.value)

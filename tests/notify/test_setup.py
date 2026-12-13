@@ -24,7 +24,7 @@ import pytest
 
 from bull.Modules.foundation.files import LiveFiles
 from bull.Modules.foundation.mocks import MockLayouts
-from bull.Modules.notify import setup as setup_module
+from bull.Modules.notify import setup as notify_setup
 from bull.Modules.notify import store as store_module
 from bull.Modules.notify.Contracts import NotifyApp, NotifyError
 from bull.Modules.notify.mocks import MockAppDirectory, MockOutbox
@@ -155,7 +155,7 @@ class Env:
             "sleep": self.clock.sleep,
             "monotonic": self.clock.monotonic,
         }
-        return setup_module.NotifySetup(
+        return notify_setup.NotifySetup(
             self.store,
             api_for,
             self.outbox,
@@ -470,3 +470,64 @@ def test_test_message_does_not_confuse_a_sibling_folder_with_the_app(env: Env) -
     with pytest.raises(NotifyError) as caught:
         env.setup().test(sibling)
     assert "not inside a bull app" in caught.value.message
+
+
+def test_setup_with_a_token_containing_a_space_fails_and_writes_nothing(
+    env: Env,
+) -> None:
+    bad = "123456:SECRET abc"
+    env.api.pages = [[group_message()]]
+    with pytest.raises(NotifyError) as caught:
+        env.setup(bad + "\n").run()
+    assert bad not in message_of(caught.value)
+    assert "SECRET" not in message_of(caught.value)
+    assert bad not in env.shown()
+    assert "SECRET" not in env.shown()
+    assert env.nothing_written()
+
+
+def test_test_message_when_notify_json_is_missing_says_not_set_up(env: Env) -> None:
+    app = register_app(env)
+    env.store.write_token(TOKEN)
+    with pytest.raises(NotifyError) as caught:
+        env.setup().test(app)
+    assert "phone notifications aren't set up" in caught.value.message
+    assert env.api.sent == []
+    assert env.api.created == []
+
+
+def test_test_message_when_the_token_file_is_missing_says_not_set_up(env: Env) -> None:
+    app = register_app(env)
+    env.store.write_config(
+        NotifyConfig(bot="@bull_bot", chat=CHAT, owner=OWNER, topics=[])
+    )
+    with pytest.raises(NotifyError) as caught:
+        env.setup().test(app)
+    assert "phone notifications aren't set up" in caught.value.message
+    assert env.api.sent == []
+    assert env.api.created == []
+
+
+def test_test_message_to_a_deleted_topic_creates_a_new_one_once_and_sends_there(
+    env: Env,
+) -> None:
+    app = register_app(env)
+    configure(env, [Topic(app=str(app), thread=5)])
+    env.api.next_thread = 88
+    attempts: list[int | None] = []
+    real_send = env.api.send
+
+    def send(chat: int, thread: int | None, text: str) -> None:
+        attempts.append(thread)
+        if thread == 5:
+            raise NotifyError("Bad Request: message thread not found (400)")
+        real_send(chat, thread, text)
+
+    env.api.send = send  # type: ignore[method-assign]
+    env.setup().test(app)
+    assert env.api.created == [(CHAT, "pomodoro")]
+    assert attempts == [5, 88]
+    assert env.api.sent == [(CHAT, 88, "pomodoro — test message from bull")]
+    config = env.store.read_config()
+    assert config is not None
+    assert [(t.app, t.thread) for t in config.topics] == [(str(app), 88)]

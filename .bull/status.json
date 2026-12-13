@@ -910,7 +910,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 3,
           "files": [
             "telegram.py",
             "setup.py"
