@@ -127,3 +127,31 @@ def test_new_hooks_use_claude_code_command_shape(tmp_path: Path) -> None:
     for event in ("UserPromptSubmit", "PostToolUse", "Stop"):
         for group in hooks[event]:
             assert all(h["type"] == "command" for h in group["hooks"])
+
+
+def test_notification_permission_prompt_runs_bull_hook_notification(
+    tmp_path: Path,
+) -> None:
+    entries = _entries(tmp_path)
+    assert [(t, c) for e, t, c in entries if e == "Notification"] == [
+        ({"permission_prompt"}, "bull hook notification")
+    ]
+
+
+def test_pre_tool_use_on_ask_user_question_runs_notification(tmp_path: Path) -> None:
+    tools = _tools_for(_entries(tmp_path), "bull hook notification")
+    assert "AskUserQuestion" in tools
+
+
+def test_ask_user_question_pre_tool_use_does_not_run_other_pre_tool_hooks(
+    tmp_path: Path,
+) -> None:
+    entries = _entries(tmp_path)
+    others = [
+        c
+        for e, t, c in entries
+        if e == "PreToolUse"
+        and "AskUserQuestion" in t
+        and c != "bull hook notification"
+    ]
+    assert others == []
