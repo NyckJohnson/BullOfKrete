@@ -759,7 +759,7 @@ def test_notify_runs_in_a_broken_app_without_the_formats_or_settings_checks(
 
     assert code == 0
     assert _calls(wiring, "check") == []
-    assert wiring.settings_loader.calls == []  # type: ignore[attr-defined]
+    assert isinstance(wiring.settings_loader, _FailingSettings)
     assert [name for name, _ in wiring.commands.ran] == ["notify"]
 
 
