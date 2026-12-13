@@ -813,6 +813,7 @@ class _LiveWiring:
             self.files,
             sessions,
             StopNotices(
+                app.root,
                 LiveOutbox(self.layouts, self.files, self.clock),
                 store,
                 sessions,
