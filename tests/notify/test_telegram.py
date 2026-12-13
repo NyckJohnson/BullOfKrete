@@ -1,6 +1,344 @@
-"""Placeholder for `bull.Modules.notify.telegram`; the test-writer replaces it."""
+"""Tests for `bull.Modules.notify.telegram` (feature phone-notifications).
+
+The memo names `LiveChatApi(base_url, token)` and its methods; this file fixes their types:
+
+- `get_me() -> str`: the bot's `@name`.
+- `updates(offset: int | None) -> list[dict]`: the raw update objects.
+- `send(chat: int, thread: int | None, text: str) -> None`.
+- `create_topic(chat: int, name: str) -> int`: the new thread id.
+- `chat_member(chat: int, user: int) -> tuple[str, bool]`: status, can_manage_topics.
+- `compose_message(app: str, reason: str, detail: str) -> str`: the one message-text rule
+  (a module-level function in telegram.py that the relay reuses).
+
+Telegram is a local `http.server` on 127.0.0.1, passed as `base_url`. The fake accepts
+parameters as a query string, a form body or a JSON body.
+"""
 
 from __future__ import annotations
 
+import json
+import socket
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
-def test_placeholder() -> None: ...
+import pytest
+
+from bull.Modules.notify import telegram as telegram_module
+from bull.Modules.notify.Contracts import NotifyError, NotifyUnreachable
+
+TOKEN = "123456:SECRET-abcDEF_ghi"
+
+
+def LiveChatApi(*args: Any, **kwargs: Any) -> Any:
+    """Looked up lazily so this file loads while telegram.py is still a stub."""
+    return telegram_module.LiveChatApi(*args, **kwargs)
+
+
+def compose_message(app: str, reason: str, detail: str) -> str:
+    fn: Any = telegram_module.compose_message  # type: ignore[attr-defined]
+    result: str = fn(app, reason, detail)
+    return result
+
+
+class FakeTelegram:
+    """A local Bot API: scripted answers per method, every request recorded."""
+
+    def __init__(self) -> None:
+        self.requests: list[
+            tuple[str, str, dict[str, str]]
+        ] = []  # path, method, params
+        self.answers: dict[str, tuple[int, Any]] = {}
+        self.url = ""
+
+    def answer(self, method: str, status: int, body: Any) -> None:
+        self.answers[method] = (status, body)
+
+    def params(self, method: str) -> dict[str, str]:
+        found = [p for _path, m, p in self.requests if m == method]
+        assert found, f"no {method} request was made"
+        return found[-1]
+
+
+@pytest.fixture
+def telegram() -> Iterator[FakeTelegram]:
+    fake = FakeTelegram()
+
+    class Handler(BaseHTTPRequestHandler):
+        def _handle(self) -> None:
+            parts = urlsplit(self.path)
+            method = parts.path.rsplit("/", 1)[-1]
+            params = dict(parse_qsl(parts.query))
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b""
+            if raw:
+                text = raw.decode()
+                try:
+                    body = json.loads(text)
+                    if isinstance(body, dict):
+                        params.update({k: str(v) for k, v in body.items()})
+                except ValueError:
+                    params.update(dict(parse_qsl(text)))
+            fake.requests.append((parts.path, method, params))
+            status, payload = fake.answers.get(
+                method, (200, {"ok": True, "result": True})
+            )
+            data = (
+                payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+            )
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = _handle
+        do_POST = _handle
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    fake.url = f"http://127.0.0.1:{server.server_address[1]}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield fake
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def api(fake: FakeTelegram) -> Any:
+    return LiveChatApi(fake.url, TOKEN)
+
+
+def assert_token_hidden(exc: BaseException) -> None:
+    message = getattr(exc, "message", "")
+    fix = getattr(exc, "fix", "")
+    for text in (str(exc), repr(exc), message, fix):
+        assert TOKEN not in text
+        assert "SECRET" not in text
+
+
+def test_get_me_returns_the_bots_at_name(telegram: FakeTelegram) -> None:
+    telegram.answer(
+        "getMe",
+        200,
+        {"ok": True, "result": {"id": 1, "is_bot": True, "username": "bull_bot"}},
+    )
+    assert api(telegram).get_me() == "@bull_bot"
+    path = telegram.requests[0][0]
+    assert path.startswith(f"/bot{TOKEN}/")
+
+
+def test_updates_passes_the_offset_and_returns_the_updates(
+    telegram: FakeTelegram,
+) -> None:
+    updates = [{"update_id": 11, "message": {"text": "hi"}}, {"update_id": 12}]
+    telegram.answer("getUpdates", 200, {"ok": True, "result": updates})
+    assert api(telegram).updates(11) == updates
+    assert telegram.params("getUpdates")["offset"] == "11"
+
+
+def test_updates_without_an_offset_returns_the_updates(telegram: FakeTelegram) -> None:
+    telegram.answer("getUpdates", 200, {"ok": True, "result": [{"update_id": 3}]})
+    assert api(telegram).updates(None) == [{"update_id": 3}]
+
+
+def test_updates_returns_an_empty_list_when_there_are_none(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer("getUpdates", 200, {"ok": True, "result": []})
+    assert api(telegram).updates(5) == []
+
+
+def test_send_to_a_thread_passes_chat_thread_and_plain_text(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer("sendMessage", 200, {"ok": True, "result": {"message_id": 9}})
+    api(telegram).send(-1001234, 7, "pomodoro — stopped")
+    params = telegram.params("sendMessage")
+    assert params["chat_id"] == "-1001234"
+    assert params["message_thread_id"] == "7"
+    assert params["text"] == "pomodoro — stopped"
+    assert "parse_mode" not in params
+
+
+def test_send_without_a_thread_leaves_the_thread_out(telegram: FakeTelegram) -> None:
+    telegram.answer("sendMessage", 200, {"ok": True, "result": {"message_id": 9}})
+    api(telegram).send(-1001234, None, "bull is connected")
+    params = telegram.params("sendMessage")
+    assert params["chat_id"] == "-1001234"
+    assert params["text"] == "bull is connected"
+    assert "message_thread_id" not in params
+
+
+def test_create_topic_returns_the_thread_id(telegram: FakeTelegram) -> None:
+    telegram.answer(
+        "createForumTopic",
+        200,
+        {"ok": True, "result": {"message_thread_id": 42, "name": "pomodoro"}},
+    )
+    assert api(telegram).create_topic(-1001234, "pomodoro") == 42
+    params = telegram.params("createForumTopic")
+    assert params["chat_id"] == "-1001234"
+    assert params["name"] == "pomodoro"
+
+
+def test_chat_member_returns_status_and_topic_right(telegram: FakeTelegram) -> None:
+    telegram.answer(
+        "getChatMember",
+        200,
+        {
+            "ok": True,
+            "result": {"status": "administrator", "can_manage_topics": True},
+        },
+    )
+    assert api(telegram).chat_member(-1001234, 99) == ("administrator", True)
+    params = telegram.params("getChatMember")
+    assert params["chat_id"] == "-1001234"
+    assert params["user_id"] == "99"
+
+
+def test_chat_member_admin_without_topic_right(telegram: FakeTelegram) -> None:
+    telegram.answer(
+        "getChatMember",
+        200,
+        {
+            "ok": True,
+            "result": {"status": "administrator", "can_manage_topics": False},
+        },
+    )
+    assert api(telegram).chat_member(-1001234, 99) == ("administrator", False)
+
+
+def test_chat_member_plain_member_cannot_manage_topics(telegram: FakeTelegram) -> None:
+    telegram.answer("getChatMember", 200, {"ok": True, "result": {"status": "member"}})
+    assert api(telegram).chat_member(-1001234, 99) == ("member", False)
+
+
+def test_ok_false_raises_notify_error_with_description_and_code(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer(
+        "sendMessage",
+        400,
+        {
+            "ok": False,
+            "error_code": 400,
+            "description": "Bad Request: message thread not found",
+        },
+    )
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).send(-1001234, 7, "hello")
+    assert "Bad Request: message thread not found" in caught.value.message
+    assert "400" in caught.value.message
+    assert not isinstance(caught.value, NotifyUnreachable)
+    assert_token_hidden(caught.value)
+
+
+def test_ok_false_with_http_200_still_raises_notify_error(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer(
+        "createForumTopic",
+        200,
+        {"ok": False, "error_code": 403, "description": "Forbidden: not enough rights"},
+    )
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).create_topic(-1001234, "pomodoro")
+    assert "Forbidden: not enough rights" in caught.value.message
+    assert "403" in caught.value.message
+
+
+def test_a_refused_token_says_so_and_names_the_fix(telegram: FakeTelegram) -> None:
+    telegram.answer(
+        "getMe",
+        401,
+        {"ok": False, "error_code": 401, "description": "Unauthorized"},
+    )
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).get_me()
+    assert "the bot token was refused" in caught.value.message
+    assert caught.value.fix == "run `bull notify setup` again"
+    assert not isinstance(caught.value, NotifyUnreachable)
+    assert_token_hidden(caught.value)
+
+
+def test_a_refused_token_is_reported_for_every_method(telegram: FakeTelegram) -> None:
+    body = {"ok": False, "error_code": 401, "description": "Unauthorized"}
+    telegram.answer("sendMessage", 401, body)
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).send(-1, None, "x")
+    assert "the bot token was refused" in caught.value.message
+
+
+def test_a_server_error_is_unreachable(telegram: FakeTelegram) -> None:
+    telegram.answer("getMe", 502, b"<html>Bad Gateway</html>")
+    with pytest.raises(NotifyUnreachable) as caught:
+        api(telegram).get_me()
+    assert_token_hidden(caught.value)
+
+
+def test_a_500_with_a_telegram_body_is_unreachable(telegram: FakeTelegram) -> None:
+    telegram.answer(
+        "sendMessage",
+        500,
+        {"ok": False, "error_code": 500, "description": "Internal Server Error"},
+    )
+    with pytest.raises(NotifyUnreachable):
+        api(telegram).send(-1, None, "x")
+
+
+def test_no_connection_is_unreachable_and_hides_the_token() -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    # The probe socket is closed, so nothing listens on the port.
+    with pytest.raises(NotifyUnreachable) as caught:
+        LiveChatApi(f"http://127.0.0.1:{port}", TOKEN).get_me()
+    assert_token_hidden(caught.value)
+
+
+def test_errors_never_show_the_token_even_with_it_in_the_url(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer(
+        "getUpdates",
+        409,
+        {"ok": False, "error_code": 409, "description": "Conflict: terminated"},
+    )
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).updates(1)
+    assert_token_hidden(caught.value)
+
+
+def test_message_text_is_app_dash_reason_for_an_empty_detail() -> None:
+    assert compose_message("pomodoro", "needs you at the Mac", "") == (
+        "pomodoro — needs you at the Mac"
+    )
+
+
+def test_message_text_adds_a_blank_line_and_the_detail() -> None:
+    text = compose_message("pomodoro", "asks: approve the memo", "Approve it?")
+    assert text == "pomodoro — asks: approve the memo\n\nApprove it?"
+
+
+def test_a_detail_of_exactly_3000_characters_is_kept_whole() -> None:
+    detail = "x" * 3000
+    assert compose_message("a", "r", detail) == f"a — r\n\n{detail}"
+
+
+def test_a_longer_detail_keeps_its_last_3000_characters_after_an_ellipsis() -> None:
+    detail = "".join(chr(97 + i % 26) for i in range(4000))
+    text = compose_message("a", "r", detail)
+    head, _, kept = text.partition("\n\n")
+    assert head == "a — r"
+    assert kept.startswith("…")
+    assert kept.endswith(detail[-2990:])
+    assert 3000 <= len(kept) <= 3001
+    assert detail[:100] not in kept
