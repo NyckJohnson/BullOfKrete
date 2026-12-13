@@ -1877,12 +1877,12 @@ def test_a_night_that_found_nothing_to_do_still_adds_its_notice(rig: Rig) -> Non
     assert len(outbox.notices) == 1
 
 
-def test_a_skipped_night_still_adds_its_notice(rig: Rig) -> None:
+def test_a_missing_app_folder_writes_no_record_and_adds_no_notice(rig: Rig) -> None:
     gone = rig.make_app("gone", exists=False)
     outbox = MockOutbox()
     notifying_night(rig, outbox)
     assert rig.night.run([gone])[0].outcome is NightOutcome.SKIPPED
-    assert [n.app for _, n in outbox.notices] == [gone]
+    assert outbox.notices == []
 
 
 def test_a_missed_night_still_adds_its_notice(rig: Rig) -> None:
