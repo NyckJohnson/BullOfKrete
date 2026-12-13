@@ -956,7 +956,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -989,14 +989,14 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "worktree.py",
             "runner.py"
           ],
           "kind": "code",
           "number": 4,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
