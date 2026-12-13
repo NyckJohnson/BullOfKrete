@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import Protocol
 
 from bull.Modules.foundation.Contracts import BullError, Clock, Runner
-from bull.Modules.notify.Contracts import AppDirectory, NotifyApp
+from bull.Modules.notify.Contracts import (
+    AppDirectory,
+    NotifyApp,
+    NotifyError,
+    NotifyUnreachable,
+)
 from bull.Modules.notify.store import NotifyConfig, NotifyStore
 from bull.Modules.status.Contracts import Activity
 
@@ -24,12 +29,26 @@ _NOT_REGISTERED = "this topic's app isn't registered any more"
 _SHELL = "text starting with ! is a shell command: not allowed"
 _ONLY = "only plain text, /clear, /bull:resume and /bull:status"
 _NO_APPS = "no apps registered"
+_MAIN = "the main thread"
 
 
 class _Sender(Protocol):
     """The part of the chat API the replies need: sending an answer."""
 
     def send(self, chat: int, thread: int | None, text: str) -> None: ...
+
+
+class AnswerFailed(NotifyError):
+    """An answer to the owner couldn't be sent; `where` names the app (or "the main thread").
+
+    Wraps the chat API's `NotifyError` (kept as `error`), so the relay can name the app in its
+    one stderr line. `NotifyUnreachable` is never wrapped.
+    """
+
+    def __init__(self, where: str, error: NotifyError) -> None:
+        super().__init__(error.message, error.fix)
+        self.where = where
+        self.error = error
 
 
 @dataclass(frozen=True)
@@ -45,9 +64,11 @@ class _Held:
 class Replies:
     """Answers the owner's messages and types allowed replies into idle tmux sessions.
 
-    Answers go out through `api.send` (so it may raise the chat API's `NotifyError` or
-    `NotifyUnreachable`). A reply is typed at most once per idle period: after typing, the app
-    counts as busy until its session's `activity_since` is later than the typing time.
+    Answers go out through `api.send`: `NotifyUnreachable` propagates as is; any other
+    `NotifyError` is raised as `AnswerFailed`, naming the app. A new reply goes behind the
+    app's held ones. A reply is typed at most once per idle period: after typing, the app counts
+    as busy until its session's `activity_since` is later than the typing time (or than the
+    `activity_since` seen at typing, whichever is later).
     """
 
     def __init__(
@@ -103,53 +124,67 @@ class Replies:
             self._held.remove(held)
             failure = self._type(app, held.text)
             if failure is not None:
-                self._api.send(config.chat, held.thread, failure)
+                self._answer(config, held.thread, held.name, failure)
 
     def _main_thread(self, config: NotifyConfig, text: str) -> None:
         command = _drop_bot(text.strip(), config.bot)
         if command != "/status":
-            self._api.send(config.chat, None, _MAIN_ONLY)
+            self._answer(config, None, _MAIN, _MAIN_ONLY)
             return
         apps = self._directory.apps()
         if not apps:
-            self._api.send(config.chat, None, _NO_APPS)
+            self._answer(config, None, _MAIN, _NO_APPS)
             return
         lines = [self._directory.summary(app.path) for app in apps]
-        self._api.send(config.chat, None, "\n".join(lines))
+        self._answer(config, None, _MAIN, "\n".join(lines))
 
     def _topic(self, config: NotifyConfig, thread: int, text: str) -> None:
         app = self._topic_app(config, thread)
         if app is None:
-            self._api.send(config.chat, thread, _NOT_REGISTERED)
+            self._answer(config, thread, f"topic {thread}", _NOT_REGISTERED)
             return
         text = text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
         stripped = text.strip()
         if stripped.startswith("!"):
-            self._api.send(config.chat, thread, _SHELL)
+            self._answer(config, thread, app.name, _SHELL)
             return
         if stripped.startswith("/"):
             command = _drop_bot(stripped, config.bot)
             if command not in _ALLOWED_COMMANDS:
-                self._api.send(config.chat, thread, _ONLY)
+                self._answer(config, thread, app.name, _ONLY)
                 return
             text = command
         if not app.running:
-            self._api.send(
-                config.chat,
+            self._answer(
+                config,
                 thread,
+                app.name,
                 f"{app.name} isn't running in tmux: open it with `bull open --tmux`",
             )
             return
-        if not self._idle(app.path):
+        waiting = any(held.app == app.path for held in self._held)
+        if waiting or not self._idle(app.path):
             self._held.append(_Held(app.path, app.name, thread, text))
-            self._api.send(
-                config.chat,
+            self._answer(
+                config,
                 thread,
+                app.name,
                 f"queued: {app.name} is busy; it goes in when {app.name} is idle",
             )
             return
         failure = self._type(app, text)
-        self._api.send(config.chat, thread, failure or f"sent to {app.name}")
+        self._answer(config, thread, app.name, failure or f"sent to {app.name}")
+
+    def _answer(
+        self, config: NotifyConfig, thread: int | None, where: str, text: str
+    ) -> None:
+        """Sends one answer; a chat error other than `NotifyUnreachable` → `AnswerFailed`."""
+        try:
+            self._api.send(config.chat, thread, text)
+        except NotifyUnreachable:
+            raise
+        except NotifyError as exc:
+            raise AnswerFailed(where, exc) from exc
 
     def _topic_app(self, config: NotifyConfig, thread: int) -> NotifyApp | None:
         """The registered app whose topic is `thread`, or None."""
@@ -185,7 +220,10 @@ class Replies:
                     f"exit {result.returncode}"
                 )
                 return f"couldn't type into {app.name}: {message}"
-        self._typed_at[app.path] = self._clock.now()
+        # The session's clock may run ahead of ours: the idle period seen now must end too.
+        typed = self._clock.now()
+        since = self._directory.session(app.path).activity_since
+        self._typed_at[app.path] = max(typed, since) if since is not None else typed
         return None
 
 

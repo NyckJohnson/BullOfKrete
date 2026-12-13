@@ -19,12 +19,14 @@ from bull.Modules.notify.Contracts import (
     NotifyUnreachable,
     Outbox,
 )
-from bull.Modules.notify.replies import Replies
+from bull.Modules.notify.replies import AnswerFailed, Replies
 from bull.Modules.notify.store import NotifyConfig, NotifyStore, Topic
 from bull.Modules.notify.telegram import LiveChatApi, compose_message
 
 _BACKOFF = (5, 10, 20, 40, 60)  # seconds; the last one repeats
 _THREAD_GONE = "message thread not found"
+# The exact message telegram.py raises for a 401; the only chat error that stops the relay.
+_TOKEN_REFUSED = "the bot token was refused"
 _SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 
@@ -38,8 +40,9 @@ class _Interrupted(BaseException):
 class Relay:
     """The foreground relay loop: sends pending notices and handles the owner's replies.
 
-    `pid_file` is relay.pid (default `<user data dir>/notify/relay.pid`); `sleep(seconds)` is the
-    wait before a retry (default `time.sleep`).
+    `pid_file` is relay.pid (`<user data dir>/notify/relay.pid`, which the caller passes: the
+    relay has no `Layouts`; leaving it out raises `ValueError`); `sleep(seconds)` is the wait
+    before a retry (default `time.sleep`).
     """
 
     def __init__(
@@ -64,9 +67,9 @@ class Relay:
         self._clock = clock
         self._out = out
         self._err = err
-        self._pid_file = pid_file or (
-            store._layouts.user_data_dir() / "notify" / "relay.pid"
-        )
+        if pid_file is None:
+            raise ValueError("Relay needs pid_file (the path of relay.pid)")
+        self._pid_file = pid_file
         self._sleep = sleep or time.sleep
         self._replies = Replies(store, api, directory, runner, clock)
         self._offset: int | None = None
@@ -94,12 +97,17 @@ class Relay:
         """One pass: send the outbox, poll updates once and handle them, type held replies.
 
         `NotifyUnreachable` is caught: one retry line, then a wait of 5, 10, 20, 40, then 60 s
-        (reset by a pass that works). Any other `NotifyError` (a refused token) propagates.
+        (reset by a pass that works). "the bot token was refused" propagates. Any other
+        `NotifyError` prints one line on `err` naming the app and Telegram's reason: the notice
+        is removed from the outbox, or the answer to a reply dropped, and the pass goes on.
         """
         try:
             self._send_pending()
             self._poll()
-            self._replies.type_held()
+            try:
+                self._replies.type_held()
+            except AnswerFailed as exc:
+                self._answer_failed(exc)
         except NotifyUnreachable:
             wait = _BACKOFF[min(self._failures, len(_BACKOFF) - 1)]
             self._failures += 1
@@ -136,7 +144,7 @@ class Relay:
     def run(self) -> int:
         """Starts, then runs passes until stopped (SIGINT, SIGTERM or `stop()`).
 
-        Returns 0 when stopped, 1 when a pass raised `NotifyError` (printed to `err`).
+        Returns 0 when stopped, 1 when "the bot token was refused" (printed to `err`).
         Raises `NotifyError` from `start()`. The signal handlers are restored on return, and
         relay.pid is removed on every way out.
         """
@@ -170,7 +178,16 @@ class Relay:
     def _send_pending(self) -> None:
         """Sends each pending notice, oldest first, and removes it once sent."""
         for notice_id, notice in self._outbox.pending():
-            self._send_notice(notice)
+            try:
+                self._send_notice(notice)
+            except NotifyUnreachable:
+                raise
+            except NotifyError as exc:
+                if _refused(exc):
+                    raise
+                self._report(f"couldn't send {notice.app.name}'s notice: {exc.message}")
+            # A signal between the send and this removal sends the notice again on the next
+            # start (at-least-once delivery).
             self._outbox.remove(notice_id)
 
     def _send_notice(self, notice: Notice) -> None:
@@ -190,7 +207,7 @@ class Relay:
         except NotifyUnreachable:
             raise
         except NotifyError as exc:
-            if _THREAD_GONE not in exc.message:
+            if _refused(exc) or _THREAD_GONE not in exc.message:
                 raise
             thread = self._new_topic(self._config(), notice.app)
             self._api.send(config.chat, thread, text)
@@ -214,7 +231,19 @@ class Relay:
             if isinstance(update_id, int) and not isinstance(update_id, bool):
                 # Advance first, so an update is never handled (or typed) twice.
                 self._offset = max(self._offset or 0, update_id + 1)
-            self._replies.handle(update)
+            try:
+                self._replies.handle(update)
+            except AnswerFailed as exc:
+                self._answer_failed(exc)
+
+    def _answer_failed(self, exc: AnswerFailed) -> None:
+        """A refused token stops the relay; any other failed answer is dropped with one line."""
+        if _refused(exc.error):
+            raise exc.error
+        self._report(f"couldn't answer a reply in {exc.where}: {exc.message}")
+
+    def _report(self, line: str) -> None:
+        print(line, file=self._err, flush=True)
 
     def _config(self) -> NotifyConfig:
         config = self._store.read_config()
@@ -238,3 +267,8 @@ class Relay:
         if text == str(os.getpid()):
             with contextlib.suppress(FileNotFoundError):
                 self._pid_file.unlink()
+
+
+def _refused(exc: NotifyError) -> bool:
+    """True for the chat API's "the bot token was refused" (the error that stops the relay)."""
+    return exc.message == _TOKEN_REFUSED
