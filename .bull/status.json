@@ -1036,7 +1036,7 @@
         "not_in_spec": 0,
         "time": "2026-12-13T04:11:11.270988Z"
       },
-      "state": "in_progress",
+      "state": "done",
       "units": [
         {
           "attempts": 1,
