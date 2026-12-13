@@ -15,7 +15,10 @@ _PATH_FIELDS = ("file_path", "path", "notebook_path")
 _BLOCK_EXIT = 2
 # Kinds that never block: on UserPromptSubmit stdout would join the conversation, and on
 # Stop exit 2 would keep the session working, so both print only to stderr and exit 0.
-_NEVER_BLOCK = frozenset({HookKind.HUMAN_REPLY, HookKind.STOP})
+# A notification only reports a prompt that is about to wait; it must let the prompt go ahead.
+_NEVER_BLOCK = frozenset({HookKind.HUMAN_REPLY, HookKind.STOP, HookKind.NOTIFICATION})
+_ASK_TOOL = "AskUserQuestion"
+_ASK_FOOTER = "answer it at the Mac"
 
 
 def parse_hook(kind: HookKind, raw: str) -> HookEvent:
@@ -23,7 +26,9 @@ def parse_hook(kind: HookKind, raw: str) -> HookEvent:
 
     Unreadable input (malformed JSON, or not a JSON object) gives an event with cwd `.`
     and no other fields, which the hooks module allows. HUMAN_REPLY and STOP read only the
-    cwd and the top-level `prompt` (UserPromptSubmit's submitted text).
+    cwd and the top-level `prompt` (UserPromptSubmit's submitted text); STOP also carries the
+    session's last assistant message. NOTIFICATION reads the cwd and a `message`: the
+    Notification's own, or an AskUserQuestion call's questions and options.
     """
     data = _object(raw)
     if data is None:
@@ -38,6 +43,11 @@ def parse_hook(kind: HookKind, raw: str) -> HookEvent:
         )
     cwd = Path(_string(data.get("cwd")) or ".")
     if kind in _NEVER_BLOCK:
+        message: str | None = None
+        if kind is HookKind.STOP:
+            message = _stop_message(data)
+        elif kind is HookKind.NOTIFICATION:
+            message = _notification_message(data)
         return HookEvent(
             kind=kind,
             cwd=cwd,
@@ -46,6 +56,7 @@ def parse_hook(kind: HookKind, raw: str) -> HookEvent:
             prompt=_string(data.get("prompt")),
             command=None,
             paths=(),
+            message=message,
         )
     tool_input = data.get("tool_input")
     fields = tool_input if isinstance(tool_input, dict) else {}
@@ -71,7 +82,8 @@ def hook_output(kind: HookKind, decision: HookDecision) -> HookOutput:
     Block → exit 2 with the message on stderr (Claude Code shows it to the model);
     allow → exit 0; session start prints the message on stdout (added to the model's
     context), every other kind prints it on stderr (a warning such as unknown usage).
-    HUMAN_REPLY and STOP never block: exit 0 with any message on stderr, whatever the decision.
+    HUMAN_REPLY, STOP and NOTIFICATION never block: exit 0 with any message on stderr,
+    whatever the decision.
     """
     if kind in _NEVER_BLOCK:
         return HookOutput(stdout="", stderr=decision.message, exit_code=0)
@@ -80,6 +92,77 @@ def hook_output(kind: HookKind, decision: HookDecision) -> HookOutput:
     if kind is HookKind.SESSION_START:
         return HookOutput(stdout=decision.message, stderr="", exit_code=0)
     return HookOutput(stdout="", stderr=decision.message, exit_code=0)
+
+
+def _stop_message(data: dict[str, object]) -> str | None:
+    """`last_assistant_message` when a string, else the transcript's last assistant text."""
+    field = data.get("last_assistant_message")
+    if isinstance(field, str):
+        return field
+    path = _string(data.get("transcript_path"))
+    return _last_assistant_text(Path(path)) if path else None
+
+
+def _last_assistant_text(path: Path) -> str | None:
+    """The text of the last assistant entry (with text) in a JSONL transcript.
+
+    Never raises: an unreadable file, a folder or a file with no such entry gives None, and
+    lines that aren't JSON objects are skipped.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        entry = _object(line)
+        if entry is None or entry.get("type") != "assistant":
+            continue
+        text = _entry_text(entry.get("message"))
+        if text:
+            return text
+    return None
+
+
+def _entry_text(message: object) -> str | None:
+    """A transcript message's text: a string content, or its text blocks joined by newlines."""
+    if not isinstance(message, dict):
+        return None
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return None
+    texts = [
+        text
+        for block in content
+        if isinstance(block, dict)
+        and block.get("type") == "text"
+        and isinstance(text := block.get("text"), str)
+        and text
+    ]
+    return "\n".join(texts) if texts else None
+
+
+def _notification_message(data: dict[str, object]) -> str | None:
+    """A Notification's `message`, or an AskUserQuestion call's questions and option labels."""
+    if data.get("tool_name") != _ASK_TOOL:
+        return _string(data.get("message"))
+    tool_input = data.get("tool_input")
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    lines: list[str] = []
+    for question in questions if isinstance(questions, list) else []:
+        if not isinstance(question, dict):
+            continue
+        text = _string(question.get("question"))
+        if text:
+            lines.append(text)
+        options = question.get("options")
+        for option in options if isinstance(options, list) else []:
+            label = _string(option.get("label")) if isinstance(option, dict) else None
+            if label:
+                lines.append(f"  - {label}")
+    lines.append(_ASK_FOOTER)
+    return "\n".join(lines)
 
 
 def parse_statusline(raw: str, now: datetime) -> StatusLineInput:
@@ -160,7 +243,7 @@ def _time(value: object) -> datetime | None:
 def _object(raw: str) -> dict[str, object] | None:
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
