@@ -4095,6 +4095,8 @@ the `python_service` stack.)
     "not inside a bull app"), creating the topic as the relay does; works without a relay.
   - `bull notify status` *json*: `{configured: bool, bot: str|null, chat: int|null, relay:
     {pid: int}|null, outbox: int, topics: int}`; the text form says the same in four lines.
+    `outbox` counts what the outbox's `pending` returns, so a notice file that doesn't parse is
+    moved aside there too (the token is never read).
   - Relay (relay.py, `bull notify relay`): not set up → `NotifyError` "phone notifications aren't
     set up", fix "run `bull notify setup`". Another relay runs → "a relay is already running (pid
     <n>)". Else writes relay.pid, prints "relay running; Ctrl-C stops", and loops:
