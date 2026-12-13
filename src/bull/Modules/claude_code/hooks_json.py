@@ -11,6 +11,8 @@ _PRE_TOOL_USE: tuple[tuple[tuple[str, ...], str], ...] = (
     (("Bash",), "before-shell"),
     (("Edit", "Write", "MultiEdit", "NotebookEdit"), "before-edit"),
     (("Read", "Grep", "Glob"), "before-read"),
+    # A question prompt is about to wait for the human: notify their phone.
+    (("AskUserQuestion",), "notification"),
 )
 
 
@@ -34,5 +36,9 @@ def hooks_json() -> str:
             {"matcher": "AskUserQuestion", "hooks": [_command("human-reply")]}
         ],
         "Stop": [{"hooks": [_command("stop")]}],
+        # A permission prompt waits for the human: notify their phone.
+        "Notification": [
+            {"matcher": "permission_prompt", "hooks": [_command("notification")]}
+        ],
     }
     return json.dumps({"hooks": table}, indent=2) + "\n"

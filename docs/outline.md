@@ -4961,11 +4961,16 @@ the `python_service` stack.)
     `permission_prompt` → `bull hook notification`, and PreToolUse on `AskUserQuestion` →
     `bull hook notification` (a choice prompt is about to wait). parse_hook for STOP: `message` =
     the Stop JSON's `last_assistant_message` when it is a string, else the text of the last
-    assistant entry in the JSONL file at `transcript_path` (unreadable or none → None). For
+    assistant entry that has text in the JSONL file at `transcript_path` (entries with no text,
+    e.g. tool use only, are skipped; unreadable or none → None). For
     NOTIFICATION: from Notification, `message`; from PreToolUse on `AskUserQuestion`, each
     question of `tool_input.questions` on its own line with its options' labels after it
     ("  - <label>"), then "answer it at the Mac". hook_output for NOTIFICATION: always exit 0,
     nothing on stdout, any message on stderr (as STOP), so the prompt goes ahead.
+    (Coverage triage; auto-approved, defensive) A transcript entry whose `message` is not an
+    object, or whose `content` is neither a string nor a list, is skipped; an AskUserQuestion
+    `questions` item that isn't an object is skipped (the others and the last line still come);
+    JSON nested too deeply to parse (hook input or a transcript line) counts as malformed.
   - parse_statusline: reads `cwd` (or `workspace.current_dir`) and the rate-limit fields (5-hour and
     7-day used percentage and reset time) when present → UsageSample; absent → usage None. The
     fields are `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and
@@ -5841,3 +5846,5 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-12: feature phone-notifications, notify coverage — human decided: `Relay`'s `pid_file` becomes a required argument and its `ValueError` guard is removed (cli always passes `<user data dir>/notify/relay.pid`). No contract change (the constructor is internal).
 - 2026-12-12: feature phone-notifications, hooks unit 3 — orchestrator: the build gate type-checks the whole package, so unit 3 adds placeholder `StopNotices.stopped`/`at_the_mac` (raising NotImplementedError; unit 4 implements them) and the one `notices=StopNotices(LiveOutbox(...), store, sessions, clock, os.environ)` argument in cli's wiring.py ahead of cli's unit 2, which tests it. No spec or contract change.
 - 2026-12-12: feature phone-notifications, hooks unit 4 — orchestrator: `StopNotices` takes the app root as its first argument (`Notice.app`; the stores expose no path and `event.cwd` may be a subfolder); cli's wiring passes `app.root`. Internal construction only; no contract change.
+- 2026-12-12: feature phone-notifications, claude_code coverage — auto-approved (defensive): a transcript entry with a non-object `message` or a `content` that is neither string nor list is skipped; a non-object AskUserQuestion question is skipped; too-deeply-nested JSON counts as malformed. Reviewer confirmed the five rules.
+- 2026-12-12: feature phone-notifications, claude_code coverage — human decided: the STOP notice's message from the transcript is the last assistant entry that has text; text-less entries (tool use only) are skipped (rejected: strict last entry, which gives an empty detail when a turn ends on a tool call).
