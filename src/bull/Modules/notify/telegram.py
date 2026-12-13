@@ -171,5 +171,5 @@ class LiveChatApi:
     def _redact(self, text: str) -> str:
         """`text` with the token hidden (`bot<token>` shown as `bot…`)."""
         if not self._token:
-            return text
+            return text  # coverage-exempt: _call refuses an empty token first
         return text.replace(f"bot{self._token}", "bot…").replace(self._token, "…")
