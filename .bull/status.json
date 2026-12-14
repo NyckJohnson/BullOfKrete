@@ -887,7 +887,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -910,24 +910,24 @@
           "state": "done"
         },
         {
-          "attempts": 3,
+          "attempts": 1,
           "files": [
             "telegram.py",
             "setup.py"
           ],
           "kind": "code",
           "number": 3,
-          "state": "done"
+          "state": "pending"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "relay.py",
             "replies.py"
           ],
           "kind": "code",
           "number": 4,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,

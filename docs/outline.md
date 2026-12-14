@@ -403,7 +403,8 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     notify setup` and gives the bot token on stdin; the stand-in answers `getMe` with the bot's
     name and, on `getUpdates`, a message from Dana's account (id 42) in a supergroup with topics
     (chat -100, `is_forum` true) where the bot is an admin allowed to manage topics. The setup
-    prints the bot, the group and the owner, and the stand-in receives "bull is connected" in the
+    shows Dana as the owner with the group and asks "use these? [y/N]"; Dana answers `y` on
+    stdin. The setup prints the bot, the group and the owner, and the stand-in receives "bull is connected" in the
     group's main thread. `bull notify status --json` shows `configured` true, `relay` null and
     `outbox` 0. Without a relay, `bull hook stop` sends nothing and the outbox stays empty. The test
     starts `bull notify relay` in the background (it prints "relay running; Ctrl-C stops") and a
@@ -415,6 +416,8 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     shows "approved", and the topic gets "sent to tally". Ends when the test sends the relay
     SIGINT: it exits 0, and `bull notify status --json` shows `relay` null again.
     - Failure path: the same text from another account (id 7) gets no answer and types nothing.
+    - Replies "-1 apples" and "done;" are typed into the pane exactly as written (a leading `-`,
+      a trailing `;`), each answered "sent to tally".
     - Failure path: `/compact` in the topic is refused: "only plain text, /clear, /bull:resume
       and /bull:status"; so is `!ls` ("text starting with ! is a shell command: not allowed").
     - Failure path: after `bull hook human-reply` (the session is working), Dana's "yes" gets
@@ -437,6 +440,8 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     - Failure path: at setup, the stand-in refuses the token (401) → "the bot token was refused",
       and nothing is written; `bull notify relay` before any setup → "phone notifications aren't
       set up", fix "run `bull notify setup`".
+    - Failure path: at setup, Dana answers `n` to "use these?" → "setup cancelled; nothing
+      written", exit 1, and no notify.json or token file exists.
     - Skips the tmux parts when tmux isn't installed.
 
 ## Screens and navigation
@@ -4085,7 +4090,11 @@ the `python_service` stack.)
        then run `bull notify setup` again", nothing written. `chat_member` for the bot isn't an
        administrator with `can_manage_topics` → "make `@<bot>` an admin allowed to manage topics",
        nothing written.
-    3. The sender of that message becomes the owner. Writes the token file (0600) and notify.json
+    3. The sender of that message is proposed as the owner: prints "owner: <name> (id <n>), group:
+       <title>" and asks "use these? [y/N]" (read from the terminal when stdin is one, else the
+       next line of stdin). Anything but `y` or `yes` (any case), or no answer → "setup cancelled;
+       nothing written", exit 1; the updates read are still confirmed, so the next setup waits for
+       a new message. On yes, the sender becomes the owner. Writes the token file (0600) and notify.json
        (bot, chat, owner; topics kept when the chat is the same as before, else empty), sends "bull
        is connected" to the group's main thread, and prints the bot, the group's title and the
        owner's name. Updates read during setup are confirmed (the next offset), so the relay never
@@ -4126,9 +4135,13 @@ the `python_service` stack.)
       text, /clear, /bull:resume and /bull:status". Newlines become spaces.
     - Delivery: the app's tmux session not running → "<app> isn't running in tmux: open it with
       `bull open --tmux`". Idle (session activity `idle`, and no reply typed since that
-      `activity_since`) → typed now: `tmux send-keys -t =<session>: -l <text>`, then `Enter`;
-      answer "sent to <app>". Otherwise (working, or activity unknown) → held, in order, answer
-      "queued: <app> is busy; it goes in when <app> is idle". The relay types at most one reply per
+      `activity_since`) → typed now: `tmux send-keys -t =<session>: -l -- <text>`, then `Enter`;
+      answer "sent to <app>". The `--` keeps text starting with `-` from being read as tmux
+      options; a trailing `;` is passed as `\;` (tmux reads a final `;` as a command separator and
+      would drop it; the escaped form types the text unchanged). Otherwise (working, or activity
+      unknown) → held, in order, answer "queued: <app> is busy; it goes in when <app> is idle". A
+      held reply typed later is answered the same way, in its own thread: "sent to <app>", or the
+      tmux failure below. The relay types at most one reply per
       idle period: after typing, the app counts as busy until `activity_since` is later than the
       typing time. A tmux command failing → "couldn't type into <app>: <tmux's message>".
   - A permission or choice prompt leaves the session `working` (no Stop has come), so a reply
@@ -5853,3 +5866,7 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-12: feature phone-notifications, claude_code coverage — auto-approved (defensive): a transcript entry with a non-object `message` or a `content` that is neither string nor list is skipped; a non-object AskUserQuestion question is skipped; too-deeply-nested JSON counts as malformed. Reviewer confirmed the five rules.
 - 2026-12-12: feature phone-notifications, claude_code coverage — human decided: the STOP notice's message from the transcript is the last assistant entry that has text; text-less entries (tool use only) are skipped (rejected: strict last entry, which gives an empty detail when a turn ends on a tool call).
 - 2026-12-12: feature phone-notifications, cli unit 2 review — auto-approved (defensive): the AppDirectory summary of an app folder that isn't a git repo works out its next step with no branch known, instead of "can't read status". Reviewer confirmed the five rules.
+- 2026-12-13: feature phone-notifications, verify — journey 22 found that a held reply typed later got no "sent to <app>" answer; notify's Replies spec now says so explicitly (it was already in journey 22). Review finding: text starting with `-` was read by tmux as options → `send-keys -l --`. No human decision needed (both follow the approved spec).
+- 2026-12-13: feature phone-notifications, verify review — human decided: a reply ending in `;` is typed unchanged by passing the final `;` as `\;` (checked against tmux 2026-12-13), not refused. Journey 22 gains a reply case for `-` and `;`.
+- 2026-12-13: feature phone-notifications, verify review — human decided: notify.json, the outbox and relay.pid keep the default file permissions (only the token file is 0600); a single-user Mac is assumed.
+- 2026-12-13: feature phone-notifications, verify review — human decided: `bull notify setup` shows the proposed owner and group and asks "use these? [y/N]" before writing anything, so whoever writes first in a group can't silently become the owner. Journey 22 answers `y`, and gains a cancel failure path.
