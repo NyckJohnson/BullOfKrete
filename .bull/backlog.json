@@ -6,7 +6,7 @@
       "brief": "docs/features/phone-notifications.md",
       "description": "Send pipeline updates to the user's phone when a session stops (waiting for the human, blocked,\npaused with reset time, finished), naming the app and the reason, from the agent's Stop and\nNotification hooks. Replies: plain text, `/clear`, `/bull:resume` or `/bull:status` only, typed into\nthe app's tmux session by a relay on the Mac. Security: outbound polling only, owner's account only,\ninput only while the session is idle. bull's first network service. Shares the waiting state and\ntmux sessions with the GUI. Details: `docs/gui.md` \u00a7 Related. Open: channel (Telegram bot preferred,\nemail the alternative); whether finished long steps also notify.",
       "slug": "phone-notifications",
-      "state": "active",
+      "state": "accepted",
       "title": "Phone notifications"
     },
     {
