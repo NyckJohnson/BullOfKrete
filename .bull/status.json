@@ -19,7 +19,7 @@
       "ui-approved"
     ],
     "slug": "phone-notifications",
-    "stage": 5
+    "stage": 6
   },
   "format": 1,
   "kind": "app",
@@ -1693,7 +1693,31 @@
   ],
   "parked": null,
   "pause": null,
-  "plan": null,
+  "plan": {
+    "items": [
+      {
+        "done": false,
+        "name": "mocks-check"
+      },
+      {
+        "done": false,
+        "name": "j22-phone-notifications"
+      },
+      {
+        "done": false,
+        "name": "app-review"
+      },
+      {
+        "done": false,
+        "name": "fixes"
+      },
+      {
+        "done": false,
+        "name": "hands-on"
+      }
+    ],
+    "label": "verify"
+  },
   "stage": 6,
   "tweak": null,
   "waiting": null
