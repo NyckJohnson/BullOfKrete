@@ -215,7 +215,8 @@ def test_a_command_in_an_app_first_checks_formats_and_loads_settings() -> None:
 
 
 @pytest.mark.parametrize(
-    "command", ["init", "apps", "doctor", "hook", "statusline", "migrate"]
+    "command",
+    ["init", "apps", "doctor", "hook", "statusline", "migrate", "notify"],
 )
 def test_exempt_commands_skip_the_formats_check_and_settings(command: str) -> None:
     wiring = _make((command,))
@@ -745,3 +746,27 @@ def test_argparse_exit_without_a_code_returns_0() -> None:
     )
 
     assert main(["status", "--stop"], wiring=wiring) == 0
+
+
+@pytest.mark.parametrize("argv", [["notify"], ["notify", "status", "--json"]])
+def test_notify_runs_in_a_broken_app_without_the_formats_or_settings_checks(
+    argv: list[str],
+) -> None:
+    wiring = _make(("notify",), loader=_FailingSettings(ConfigError("broken settings")))
+    wiring.formats.found = 0
+
+    code = main(argv, wiring=wiring)
+
+    assert code == 0
+    assert _calls(wiring, "check") == []
+    assert isinstance(wiring.settings_loader, _FailingSettings)
+    assert [name for name, _ in wiring.commands.ran] == ["notify"]
+
+
+def test_notify_runs_outside_an_app() -> None:
+    wiring = _make(("notify",), in_app=False)
+
+    code = main(["notify", "status"], wiring=wiring)
+
+    assert code == 0
+    assert [name for name, _ in wiring.commands.ran] == ["notify"]

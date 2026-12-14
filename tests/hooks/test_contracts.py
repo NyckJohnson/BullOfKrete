@@ -34,6 +34,8 @@ def test_hook_kind_values_are_the_hook_names() -> None:
         "AGENT_END": "agent-end",
         "HUMAN_REPLY": "human-reply",
         "STOP": "stop",
+        # signature updated (feature phone-notifications)
+        "NOTIFICATION": "notification",
     }
 
 
@@ -56,6 +58,7 @@ def test_hook_event_field_names() -> None:
         "prompt",
         "command",
         "paths",
+        "message",  # signature updated (feature phone-notifications)
     ]
 
 
@@ -75,6 +78,21 @@ def test_hook_event_keeps_the_values_it_is_given() -> None:
     assert event.prompt == "p"
     assert event.command == "ls"
     assert event.paths == (Path("a.py"), Path("b.py"))
+
+
+def test_hook_event_message_defaults_to_none() -> None:
+    assert _event().message is None
+
+
+def test_hook_event_keeps_a_given_message() -> None:
+    event = _event(kind=HookKind.NOTIFICATION, message="needs permission")
+    assert event.kind is HookKind.NOTIFICATION
+    assert event.message == "needs permission"
+
+
+def test_notification_kind_value_is_notification() -> None:
+    assert HookKind.NOTIFICATION.value == "notification"
+    assert HookKind("notification") is HookKind.NOTIFICATION
 
 
 def test_hook_event_optional_fields_accept_none() -> None:

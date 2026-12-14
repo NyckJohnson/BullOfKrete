@@ -25,7 +25,13 @@ from bull.Modules.api import cli as api_cli
 from bull.Modules.api.Contracts import ApiSnapshots
 from bull.Modules.api.snapshots import LiveApiSnapshots
 from bull.Modules.appinit import cli as appinit_cli
-from bull.Modules.appinit.Contracts import AppRegistry, Doctor, InitResult, Tmux
+from bull.Modules.appinit.Contracts import (
+    AppKind,
+    AppRegistry,
+    Doctor,
+    InitResult,
+    Tmux,
+)
 from bull.Modules.appinit.doctor import LiveDoctor
 from bull.Modules.appinit.init import LiveAppInit
 from bull.Modules.appinit.registry import LiveAppRegistry
@@ -74,6 +80,7 @@ from bull.Modules.gitrepo.git import LiveGit
 from bull.Modules.hooks.Contracts import HookDecision, HookEvent, HookKind, Hooks
 from bull.Modules.hooks.dispatch import LiveHooks
 from bull.Modules.hooks.merge_guard import MergeGuard, merge_targets
+from bull.Modules.hooks.notices import StopNotices
 from bull.Modules.hooks.protection import Protection
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
@@ -102,6 +109,9 @@ from bull.Modules.night.report import LiveNightReports
 from bull.Modules.night.runner import LiveNight
 from bull.Modules.night.schedule import LiveQueueSchedule
 from bull.Modules.night.session_cmds import LiveNightSession
+from bull.Modules.notify import cli as notify_cli
+from bull.Modules.notify.Contracts import AppDirectory, NotifyApp
+from bull.Modules.notify.outbox import LiveOutbox
 from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
 from bull.Modules.parts.parts import LiveParts
@@ -128,7 +138,15 @@ from bull.Modules.stacktest import cli as stacktest_cli
 from bull.Modules.stacktest.Contracts import Case, StackTester, StackTestReport
 from bull.Modules.stacktest.runner import LiveStackTester
 from bull.Modules.status import cli as status_cli
-from bull.Modules.status.Contracts import Progress, Refs, StatusStore
+from bull.Modules.status.Contracts import (
+    Activity,
+    Progress,
+    Refs,
+    SessionState,
+    Status,
+    StatusStore,
+    Track,
+)
 from bull.Modules.status.refs import LiveRefs
 from bull.Modules.status.session import LiveSessionStore
 from bull.Modules.status.store import LiveStatusStore
@@ -156,6 +174,7 @@ _HOOK_KINDS: dict[str, HookKind] = {
     "agent-end": HookKind.AGENT_END,
     "human-reply": HookKind.HUMAN_REPLY,
     "stop": HookKind.STOP,
+    "notification": HookKind.NOTIFICATION,
 }
 
 _STACK_REPO_FIX = "use the stack commands here, not the app's"
@@ -325,6 +344,14 @@ class _LiveWiring:
             reports=self._night_reports,
             session=self._night_session,
             app_root=lambda: self._app().root,
+        )
+        notify_cli.register(
+            commands,
+            layouts=lambda: self.layouts,
+            files=lambda: self.files,
+            clock=lambda: self.clock,
+            directory=lambda: _AppDirectory(self),
+            runner=lambda: self.runner,
         )
         tweak_cli.register(commands, tweaks=self._tweaks)
         adoption_cli.register(commands, self._adoption, self.layouts)
@@ -660,6 +687,7 @@ class _LiveWiring:
             reports=self._night_reports(),
             bull_argv=(sys.executable, "-m", "bull"),
             pusher_for=lambda path: self._pusher(self.layouts.at(path)),
+            outbox=LiveOutbox(self.layouts, self.files, self.clock),
         )
 
     def _night_session(self) -> NightSession:
@@ -810,6 +838,14 @@ class _LiveWiring:
             events,
             self.files,
             sessions,
+            StopNotices(
+                app.root,
+                LiveOutbox(self.layouts, self.files, self.clock),
+                store,
+                sessions,
+                self.clock,
+                os.environ,
+            ),
         )
 
 
@@ -1035,6 +1071,91 @@ class _RecordingTester(StackTester):
 
     def render(self, report: StackTestReport) -> str:
         return self._tester.render(report)
+
+
+def _track(status: Status) -> Track:
+    """The track of the status's current mode: the adoption's, the feature's, or the app's."""
+    if status.adoption is not None:
+        return status.adoption
+    if status.feature is not None:
+        return status.feature.track
+    return status.app
+
+
+class _BranchlessOutsideGit(LiveGit):
+    """`LiveGit` whose `current_branch` is None (no branch known) in a folder that isn't a
+    git repo, so a directory summary still names the next step there."""
+
+    def current_branch(self, root: Path) -> str | None:
+        if not self.is_repo(root):
+            return None
+        return super().current_branch(root)
+
+
+class _AppDirectory(AppDirectory):
+    """notify's view of the registered apps, from appinit's registry and tmux and status's
+    stores (feature phone-notifications)."""
+
+    def __init__(self, wiring: _LiveWiring) -> None:
+        self._wiring = wiring
+
+    def apps(self) -> list[NotifyApp]:
+        """Registered apps (kind app) whose folder exists, with their tmux session."""
+        tmux = self._wiring._tmux()
+        result: list[NotifyApp] = []
+        for entry in self._wiring._app_registry().entries():
+            if entry.kind is not AppKind.APP or not entry.exists:
+                continue
+            session = tmux.session_name(entry.path)
+            result.append(
+                NotifyApp(
+                    name=entry.name,
+                    path=entry.path,
+                    tmux_session=session,
+                    running=tmux.running(session),
+                )
+            )
+        return result
+
+    def _progress(self, app: AppLayout) -> Progress:
+        wiring = self._wiring
+        store = wiring._store(app)
+        return LiveProgress(
+            app,
+            store,
+            LiveRefs(wiring._settings(app), store, wiring.git, app.root),
+            _BranchlessOutsideGit(wiring.runner),
+            wiring._usage(app),
+            LiveSessionStore(app, wiring.files, wiring.clock),
+        )
+
+    def session(self, path: Path) -> SessionState:
+        """The app's session state (open question, activity)."""
+        wiring = self._wiring
+        return LiveSessionStore(
+            wiring.layouts.at(path), wiring.files, wiring.clock
+        ).load()
+
+    def summary(self, path: Path) -> str:
+        """`<name>: stage <n>, next: <step>` plus the open question, "working" or "idle";
+        an unreadable status gives `<name>: can't read status: <error>`."""
+        wiring = self._wiring
+        name = path.name
+        app = wiring.layouts.at(path)
+        try:
+            stage = _track(wiring._store(app).load()).stage
+            step = self._progress(app).next_step().text
+            state = self.session(path)
+        except (BullError, OSError) as error:
+            return f"{name}: can't read status: {describe_error(error)}"
+        text = f"{name}: stage {stage}, next: {step}"
+        if state.asking is not None:
+            return f"{text}; asks: {state.asking.what}"
+        if state.activity is Activity.WORKING:
+            return f"{text}; working"
+        if state.activity is Activity.IDLE:
+            return f"{text}; idle"
+        return text
 
 
 class _AppHooks(Hooks):

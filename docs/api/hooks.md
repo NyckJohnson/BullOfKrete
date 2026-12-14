@@ -13,6 +13,7 @@ HookKind.BEFORE_READ
 HookKind.AGENT_END
 HookKind.HUMAN_REPLY
 HookKind.STOP
+HookKind.NOTIFICATION
 @dataclass(frozen=True) class HookEvent
 HookEvent.kind: HookKind
 HookEvent.cwd: Path
@@ -21,6 +22,7 @@ HookEvent.target_agent: str | None
 HookEvent.prompt: str | None
 HookEvent.command: str | None
 HookEvent.paths: tuple[Path, ...]
+HookEvent.message: str | None
 @dataclass(frozen=True) class HookDecision
 HookDecision.allow: bool
 HookDecision.message: str
