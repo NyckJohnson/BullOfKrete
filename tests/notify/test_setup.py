@@ -147,7 +147,7 @@ class Env:
         self.err = io.StringIO()
         self.tmp = tmp_path
 
-    def setup(self, stdin_text: str = TOKEN + "\n") -> Any:
+    def setup(self, stdin_text: str = TOKEN + "\ny\n") -> Any:
         def api_for(token: str) -> FakeApi:
             self.tokens.append(token)
             return self.api
@@ -212,7 +212,7 @@ def test_setup_with_a_refused_token_writes_nothing(env: Env) -> None:
 
 def test_setup_checks_the_token_it_was_given_without_its_newline(env: Env) -> None:
     env.api.pages = [[group_message()]]
-    env.setup(f"{TOKEN}\n").run()
+    env.setup(f"{TOKEN}\ny\n").run()
     assert env.tokens[0] == TOKEN
 
 
@@ -379,6 +379,94 @@ def test_setup_confirms_updates_that_were_skipped_too(env: Env) -> None:
     env.api.pages = [[group_message(20, chat_type="private")], [group_message(21)]]
     env.setup().run()
     assert 22 in env.api.offsets
+
+
+# --- owner confirmation (step 3) ---
+
+
+def test_setup_shows_the_proposed_owner_and_group_and_asks_to_confirm(
+    env: Env,
+) -> None:
+    env.api.pages = [[group_message(sender=555, name="Sam")]]
+    env.setup().run()
+    shown = env.out.getvalue()
+    assert "owner: Sam (id 555), group: Bull Group" in shown
+    assert "use these? [y/N]" in shown
+
+
+@pytest.mark.parametrize("answer", ["y", "yes", "Y", "YES", "Yes"])
+def test_setup_accepts_y_or_yes_in_any_case(env: Env, answer: str) -> None:
+    env.api.pages = [[group_message(sender=555)]]
+    env.setup(f"{TOKEN}\n{answer}\n").run()
+    config = env.store.read_config()
+    assert config is not None
+    assert config.owner == 555
+    assert env.store.read_token() == TOKEN
+    assert env.api.sent == [(CHAT, None, "bull is connected")]
+
+
+@pytest.mark.parametrize("answer", ["n", "N", "", "no", "maybe", "ye", "yy"])
+def test_setup_cancels_on_any_other_answer(env: Env, answer: str) -> None:
+    env.api.pages = [[group_message()]]
+    with pytest.raises(NotifyError) as caught:
+        env.setup(f"{TOKEN}\n{answer}\n").run()
+    assert "setup cancelled; nothing written" in caught.value.message
+    assert env.nothing_written()
+    assert env.api.sent == []
+
+
+def test_setup_cancels_when_there_is_no_answer(env: Env) -> None:
+    env.api.pages = [[group_message()]]
+    with pytest.raises(NotifyError) as caught:
+        env.setup(f"{TOKEN}\n").run()
+    assert "setup cancelled; nothing written" in caught.value.message
+    assert env.nothing_written()
+    assert env.api.sent == []
+
+
+def test_setup_cancel_leaves_an_existing_configuration_untouched(env: Env) -> None:
+    before = NotifyConfig(bot="@old_bot", chat=CHAT, owner=1, topics=[])
+    env.store.write_token("999:OLD")
+    env.store.write_config(before)
+    env.api.pages = [[group_message()]]
+    with pytest.raises(NotifyError):
+        env.setup(f"{TOKEN}\nn\n").run()
+    assert env.store.read_token() == "999:OLD"
+    config = env.store.read_config()
+    assert config is not None
+    assert (config.bot, config.owner) == ("@old_bot", 1)
+
+
+def test_setup_cancel_still_confirms_the_updates_it_read(env: Env) -> None:
+    env.api.pages = [[group_message(10), group_message(14)]]
+    with pytest.raises(NotifyError):
+        env.setup(f"{TOKEN}\nn\n").run()
+    assert env.api.offsets[-1] == 15
+
+
+def test_setup_on_a_terminal_reads_the_answer_from_the_terminal(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        notify_setup.getpass, "getpass", lambda prompt="", stream=None: TOKEN + "\n"
+    )
+    monkeypatch.setattr("builtins.input", lambda *args: "n")
+    env.api.pages = [[group_message()]]
+    setup = notify_setup.NotifySetup(
+        env.store,
+        lambda token: env.api,
+        env.outbox,
+        env.directory,
+        env.out,
+        env.err,
+        TtyStdin("n\n"),
+        sleep=env.clock.sleep,
+        monotonic=env.clock.monotonic,
+    )
+    with pytest.raises(NotifyError) as caught:
+        setup.run()
+    assert "setup cancelled; nothing written" in caught.value.message
+    assert env.nothing_written()
 
 
 # --- bull notify test ---
@@ -552,6 +640,7 @@ def test_setup_on_a_terminal_reads_the_token_with_getpass(
         return TOKEN + "\n"
 
     monkeypatch.setattr(notify_setup.getpass, "getpass", fake_getpass)
+    monkeypatch.setattr("builtins.input", lambda *args: "y")
     env.api.pages = [[group_message()]]
 
     def api_for(token: str) -> FakeApi:
@@ -565,7 +654,7 @@ def test_setup_on_a_terminal_reads_the_token_with_getpass(
         env.directory,
         env.out,
         env.err,
-        TtyStdin("this must not be read\n"),
+        TtyStdin("y\n"),
         sleep=env.clock.sleep,
         monotonic=env.clock.monotonic,
     ).run()
