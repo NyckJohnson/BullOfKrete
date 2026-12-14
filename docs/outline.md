@@ -647,6 +647,16 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   unseen line) and makes `queue run` / `bull night` exit 1. Also: `bull gates --journeys` counts
   journey tests (python stacks). Contract changes in gitrepo, mergequeue, night; changes in
   settings, plugin_text, cli, gates, stack_python_cli. Journey 21 (new).
+- phone-notifications (accepted 2026-12-13): a session that stops and won't go on by itself
+  (question, contract wait, blocked unit, pause, stage or checkpoint reached, feature accepted,
+  queue run done), a permission prompt ("needs you at the Mac") and a night run's end each add a
+  notice to a per-user outbox. `bull notify relay` (started by hand, outbound polling only) sends
+  them through a Telegram bot to a private group, one forum topic per app (created on first use),
+  and types the owner's replies (plain text, `/clear`, `/bull:resume`, `/bull:status`) into the
+  app's tmux session only while it is idle, holding them otherwise. `/status` in the main thread
+  summarizes every app. `bull notify setup` (guided; confirms the owner before writing; token
+  file 0600), `notify test`, `notify status`. New module notify; contract change in hooks
+  (`HookKind.NOTIFICATION`); changes in claude_code, night, cli, appinit. Journey 22 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the

@@ -16,7 +16,8 @@
       "outline-approved",
       "setup",
       "skeleton",
-      "ui-approved"
+      "ui-approved",
+      "accepted"
     ],
     "slug": "phone-notifications",
     "stage": 6
@@ -1693,31 +1694,7 @@
   ],
   "parked": null,
   "pause": null,
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "mocks-check"
-      },
-      {
-        "done": true,
-        "name": "j22-phone-notifications"
-      },
-      {
-        "done": true,
-        "name": "app-review"
-      },
-      {
-        "done": true,
-        "name": "fixes"
-      },
-      {
-        "done": false,
-        "name": "hands-on"
-      }
-    ],
-    "label": "verify"
-  },
+  "plan": null,
   "stage": 6,
   "tweak": null,
   "waiting": null
