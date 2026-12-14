@@ -397,7 +397,7 @@ class Phone:
     def setup(self) -> subprocess.CompletedProcess[str]:
         """Queue Dana's group message, then run ``bull notify setup`` with the token on stdin."""
         self.server.say("hello bot")
-        done = self.run("notify", "setup", stdin=TOKEN + "\n")
+        done = self.run("notify", "setup", stdin=TOKEN + "\ny\n")
         assert done.returncode == 0, f"notify setup: {done.stdout}{done.stderr}"
         return done
 
@@ -534,9 +534,10 @@ def test_phone_notifications_setup_relay_notice_and_reply(phone: Phone) -> None:
 
     # Dana connects the bot: the stand-in has her message from the supergroup waiting.
     phone.server.say("hello bot")
-    done = phone.run("notify", "setup", stdin=TOKEN + "\n")
+    done = phone.run("notify", "setup", stdin=TOKEN + "\ny\n")
     assert done.returncode == 0, f"{done.stdout}{done.stderr}"
     out = done.stdout + done.stderr
+    assert "use these?" in out
     assert BOT in out
     assert "Tally Group" in out
     assert "Dana" in out
@@ -608,6 +609,39 @@ def test_phone_notifications_other_account_is_ignored(tally_phone: Phone) -> Non
     assert "intruder text" not in phone.pane(session)
     # The only answer in the whole group since is the owner's "sent to tally".
     assert [t for _, t in phone.server.all_texts()[before:]] == ["sent to tally"]
+
+
+def test_phone_notifications_dash_and_semicolon_replies_are_typed_as_written(
+    tally_phone: Phone,
+) -> None:
+    phone = tally_phone
+    phone.require_tmux()
+    phone.start_relay()
+    session = phone.start_session()
+    thread = phone.open_topic()
+
+    phone.server.say("-1 apples", thread=thread)
+    wait_for(
+        lambda: phone.server.texts(thread).count("sent to tally") == 1,
+        "the answer to '-1 apples'",
+    )
+    wait_for(lambda: "-1 apples" in phone.pane(session), "'-1 apples' in the pane")
+
+    # Claude Code would now work on the reply and go idle again (its hooks fire).
+    phone.human_reply("-1 apples")
+    phone.stop("handled it")
+
+    phone.server.say("done;", thread=thread)
+    wait_for(
+        lambda: phone.server.texts(thread).count("sent to tally") == 2,
+        "the answer to 'done;'",
+    )
+    wait_for(
+        lambda: any(
+            line.strip() == "done;" for line in phone.pane(session).splitlines()
+        ),
+        "'done;' typed exactly in the pane",
+    )
 
 
 def test_phone_notifications_refuses_commands_and_shell_text(
@@ -847,3 +881,22 @@ def test_phone_notifications_relay_before_setup_explains_how_to_set_up(
     assert "bull notify setup" in text
     assert phone.status_json()["configured"] is False
     assert phone.status_json()["relay"] is None
+
+
+def test_phone_notifications_setup_cancelled_writes_nothing(phone: Phone) -> None:
+    phone.init_app()
+    phone.server.say("hello bot")
+
+    done = phone.run("notify", "setup", stdin=TOKEN + "\nn\n")
+    assert done.returncode == 1
+    text = done.stdout + done.stderr
+    assert "setup cancelled; nothing written" in text
+    assert TOKEN not in text
+    written = [
+        p.name
+        for home in (phone.config_home, phone.data_home)
+        for p in home.rglob("*")
+        if p.name in ("notify.json", "notify-token")
+    ]
+    assert written == []
+    assert phone.status_json()["configured"] is False

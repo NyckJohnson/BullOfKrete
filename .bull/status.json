@@ -1700,7 +1700,7 @@
         "name": "mocks-check"
       },
       {
-        "done": false,
+        "done": true,
         "name": "j22-phone-notifications"
       },
       {
@@ -1708,7 +1708,7 @@
         "name": "app-review"
       },
       {
-        "done": false,
+        "done": true,
         "name": "fixes"
       },
       {
