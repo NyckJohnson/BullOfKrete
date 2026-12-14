@@ -123,8 +123,9 @@ class Replies:
                 continue
             self._held.remove(held)
             failure = self._type(app, held.text)
-            if failure is not None:
-                self._answer(config, held.thread, held.name, failure)
+            self._answer(
+                config, held.thread, held.name, failure or f"sent to {app.name}"
+            )
 
     def _main_thread(self, config: NotifyConfig, text: str) -> None:
         command = _drop_bot(text.strip(), config.bot)
@@ -206,9 +207,15 @@ class Replies:
         return state.activity_since is not None and state.activity_since > typed
 
     def _type(self, app: NotifyApp, text: str) -> str | None:
-        """Types `text` and Enter into the app's session; the failure answer, or None."""
+        """Types `text` and Enter into the app's session; the failure answer, or None.
+
+        `--` stops tmux reading text that starts with `-` as options. tmux reads a final `;`
+        as a command separator and drops it, so only the last character, when it is `;`, is
+        passed as `\\;`, which tmux types as `;`.
+        """
         target = f"={app.tmux_session}:"
-        for keys in (("-l", text), ("Enter",)):
+        literal = text[:-1] + "\\;" if text.endswith(";") else text
+        for keys in (("-l", "--", literal), ("Enter",)):
             try:
                 result = self._runner.run(
                     ("tmux", "send-keys", "-t", target, *keys), cwd=app.path

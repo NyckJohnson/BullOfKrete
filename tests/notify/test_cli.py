@@ -213,7 +213,7 @@ def test_every_notify_leaf_sets_a_run_function(rig: Rig, leaf: str) -> None:
 def test_setup_runs_the_guided_setup_and_returns_zero(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO(TOKEN + "\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(TOKEN + "\ny\n"))
     rig.api.pages = [[group_update()]]
     code, out = rig.run("setup")
     assert code == 0
@@ -228,7 +228,7 @@ def test_setup_builds_the_api_with_the_default_base_and_the_token(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("BULL_TELEGRAM_API", raising=False)
-    monkeypatch.setattr(sys, "stdin", io.StringIO(TOKEN + "\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(TOKEN + "\ny\n"))
     rig.api.pages = [[group_update()]]
     rig.run("setup")
     assert rig.factory_calls == [(DEFAULT_BASE, TOKEN)]

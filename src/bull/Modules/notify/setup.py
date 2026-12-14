@@ -107,6 +107,7 @@ class NotifySetup:
                 f"{bot} can't manage topics in {message.title}",
                 f"make `{bot}` an admin allowed to manage topics, then {_SETUP_FIX}",
             )
+        self._confirm_owner(message)
 
         previous = self._previous_config()
         topics = (
@@ -143,6 +144,28 @@ class NotifySetup:
         if not token_is_well_formed(token):
             raise NotifyError("the bot token was refused", _SETUP_FIX)
         return token
+
+    def _confirm_owner(self, message: _GroupMessage) -> None:
+        """Asks the human to confirm the proposed owner and group; anything but yes cancels.
+
+        The answer comes from the terminal when stdin is one, else the next line of stdin.
+        No answer (end of input) counts as no.
+        """
+        self._out.write(
+            f"owner: {message.sender_name} (id {message.sender}), group: {message.title}\n"
+            "use these? [y/N] "
+        )
+        self._out.flush()
+        if self._stdin.isatty():
+            try:
+                answer = input()
+            except EOFError:
+                answer = ""
+        else:
+            answer = self._stdin.readline()
+            self._out.write("\n")
+        if answer.strip().lower() not in ("y", "yes"):
+            raise NotifyError("setup cancelled; nothing written", _SETUP_FIX)
 
     def _wait_for_group_message(self, api: LiveChatApi) -> _GroupMessage:
         """Polls for up to 5 minutes for a supergroup message; confirms what it read."""
