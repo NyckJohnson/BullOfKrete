@@ -134,7 +134,7 @@ def env(tmp_path: Path) -> Env:
 
 def typed_argvs(text: str, session: str = "bull-pomodoro") -> list[tuple[str, ...]]:
     return [
-        ("tmux", "send-keys", "-t", f"={session}:", "-l", text),
+        ("tmux", "send-keys", "-t", f"={session}:", "-l", "--", text),
         ("tmux", "send-keys", "-t", f"={session}:", "Enter"),
     ]
 
@@ -360,6 +360,68 @@ def test_a_failing_tmux_command_reports_tmuxs_message(env: Env) -> None:
     assert env.api.sent == [
         (CHAT, POMODORO_THREAD, "couldn't type into pomodoro: no server running")
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["-1 apples", "-t", "--", "-"],
+)
+def test_text_starting_with_a_dash_is_passed_after_double_dash_unchanged(
+    env: Env, text: str
+) -> None:
+    env.replies.handle(update(text))
+    assert env.tmux() == typed_argvs(text)
+    assert env.answers() == ["sent to pomodoro"]
+
+
+@pytest.mark.parametrize(
+    ("text", "typed"),
+    [
+        ("done;", "done\\;"),
+        (";", "\\;"),
+        ("hi;;", "hi;\\;"),
+        ("a;b", "a;b"),
+        ("a;b;", "a;b\\;"),
+        ("-x;", "-x\\;"),
+    ],
+)
+def test_a_final_semicolon_is_passed_as_an_escaped_semicolon(
+    env: Env, text: str, typed: str
+) -> None:
+    env.replies.handle(update(text))
+    assert env.tmux() == typed_argvs(typed)
+    assert env.answers() == ["sent to pomodoro"]
+
+
+def test_a_held_reply_typed_later_is_answered_sent_in_its_own_thread(env: Env) -> None:
+    env.set_session(Activity.WORKING, EARLIER)
+    env.replies.handle(update("when you can"))
+    env.api.sent.clear()
+    env.set_session(Activity.IDLE, LATER)
+    env.replies.type_held()
+    assert env.tmux() == typed_argvs("when you can")
+    assert env.api.sent == [(CHAT, POMODORO_THREAD, "sent to pomodoro")]
+
+
+def test_held_replies_of_several_apps_are_answered_each_in_its_own_thread(
+    env: Env,
+) -> None:
+    env.directory.app_list[1] = type(env.directory.app_list[1])(
+        "tally", SAMPLE_OTHER_APP, "bull-tally", True
+    )
+    env.set_session(Activity.WORKING, EARLIER)
+    env.set_session(Activity.WORKING, EARLIER, SAMPLE_OTHER_APP)
+    env.replies.handle(update("for pomodoro", thread=POMODORO_THREAD, update_id=1))
+    env.replies.handle(update("for tally", thread=TALLY_THREAD, update_id=2))
+    env.api.sent.clear()
+    env.set_session(Activity.IDLE, LATER)
+    env.set_session(Activity.IDLE, LATER, SAMPLE_OTHER_APP)
+    env.replies.type_held()
+    assert sorted(env.api.sent) == [
+        (CHAT, POMODORO_THREAD, "sent to pomodoro"),
+        (CHAT, TALLY_THREAD, "sent to tally"),
+    ]
+    assert env.replies.held_apps() == []
 
 
 # --- held replies ---

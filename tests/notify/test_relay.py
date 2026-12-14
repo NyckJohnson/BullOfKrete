@@ -351,7 +351,7 @@ def test_a_reply_from_the_owner_is_typed_into_an_idle_session(env: Env) -> None:
         if c[0] == "run" and c[1][0][0] == "tmux"  # type: ignore[index]
     ]
     assert argvs == [
-        ("tmux", "send-keys", "-t", "=bull-pomodoro:", "-l", "go on"),
+        ("tmux", "send-keys", "-t", "=bull-pomodoro:", "-l", "--", "go on"),
         ("tmux", "send-keys", "-t", "=bull-pomodoro:", "Enter"),
     ]
     assert (CHAT, 7, "sent to pomodoro") in env.api.sent
@@ -373,6 +373,8 @@ def test_a_held_reply_is_typed_on_a_later_pass_when_the_app_is_idle(env: Env) ->
     relay.step()
     tmux = [c for c in env.runner.calls if c[0] == "run" and c[1][0][0] == "tmux"]  # type: ignore[index]
     assert [c[1][0][-1] for c in tmux] == ["wait for me", "Enter"]  # type: ignore[index]
+    assert tmux[0][1][0][-3:-1] == ("-l", "--")  # type: ignore[index]
+    assert (CHAT, 7, "sent to pomodoro") in env.api.sent
 
 
 # --- an unreachable Telegram ---
