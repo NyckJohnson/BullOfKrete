@@ -469,6 +469,36 @@ def test_setup_on_a_terminal_reads_the_answer_from_the_terminal(
     assert env.nothing_written()
 
 
+def test_setup_on_a_terminal_cancels_on_end_of_input_at_the_confirmation(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def end_of_input(*args: object) -> str:
+        raise EOFError
+
+    monkeypatch.setattr(
+        notify_setup.getpass, "getpass", lambda prompt="", stream=None: TOKEN + "\n"
+    )
+    monkeypatch.setattr("builtins.input", end_of_input)
+    env.api.pages = [[group_message(10), group_message(14)]]
+    setup = notify_setup.NotifySetup(
+        env.store,
+        lambda token: env.api,
+        env.outbox,
+        env.directory,
+        env.out,
+        env.err,
+        TtyStdin(""),
+        sleep=env.clock.sleep,
+        monotonic=env.clock.monotonic,
+    )
+    with pytest.raises(NotifyError) as caught:
+        setup.run()
+    assert "setup cancelled; nothing written" in caught.value.message
+    assert env.nothing_written()
+    assert env.api.sent == []
+    assert env.api.offsets[-1] == 15
+
+
 # --- bull notify test ---
 
 
