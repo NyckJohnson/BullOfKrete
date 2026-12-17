@@ -187,6 +187,8 @@ def test_a_restarted_notice_roundtrips_through_pending_and_is_not_moved_aside(
     assert pending[0][1].time == T0
     assert not [p for p in rig.outbox_dir.iterdir() if p.name.endswith(".bad")]
     assert len(rig.files()) == 1
+    rig.outbox.remove(pending[0][0])
+    assert rig.files() == []
 
 
 def test_pending_follows_file_name_order(rig: Rig) -> None:
