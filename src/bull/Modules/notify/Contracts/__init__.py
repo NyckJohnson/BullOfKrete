@@ -22,6 +22,7 @@ class NoticeKind(Enum):
     STOPPED = "stopped"  # the session finished its turn and waits (stop hook)
     AT_THE_MAC = "at-the-mac"  # a permission or choice prompt waits (notification hook)
     NIGHT = "night"  # the night run ended for the app
+    RESTARTED = "restarted"  # feature auto-resume-after-usage-pause
 
 
 @dataclass(frozen=True)

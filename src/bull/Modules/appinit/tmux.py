@@ -47,3 +47,13 @@ class LiveTmux(Tmux):
         except (BullError, OSError):
             return False
         return result.returncode == 0
+
+    def current_session(self) -> str | None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.current_session (feature auto-resume-after-usage-pause)"
+        )
+
+    def send_line(self, name: str, text: str) -> None:
+        raise NotImplementedError(
+            f"{type(self).__name__}.send_line (feature auto-resume-after-usage-pause)"
+        )

@@ -9,13 +9,17 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "notify",
+      "appinit"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "auto-resume-after-usage-pause",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",

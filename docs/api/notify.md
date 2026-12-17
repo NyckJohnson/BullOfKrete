@@ -10,6 +10,7 @@ class NoticeKind(Enum)
 NoticeKind.STOPPED
 NoticeKind.AT_THE_MAC
 NoticeKind.NIGHT
+NoticeKind.RESTARTED
 @dataclass(frozen=True) class Notice
 Notice.app: Path
 Notice.kind: NoticeKind

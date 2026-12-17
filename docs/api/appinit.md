@@ -17,6 +17,7 @@ DoctorReport.@property def ok() -> bool
 class AppInit(Protocol)
 AppInit.def init(path: Path, adopt: bool=False) -> InitResult
 AppInit.def open_argv(path: Path, extra: Sequence[str], tmux: bool=False) -> list[str]
+AppInit.def start_detached(path: Path, extra: Sequence[str]) -> str
 class Doctor(Protocol)
 Doctor.def run() -> DoctorReport
 class AppKind(Enum)
@@ -38,4 +39,6 @@ class Tmux(Protocol)
 Tmux.def available() -> bool
 Tmux.def session_name(root: Path) -> str
 Tmux.def running(name: str) -> bool
+Tmux.def current_session() -> str | None
+Tmux.def send_line(name: str, text: str) -> None
 ```

@@ -25,7 +25,8 @@ def test_notice_kind_has_the_three_wire_values() -> None:
 
 
 def test_notice_kind_has_exactly_three_members() -> None:
-    assert len(list(NoticeKind)) == 3
+    # signature updated (feature auto-resume-after-usage-pause)
+    assert len(list(NoticeKind)) == 4
 
 
 @pytest.mark.parametrize("value", ["stopped", "at-the-mac", "night"])

@@ -266,6 +266,11 @@ class LiveAppInit(AppInit):
         self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
         return self._tmux_argv(app, launch)
 
+    def start_detached(self, path: Path, extra: Sequence[str]) -> str:
+        raise NotImplementedError(
+            f"{type(self).__name__}.start_detached (feature auto-resume-after-usage-pause)"
+        )
+
     def _render(self, app: AppLayout) -> None:
         """Render the app's plugin folder."""
         self._provider.render_plugin(app.plugin_dir, self._settings(app), self._version)
