@@ -18,18 +18,23 @@ from bull.Modules.notify.Contracts import (
 )
 
 
-def test_notice_kind_has_the_three_wire_values() -> None:
+def test_notice_kind_keeps_the_existing_wire_values() -> None:
     assert NoticeKind.STOPPED.value == "stopped"
     assert NoticeKind.AT_THE_MAC.value == "at-the-mac"
     assert NoticeKind.NIGHT.value == "night"
 
 
-def test_notice_kind_has_exactly_three_members() -> None:
-    # signature updated (feature auto-resume-after-usage-pause)
+def test_notice_kind_has_the_restarted_value_as_its_last_member() -> None:
+    assert NoticeKind.RESTARTED.value == "restarted"
+    assert NoticeKind("restarted") is NoticeKind.RESTARTED
+    assert list(NoticeKind)[-1] is NoticeKind.RESTARTED
+
+
+def test_notice_kind_has_exactly_four_members() -> None:
     assert len(list(NoticeKind)) == 4
 
 
-@pytest.mark.parametrize("value", ["stopped", "at-the-mac", "night"])
+@pytest.mark.parametrize("value", ["stopped", "at-the-mac", "night", "restarted"])
 def test_notice_kind_looks_up_by_value(value: str) -> None:
     assert NoticeKind(value).value == value
 
