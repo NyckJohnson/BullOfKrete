@@ -19,8 +19,10 @@ In an app, follow these steps:
    If `bull status` shows an unseen night report, handle it before anything else: tell the human
    what the night did, take its questions to them as **Asking the human** says, and run
    `bull night seen` once they have read it.
-2. **Check usage.** Run `bull status usage-check`. If it reports `PAUSE`, tell the human when usage
-   resets and stop.
+2. **Check usage.** Run `bull status usage-check`. If it reports `PAUSE`, follow golden rule 8: if
+   the pause isn't recorded yet, commit and run `bull status pause "usage"`. Tell the human the line
+   `bull status pause` printed (the restart time, or why the session must be resumed by hand), and
+   stop.
 3. **Uncommitted changes.** If `git status` shows any, the step that made them was interrupted. Run
    `git stash push -m "interrupted step"`, tell the human what you stashed, and restart that step
    from its beginning.
@@ -38,3 +40,8 @@ In an app, follow these steps:
 
    If `next` reports a contract change waiting for approval, take it to the human first, as golden
    rule 5 and **Asking the human** describe, before anything else.
+6. **Go on by itself.** When a stage ends, hand off as the orchestrator's **Handing off** says; the
+   restarted session's `/bull:resume` then goes on into the next stage that `bull status next`
+   names, by itself. Never ask the human to start it. Stop only when the human must decide: an
+   approval at a checkpoint, setup's manual steps, a contract change, a blocked unit, a subagent's
+   question, code not in the spec, or which feature to start next.
