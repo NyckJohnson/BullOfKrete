@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -149,12 +149,72 @@ def test_restart_says_nothing_pending_when_none(rig: Rig) -> None:
     assert out.strip() == "nothing pending"
 
 
-def test_restart_shows_a_usage_restart_with_its_time(rig: Rig) -> None:
+def _pin_today(monkeypatch: pytest.MonkeyPatch, today: date) -> None:
+    monkeypatch.setattr(cli, "_today", lambda: today)
+
+
+def _usage(at: datetime) -> PendingRestart:
+    return PendingRestart(
+        RestartKind.USAGE,
+        "5-hour limit at 97%",
+        datetime(2026, 12, 16, 9, 42, tzinfo=UTC),
+        at,
+    )
+
+
+def test_restart_shows_a_usage_restart_with_its_time(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert rig.mock.pending_restart is not None and rig.mock.pending_restart.at
+    local = rig.mock.pending_restart.at.astimezone()
+    _pin_today(monkeypatch, local.date())
     code, out = rig.run()
     lines = out.splitlines()
     assert code == 0
     assert lines[0] == "usage restart pending: 5-hour limit at 97%"
-    assert lines[1].strip().startswith("at ")
+    assert lines[1] == f"  at {local:%H:%M}"
+
+
+def test_restart_shows_only_the_time_when_the_restart_is_today(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = datetime(2026, 12, 16, 14, 5, tzinfo=UTC)
+    rig.mock.pending_restart = _usage(at)
+    local = at.astimezone()
+    _pin_today(monkeypatch, local.date())
+    _, out = rig.run()
+    assert out.splitlines() == [
+        "usage restart pending: 5-hour limit at 97%",
+        f"  at {local:%H:%M}",
+    ]
+
+
+def test_restart_shows_the_date_when_the_restart_is_not_today(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = datetime(2026, 12, 16, 14, 5, tzinfo=UTC)
+    rig.mock.pending_restart = _usage(at)
+    local = at.astimezone()
+    _pin_today(monkeypatch, local.date() - timedelta(days=1))
+    _, out = rig.run()
+    assert out.splitlines() == [
+        "usage restart pending: 5-hour limit at 97%",
+        f"  at {local:%Y-%m-%d %H:%M}",
+    ]
+
+
+def test_restart_shows_a_non_local_offset_in_local_time(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = datetime(2026, 12, 16, 14, 5, tzinfo=timezone(timedelta(hours=-11)))
+    rig.mock.pending_restart = _usage(at)
+    local = at.astimezone()
+    _pin_today(monkeypatch, local.date())
+    _, out = rig.run()
+    assert out.splitlines()[1] == f"  at {local:%H:%M}"
+    _pin_today(monkeypatch, local.date() + timedelta(days=3))
+    _, out = rig.run()
+    assert out.splitlines()[1] == f"  at {local:%Y-%m-%d %H:%M}"
 
 
 def test_restart_shows_a_boundary_restart_without_a_time(rig: Rig) -> None:
