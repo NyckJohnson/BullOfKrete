@@ -1750,7 +1750,11 @@
     }
   ],
   "parked": null,
-  "pause": null,
+  "pause": {
+    "reason": "usage",
+    "since": "2026-12-17T15:34:33.720471Z",
+    "unit": "plugin_text unit 5"
+  },
   "plan": null,
   "stage": 6,
   "tweak": null,
