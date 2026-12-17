@@ -33,9 +33,12 @@ changes), and take the feature's acceptance and next step from `/bull:feature`, 
 7. **fixes.** Send each failing journey test and each review finding to the owning module's unit,
    following the orchestrator's **Fixing a finished module**: reopen the unit, fix it on a fresh fix
    branch through the Stage 5 loop for that unit (attempts count), merge it and tag it
-   `fixed/<M>/<k>`. If the design is wrong, not just the code, propose a memo change first,
-   following **Asking the human**, and fix the code only after the human approves it. When the
-   fixes are merged, rerun `bull gates --journeys` before going on. Tick `fixes`.
+   `fixed/<M>/<k>`. After each fix to a finished module is merged and tagged, commit and hand off
+   as the orchestrator's **Handing off** says, with `bull restart handoff "<M> fix <k> merged and
+   tagged"`; the restarted session goes on with the next fix. If the design is wrong, not just the
+   code, propose a memo change first, following **Asking the human**, and fix the code only after
+   the human approves it. When the fixes are merged, rerun `bull gates --journeys` before going on.
+   Tick `fixes`.
 8. **hands-on.** Ask the human to use the app the way its users will (the stack's setup guide says
    how), going through every journey in the memo. Collect what they find as a numbered list. For
    each item, ask whether to:
@@ -71,4 +74,4 @@ changes), and take the feature's acceptance and next step from `/bull:feature`, 
     5. Commit `docs: queue features after first release`.
     6. Show the queue with `bull feature list`.
 11. Ask the human whether to start the first feature now or later. To start it, they run
-    `/bull:feature`, ideally in a fresh session.
+    `/bull:feature`.

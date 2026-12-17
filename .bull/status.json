@@ -1151,7 +1151,7 @@
         "not_in_spec": 0,
         "time": "2026-12-09T17:41:37.483904Z"
       },
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
@@ -1171,10 +1171,10 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "pending"
+          "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/discuss.md",
             "commands/outline.md",
@@ -1183,7 +1183,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -1195,7 +1195,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,
@@ -1207,7 +1207,7 @@
           ],
           "kind": "code",
           "number": 5,
-          "state": "pending"
+          "state": "done"
         },
         {
           "attempts": 1,

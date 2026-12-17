@@ -49,6 +49,17 @@ def has_all(name: str, *terms: str) -> None:
     assert not missing, f"{name}: missing {missing}"
 
 
+def no_manual_stage_start(name: str) -> None:
+    """The closing no longer tells the human to start the next stage or a fresh session."""
+    norm = _norm(_body(name))
+    assert "the next step is to run" not in norm, (
+        f"{name}: tells the human to run the next stage"
+    )
+    assert "good point to start a fresh session" not in norm, (
+        f"{name}: stage-end fresh-session line"
+    )
+
+
 def in_order(name: str, *terms: str) -> None:
     norm = _norm(_body(name))
     pos = 0
@@ -168,8 +179,11 @@ def test_discuss_notes_have_the_headings_feature_import_reads() -> None:
     )
 
 
-def test_discuss_hands_off_to_outline() -> None:
-    in_order("discuss", "bull status stage 1", "/bull:outline")
+def test_discuss_commits_then_hands_off_with_bull_restart_and_goes_on_to_outline() -> (
+    None
+):
+    in_order("discuss", "commit the final notes", "bull restart handoff", "outline")
+    no_manual_stage_start("discuss")
 
 
 # --- outline -----------------------------------------------------------------------------
@@ -299,8 +313,13 @@ def test_outline_tags_outline_approved_after_the_commit() -> None:
     in_order("outline", "docs: outline approved", "git tag outline-approved")
 
 
-def test_outline_hands_off_to_setup() -> None:
-    in_order("outline", "bull status checkpoint outline-approved", "/bull:setup")
+def test_outline_hands_off_after_the_tag_and_goes_on_to_setup() -> None:
+    in_order("outline", "git tag outline-approved", "bull restart handoff", "setup")
+    no_manual_stage_start("outline")
+
+
+def test_outline_still_waits_for_the_human_to_approve_the_memo() -> None:
+    in_order("outline", "approve", "bull status init-modules", "bull restart handoff")
 
 
 # --- setup -------------------------------------------------------------------------------
@@ -369,8 +388,9 @@ def test_setup_uses_a_neutral_manual_step_example() -> None:
     has_all("setup", "creating the project files the stack's tools need")
 
 
-def test_setup_hands_off_to_skeleton() -> None:
-    in_order("setup", "bull status checkpoint setup", "/bull:skeleton")
+def test_setup_hands_off_after_the_tag_and_goes_on_to_skeleton() -> None:
+    in_order("setup", "git tag setup", "bull restart handoff", "skeleton")
+    no_manual_stage_start("setup")
 
 
 # --- skeleton ----------------------------------------------------------------------------
@@ -454,5 +474,6 @@ def test_skeleton_blocked_or_failing_gates_after_max_attempts_stops() -> None:
     has_all("skeleton", "blocked", "max_attempts", "stop")
 
 
-def test_skeleton_hands_off_to_prototype() -> None:
-    in_order("skeleton", "bull status checkpoint skeleton", "/bull:prototype")
+def test_skeleton_hands_off_after_the_tag_and_goes_on_to_prototype() -> None:
+    in_order("skeleton", "git tag skeleton", "bull restart handoff", "prototype")
+    no_manual_stage_start("skeleton")

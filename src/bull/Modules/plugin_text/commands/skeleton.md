@@ -39,5 +39,6 @@ writes it; you brief it, run the gates and record the result.
    3. Run `bull status checkpoint skeleton`.
    4. Commit `chore: skeleton`.
    5. Run `git tag skeleton`.
-9. Tell the human that the skeleton is built and that the next step is to run `/bull:prototype`.
-   This is a good point to start a fresh session; they can run `/bull:resume` there.
+9. Hand off as the orchestrator's **Handing off** says: run
+   `bull restart handoff "skeleton built"`. The restarted session (or the human's `/bull:resume`) goes on into the
+   prototype (stage 4, `/bull:prototype`).
