@@ -120,7 +120,7 @@
       "brief": "docs/features/auto-resume-after-usage-pause.md",
       "description": "when bull pauses because plan usage is near its limit, restart on its own 1 minute after the usage window resets",
       "slug": "auto-resume-after-usage-pause",
-      "state": "queued",
+      "state": "active",
       "title": "Auto-resume after usage pause"
     },
     {
