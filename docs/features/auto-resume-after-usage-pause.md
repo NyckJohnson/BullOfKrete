@@ -31,6 +31,9 @@ when bull pauses because plan usage is near its limit, restart on its own 1 minu
   (7) Always restart at those boundaries (setting `session.auto_restart`, on by default; no context
   threshold). (8) Fold in automatic-orchestrator-restarts (dropped from the backlog); this
   feature's title becomes "Automatic session restarts" (slug unchanged).
+- 2026-12-16 (human): without tmux or with `session.auto_restart` off, stop at each boundary where
+  it would otherwise restart, with today's fresh-session message. Rest of the scope approved
+  (phone notice per restart; a timer that fires while still over a limit reschedules itself).
 
 ## Agreed scope
 
@@ -55,8 +58,9 @@ itself and stops only for a human decision.
 3. **Boundary restarts.** The orchestrator records a handoff after each module's merge and tag,
    after each finished fix to a finished module, and at the end of each stage; when the session
    then goes idle (the stop hook), bull restarts it as in 1, at once. Always, while
-   `session.auto_restart` is true (default). Without tmux, or with the setting off, nothing restarts
-   and the orchestrator carries on in the same session.
+   `session.auto_restart` is true (default). Without tmux, or with the setting off, the orchestrator
+   stops there as it does today: it commits and tells the human "Good point to start a fresh
+   session; run `/bull:resume` there."
 4. **No more human-started stages.** The orchestrator's rule "Never start the next stage yourself"
    goes. `/bull:resume` (and the orchestrator at a stage end) continues into the next stage by
    itself. It stops only when the human must decide: the approvals at checkpoints (memo, prototype
