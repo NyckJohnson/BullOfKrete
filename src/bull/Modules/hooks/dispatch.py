@@ -10,6 +10,7 @@ from bull.Modules.hooks.notices import StopNotices
 from bull.Modules.hooks.protection import Protection, agent_name
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
+from bull.Modules.restart.Contracts import Restarts
 from bull.Modules.status.Contracts import Activity, SessionStore
 
 _ALLOW = HookDecision(True, "")
@@ -48,6 +49,9 @@ class LiveHooks(Hooks):
     STOP then adds its `stopped` notice, and NOTIFICATION adds an `at-the-mac` notice (recording
     no activity); a notice that fails allows with the "could not run" message, and STOP's idle
     has already been recorded by then.
+    With `restarts` given, STOP asks `restarts.on_stop()` after recording idle; when that
+    started a restart, the `stopped` notice is left out (the restart adds its own). A failure
+    there allows with the "could not run" message, idle already recorded.
     """
 
     def __init__(
@@ -61,6 +65,7 @@ class LiveHooks(Hooks):
         files: Files,
         sessions: SessionStore,
         notices: StopNotices,
+        restarts: Restarts | None = None,
     ) -> None:
         self._layouts = layouts
         self._session = session
@@ -71,6 +76,7 @@ class LiveHooks(Hooks):
         self._files = files
         self._sessions = sessions
         self._notices = notices
+        self._restarts = restarts
 
     def handle(self, event: HookEvent) -> HookDecision:
         app = self._layouts.find(event.cwd)
@@ -104,6 +110,8 @@ class LiveHooks(Hooks):
             return _ALLOW
         if kind is HookKind.STOP:
             self._sessions.set_activity(Activity.IDLE)
+            if self._restarts is not None and self._restarts.on_stop():
+                return _ALLOW
             self._notices.stopped(event)
             return _ALLOW
         if kind is HookKind.NOTIFICATION:

@@ -18,6 +18,7 @@ from bull.Modules.hooks.protection import Protection
 from bull.Modules.hooks.session import SessionStart
 from bull.Modules.hooks.usage_guard import UsageGuard
 from bull.Modules.night.mocks import MockNightReports
+from bull.Modules.restart.mocks import MockRestarts
 from bull.Modules.status.Contracts import Activity
 from bull.Modules.status.mocks import (
     MockProgress,
@@ -442,6 +443,101 @@ def test_stop_records_idle_then_adds_one_stopped_notice_and_allows_silently(
     assert decision == HookDecision(True, "")
     assert order == ["idle", "notice"]
     assert rig.notices.calls == [("stopped", event)]
+
+
+def _with_restarts(rig: _Rig) -> MockRestarts:
+    restarts = MockRestarts()
+    rig.hooks = LiveHooks(
+        rig.layouts,
+        rig.session,
+        rig.usage,
+        rig.merge,
+        rig.protection,
+        rig.events,
+        rig.files,
+        rig.store,
+        rig.notices,
+        restarts,
+    )
+    return restarts
+
+
+def test_stop_without_restarts_behaves_as_before(tmp_path: Path) -> None:
+    rig = _Rig(tmp_path)
+    event = rig.event(HookKind.STOP)
+    assert rig.hooks.handle(event) == HookDecision(True, "")
+    assert rig.notices.calls == [("stopped", event)]
+
+
+def test_stop_asks_restarts_after_recording_idle_and_keeps_the_notice_when_none_started(
+    tmp_path: Path,
+) -> None:
+    rig = _Rig(tmp_path)
+    restarts = _with_restarts(rig)
+    restarts.stop_result = False
+    order: list[str] = []
+    rig.notices.order = order
+    original = rig.store.set_activity
+
+    def recording(activity: Activity, *, clear_asking: bool = False) -> None:
+        order.append("idle")
+        original(activity, clear_asking=clear_asking)
+
+    rig.store.set_activity = recording  # type: ignore[method-assign]
+    original_stop = restarts.on_stop
+
+    def on_stop() -> bool:
+        order.append("on_stop")
+        return original_stop()
+
+    restarts.on_stop = on_stop  # type: ignore[method-assign]
+    event = rig.event(HookKind.STOP)
+    assert rig.hooks.handle(event) == HookDecision(True, "")
+    assert order[0] == "idle"
+    assert order.index("on_stop") > order.index("idle")
+    assert rig.notices.calls == [("stopped", event)]
+
+
+def test_stop_adds_no_stopped_notice_when_a_restart_started(tmp_path: Path) -> None:
+    rig = _Rig(tmp_path)
+    restarts = _with_restarts(rig)
+    restarts.stop_result = True
+    decision = rig.hooks.handle(rig.event(HookKind.STOP))
+    assert decision == HookDecision(True, "")
+    assert ("on_stop", ()) in restarts.calls
+    assert rig.notices.calls == []
+    assert rig.store.state.activity is Activity.IDLE
+
+
+@pytest.mark.parametrize(
+    "error", [BullError("tmux broken", "fix it"), OSError("no tmux")]
+)
+def test_a_failing_restart_on_stop_allows_with_the_message_and_keeps_idle(
+    tmp_path: Path, error: Exception
+) -> None:
+    rig = _Rig(tmp_path)
+    restarts = _with_restarts(rig)
+
+    def boom() -> bool:
+        raise error
+
+    restarts.on_stop = boom  # type: ignore[method-assign]
+    decision = rig.hooks.handle(rig.event(HookKind.STOP))
+    assert decision.allow
+    assert decision.message.startswith("bull safeguard could not run:")
+    assert ("tmux broken" in decision.message) or ("no tmux" in decision.message)
+    assert rig.store.calls == [("set_activity", (Activity.IDLE, False))]
+    assert rig.store.state.activity is Activity.IDLE
+
+
+@pytest.mark.parametrize("kind", [k for k in HookKind if k is not HookKind.STOP])
+def test_only_stop_asks_restarts(tmp_path: Path, kind: HookKind) -> None:
+    rig = _Rig(tmp_path)
+    restarts = _with_restarts(rig)
+    rig.hooks.handle(
+        rig.event(kind, agent="code-writer", command="git merge x", paths=(tmp_path,))
+    )
+    assert ("on_stop", ()) not in restarts.calls
 
 
 def test_notification_adds_one_at_the_mac_notice_and_records_no_activity(
