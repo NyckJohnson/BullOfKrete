@@ -17,6 +17,7 @@ _TABLE_ORDER = [
     "queue",
     "night",
     "notify",
+    "restart",
     "tweak",
     "adopt",
     "gates",
@@ -188,3 +189,23 @@ def test_help_lists_notify_right_after_night() -> None:
     last_night = max(i for i, token in enumerate(tokens) if token == "night")
 
     assert tokens[last_night + 1] == "notify"
+
+
+# --- feature auto-resume-after-usage-pause ----------------------------------------------
+
+
+def test_help_lists_restart_with_its_subcommands_and_the_commands_row_text() -> None:
+    text = render_help()
+
+    assert "bull restart" in text
+    for leaf in ("handoff", "run"):
+        assert leaf in text.split("bull restart", 1)[1].splitlines()[0]
+    assert "Automatic session restarts" in text
+
+
+def test_help_lists_restart_right_after_notify() -> None:
+    tokens = _first_tokens(render_help())
+
+    last_notify = max(i for i, token in enumerate(tokens) if token == "notify")
+
+    assert tokens[last_notify + 1] == "restart"
