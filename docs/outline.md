@@ -5447,7 +5447,7 @@ the `python_service` stack.)
 
 ### cli
 - Purpose: the composition root, the argument parser and `main`.
-- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, notify, hooks, plugin_text, claude_code, appinit
+- Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, notify, restart, hooks, plugin_text, claude_code, appinit
 - Files: Contracts/__init__.py | wiring.py, main.py, help.py, statusline.py
 - Changes (auto-resume-after-usage-pause): wiring.py, main.py, help.py
 - Changes (phone-notifications): wiring.py, main.py, help.py
