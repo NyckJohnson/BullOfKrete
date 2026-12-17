@@ -196,3 +196,29 @@ def test_tmux_protocol_methods() -> None:
     assert list(inspect.signature(Tmux.available).parameters) == ["self"]
     assert list(inspect.signature(Tmux.session_name).parameters) == ["self", "root"]
     assert list(inspect.signature(Tmux.running).parameters) == ["self", "name"]
+
+
+def test_tmux_current_session_signature_returns_optional_str() -> None:
+    sig = inspect.signature(Tmux.current_session)
+    assert list(sig.parameters) == ["self"]
+    assert "str" in str(sig.return_annotation)
+    assert "None" in str(sig.return_annotation)
+
+
+def test_tmux_send_line_signature_takes_name_and_text() -> None:
+    sig = inspect.signature(Tmux.send_line)
+    assert list(sig.parameters) == ["self", "name", "text"]
+    assert str(sig.return_annotation) == "None"
+
+
+def test_app_init_start_detached_signature_takes_path_and_extra() -> None:
+    sig = inspect.signature(AppInit.start_detached)
+    assert list(sig.parameters) == ["self", "path", "extra"]
+    assert str(sig.return_annotation) == "str"
+
+
+def test_existing_tmux_and_app_init_members_are_still_declared() -> None:
+    for name in ("available", "session_name", "running"):
+        assert callable(getattr(Tmux, name))
+    for name in ("init", "open_argv"):
+        assert callable(getattr(AppInit, name))
