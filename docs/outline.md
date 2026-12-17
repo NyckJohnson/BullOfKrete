@@ -55,7 +55,8 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
    status JSON) records 5-hour usage at 92% and shows the session's context use (`ctx 38%`; an input
    without a context figure shows `ctx –`). `bull status usage-check` prints `PAUSE` with the reset
    time; `bull hook before-agent` blocks the next subagent launch with the same reason. Dana commits
-   and runs `bull status pause "usage"`. In a fresh session, `bull hook session-start` prints the
+   and runs `bull status pause "usage"` (the app's config sets `usage.auto_resume = false`, so
+   it prints "automatic resume is off"; journey 23 covers the restart). In a fresh session, `bull hook session-start` prints the
    stage, the paused unit and "run `/bull:resume`"; usage is back at 10%, `usage-check` prints `OK`,
    `bull status resume` clears the pause. Ends when `bull status next` names the same unit.
    - Failure path: no usage data yet → `UNKNOWN` (exit 0) with a warning; agent launches are allowed.
@@ -444,6 +445,45 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       written", exit 1, and no notify.json or token file exists.
     - Skips the tmux parts when tmux isn't installed.
 
+23. **Automatic session restarts** (feature auto-resume-after-usage-pause) — on a fixture app
+    `tally` at stage 5 with `Counter` unit 1 in progress (`HOME`, `XDG_CONFIG_HOME` and
+    `XDG_DATA_HOME` temporary; stand-ins for `launchctl` and `claude` come first on `PATH` and
+    record their arguments), with a tmux session named as `bull apps` gives for `tally`, running
+    `cat`, and the test's commands run with `TMUX` set and inside that session's pane (so
+    `bull restart handoff` sees the app's own session).
+    - Boundary restart: after `Counter`'s merge and tag, `bull restart handoff "Counter merged"`
+      prints "RESTART: Counter merged" and `bull restart --json` shows a pending `boundary`
+      restart. `bull hook stop` (the turn ends) starts the restart in the background: the pane
+      shows `/clear`; the test then runs `bull hook session-start` (as the cleared session
+      would); the pane shows `/bull:resume`, and `bull restart --json` shows nothing pending. With
+      a relay marked running, the outbox holds one `restarted` notice "restarted: Counter merged"
+      and no `stopped` notice for that turn.
+    - Usage restart: `.bull/usage.json` holds a sample with 5-hour 92% resetting at T (a few
+      minutes ahead). `bull status pause "usage"` prints the pause and "restarts by itself at
+      <T + 1 min, local time>"; `~/Library/LaunchAgents/bull.restart.<session>.plist` runs
+      `<bull> restart run --app <root>` at T + 1 min, and the stand-in `launchctl` got one
+      `bootstrap`. The test writes a sample whose reset time has passed and runs `bull restart run
+      --app <root>` (as launchd would): the pane shows `/clear`, then (after `bull hook
+      session-start`) `/bull:resume`; the plist is gone (`launchctl bootout` called); nothing is
+      pending.
+    - Variant: with the tmux session stopped, `bull restart run --app <root>` starts it detached,
+      running the stand-in `claude` with `/bull:resume` as its first prompt; `bull apps` shows
+      `tally` running.
+    - Failure path: `bull status resume` before T removes the plist and the pending restart; a
+      later `bull restart run` prints "nothing to restart" and types nothing.
+    - Failure path: when `bull restart run` fires while the sample still checks PAUSE (the weekly
+      limit is over too, resetting at W), it types nothing, prints "still over a limit: restarts
+      at <W + 1 min>" and rewrites the plist for that time.
+    - Failure path: `bull restart handoff` with `session.auto_restart = false`, or outside the
+      app's tmux session (`TMUX` unset) → "STOP: …" naming why, plus "Good point to start a fresh
+      session; run `/bull:resume` there."; nothing pending, and `bull hook stop` types nothing.
+    - Failure path: `bull status pause "usage"` with no reset time in the sample → "no reset time
+      known: resume by hand with `/bull:resume`" and no plist; with `usage.auto_resume = false` →
+      "automatic resume is off".
+    - Skips the tmux parts when tmux isn't installed; there, `bull restart handoff` prints "STOP:
+      tmux is not installed" and `bull status pause "usage"` "tmux is not installed: resume by
+      hand with `/bull:resume`".
+
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
   `bull` command (see **Commands**) and the plugin's slash commands (`/bull:discuss`, `/bull:outline`,
@@ -469,6 +509,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull feature add "<Title>: <desc>" [--top]`, `import <file> [--section <heading>] [--dry-run]`, `list` *json*, `move <slug> <pos>`, `drop <slug>`, `start [<slug>] [--from <queued slug>]`, `plan`, `accept`, `abandon`, `resume <slug>`, `park`, `unpark [--no-stash]` | Backlog and feature cycle (`resume`: implemented in mergequeue, wired in features; `park`/`unpark`: feature park-and-unpark) | features |
 | `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>] [--no-tag]` *json*, `queue fix <slug>`, `queue push` *json*, `queue schedule [on\|off]` *json* | The merge queue: accepted features waiting to merge; `push`: push the trunk and its accepted tags (feature push-after-merge); `schedule`: opt the app in or out of the night run (feature night-run; implemented in night) | mergequeue |
 | `bull night [--app <path>] [--scheduled]`, `night report` *json*, `night seen`; inside a night run only: `night budget`, `night fix <slug>`, `night merge <slug>`, `night ask <slug>` | The night run and its morning report (feature night-run) | night |
+| `bull restart` *json*, `restart handoff "<reason>"`, `restart run [--app <path>]` | Automatic session restarts: show the pending restart; record a handoff at a boundary (prints `RESTART` or `STOP`); the restart itself (the stop hook and the timer run it) (feature auto-resume-after-usage-pause) | restart |
 | `bull notify setup`, `notify relay`, `notify test [path]`, `notify status` *json* | Phone notifications through a Telegram bot: guided setup, the relay (foreground; sends the outbox, types replies into tmux sessions), a test message, the state (feature phone-notifications) | notify |
 | `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
@@ -673,6 +714,7 @@ newline, written atomically. Times are ISO 8601 UTC with `Z`.
 | `.bull/backlog.json` | yes | `bull` only | feature queue (below) |
 | `.bull/usage.json` | no | `bull statusline` | latest usage sample |
 | `.bull/run/session.json` | no | `bull status asking`, `bull hook session-start\|human-reply\|stop` | the session's open question and activity (below) |
+| `.bull/run/restart.json`, `.bull/run/restart.log` | no | `bull restart`, `bull status pause\|resume`, `bull hook stop` | feature auto-resume-after-usage-pause: the pending restart (below); the background restart's output |
 | `.bull/events.jsonl` | no | every state change, gate step, agent hook | event log |
 | `.bull/passes/<sha>.json` | no | recording gate runs | gate-pass records |
 | `.bull/results/<part>/` | no | gates | stack results, coverage data, `failed.txt` (one test id per line) |
@@ -742,6 +784,9 @@ Flat keys; dotted keys (`models.reviewer = "sonnet"`) or tables (`[models]`) bot
 | max_files_per_unit | int ≥ 1 | 4 | all |
 | usage.pause_5h | int 1–100 | 85 | user, app |
 | usage.pause_weekly | int 1–100 | 95 | user, app |
+| usage.auto_resume | bool | `true` | user, app |
+| usage.resume_delay_minutes | int 0–60 | 1 | user, app |
+| session.auto_restart | bool | `true` | user, app |
 | coverage.exclude | list[str] (globs) | from the stack | stack, app, part |
 | coverage.exclude_extra | list[str] | `[]` | app, part |
 | coverage.auto_approve_defensive | bool | `true` | user, app |
@@ -767,6 +812,9 @@ without a shell) run once in the night worktree after the night moved `main`, e.
 install --reinstall .` for an app that is bull itself. One more layer, above all files, for
 `base_branch` only: the environment variable `BULL_BASE_BRANCH`, when set and not empty (layer
 `environment`); the night run sets it to its night branch inside the night worktree.
+(Feature auto-resume-after-usage-pause) `usage.auto_resume`: a usage pause schedules a restart at
+the reset time plus `usage.resume_delay_minutes`; `session.auto_restart`: the orchestrator's
+handoffs at boundaries restart the session (module restart). Both need tmux.
 (Feature push-after-merge) `push.enabled`: when true, a `bull queue run` or night run that moved
 the trunk pushes it and its accepted tags to the remote (module mergequeue, `TrunkPusher`).
 
@@ -779,6 +827,13 @@ context-window use and may be absent, which reads as null).
 `{format: 1, asking: {what: str, since: time} | null, activity: "idle"|"working"|null,
 activity_since: time|null}`. Machine-local (`.bull/run/` is already git-ignored), so writing it
 never dirties the tree mid-step. Missing or unreadable → no question, activity null.
+
+### restart.json (`.bull/run/restart.json`, feature auto-resume-after-usage-pause)
+`{format: 1, kind: "boundary"|"usage", reason: str, since: time, at: time|null}`: the one pending
+restart (`at`: when the usage timer fires; null for a boundary restart, which runs when the turn
+ends). Missing → nothing pending; unreadable → nothing pending, with one line on stderr. The usage
+timer's job is `~/Library/LaunchAgents/bull.restart.<tmux session name>.plist` (see module
+restart).
 
 ### apps.json (the per-user app registry)
 Lives in the user config folder (`Layouts.user_config_dir()`, e.g. `~/.config/bull/apps.json`); its
@@ -831,7 +886,7 @@ folder git shares between the app folder and its worktrees, so one lock covers b
 - `<user config dir>/notify-token`: the bot token, one line, mode 0600 (written so; a file
   readable by others is refused with the fix `chmod 600 <path>`). Never printed or logged.
 - `<user data dir>/notify/outbox/<time>-<random>.json`: one notice per file, `{format: 1, app:
-  str, kind: "stopped"|"at-the-mac"|"night", reason: str, detail: str, time: time}`, written
+  str, kind: "stopped"|"at-the-mac"|"night"|"restarted", reason: str, detail: str, time: time}`, written
   atomically by whichever hook or night adds it (no lock needed); sent in name order and deleted
   once Telegram accepted it.
 - `<user data dir>/notify/relay.pid`: the running relay's pid; a pid whose process is gone
@@ -959,16 +1014,17 @@ when `readers.py` defines `detect`.
 19. stacktest (depends on: foundation, gitrepo, stacks)
 20. stackflow (depends on: foundation, gitrepo, stacks, stacktest)
 21. notify (depends on: foundation, settings, status)
-22. night (depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue, notify)
-23. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night, notify)
-24. plugin_text (depends on: foundation)
-25. claude_code (depends on: foundation, gitrepo, settings, usage, stacks, hooks, plugin_text, night)
-26. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night)
-27. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, notify, hooks, plugin_text, claude_code, appinit)
-28. stack_fixture (depends on: stacks)
-29. stack_python_cli (depends on: stacks)
-30. stack_ios (depends on: stacks)
-31. stack_react_web (depends on: stacks)
+22. restart (depends on: foundation, settings, usage, status, notify)
+23. night (depends on: foundation, gitrepo, settings, usage, stacks, status, features, mergequeue, notify)
+24. hooks (depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night, notify, restart)
+25. plugin_text (depends on: foundation)
+26. claude_code (depends on: foundation, gitrepo, settings, usage, stacks, hooks, plugin_text, night)
+27. appinit (depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night)
+28. cli (depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, notify, restart, hooks, plugin_text, claude_code, appinit)
+29. stack_fixture (depends on: stacks)
+30. stack_python_cli (depends on: stacks)
+31. stack_ios (depends on: stacks)
+32. stack_react_web (depends on: stacks)
 
 (The four stack modules depend only on `stacks`; they come last because each one's self-test runs
 `bull stack test` end to end, which needs the whole command. stack_react_web comes after
@@ -1316,6 +1372,7 @@ the `python_service` stack.)
 - Changes (accept-tests-for-defensive-error): schema.py
 - Changes (night-run): Contracts/__init__.py, mocks/__init__.py, schema.py, loader.py, settings.py
 - Changes (push-after-merge): schema.py
+- Changes (auto-resume-after-usage-pause): schema.py
 - Contract changes (night-run): `Layer` gains a last member `ENV = "environment"`. Existing
   declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
@@ -1405,6 +1462,11 @@ the `python_service` stack.)
     user and app; "Failed branches the night session may fix per app"), `night.after_merge` (str,
     no default, app layer only; "Command run once after a night moved the trunk"). A layer may not
     set `night.hour` outside the user file (the existing layer problem).
+  - (Feature auto-resume-after-usage-pause) schema: `usage.auto_resume` (bool, default true, user
+    and app; "Restart the session by itself after a usage pause"), `usage.resume_delay_minutes`
+    (int 0–60, default 1, user and app; "Minutes after the usage reset before the restart"),
+    `session.auto_restart` (bool, default true, user and app; "Restart the session at each
+    boundary the orchestrator hands off at").
   - (Feature push-after-merge) schema: `push.enabled` (bool, default false, user and app; "Push the
     trunk and its accepted tags after a queue or night run moved it").
   - (Feature night-run) load: when the environment variable `BULL_BASE_BRANCH` is set and not empty,
@@ -1944,6 +2006,7 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, events, settings, memo, parts, usage
 - Files: Contracts/__init__.py, mocks/__init__.py | model.py, store.py, refs.py | transitions.py, modules.py, next_step.py | summary.py, cli.py | session.py
 - Changes (module-tag-and-branch-share-a-name): summary.py
+- Changes (auto-resume-after-usage-pause): cli.py
 - Changes (gui): Contracts/__init__.py, mocks/__init__.py, summary.py, cli.py
 - Changes (merge-queue-and-night-run): Contracts/__init__.py, mocks/__init__.py, store.py, transitions.py
 - Contract changes (merge-queue-and-night-run): `StatusStore` gains `resume_feature(slug)`; `mocks`
@@ -2406,6 +2469,10 @@ the `python_service` stack.)
     asks `ref tag done/<M>`); `module/*` stays listed for tags made before that.
   - cli: every `bull status …` command in **Commands**; refusals exit 1 with the reason; `usage-check`
     prints `OK|PAUSE|UNKNOWN: <reason>` (exit 0 for all three; `--json` gives the fields).
+  - cli (feature auto-resume-after-usage-pause): `bull status pause` prints, after its own
+    output, the line `after_pause()` returns; `bull status resume` then calls `after_resume()`.
+    Both callables are `register` arguments (below); a `BullError` from them is one line on
+    stderr and never undoes the pause or the resume.
 - Construction (internal; not contracts):
   - model.py: `status_from_json(data: object) -> Status` (malformed → `FileFormatError` naming
     the field) and `status_to_json(status: Status) -> dict[str, object]`; times are ISO 8601 UTC
@@ -2441,7 +2508,9 @@ the `python_service` stack.)
     `git.tags(app.root, …)`.
   - session.py (feature gui): `LiveSessionStore(app: AppLayout, files: Files, clock: Clock)`;
     the file is `app.run_dir / "session.json"`. cli.py's `register` gains a keyword argument
-    `session: Callable[[], SessionStore]`.
+    `session: Callable[[], SessionStore]`. (Feature auto-resume-after-usage-pause) `register`
+    gains keyword arguments `after_pause: Callable[[], str] | None = None` and `after_resume:
+    Callable[[], None] | None = None` (None → nothing extra; cli's wiring passes restart's).
   - cli.py (decisions-log convention): `register(commands, store: Callable[[], StatusStore], refs:
     Callable[[], Refs], progress: Callable[[], Progress], usage: Callable[[], Usage], memo:
     Callable[[], Memo]) -> None` (`memo` = the parsed `docs/outline.md`, built by `cli.wiring`).
@@ -4029,12 +4098,16 @@ the `python_service` stack.)
   tmux are appinit's, which comes later in the build order: the relay gets them through
   `AppDirectory`, which cli's wiring implements.
 - Files: Contracts/__init__.py, mocks/__init__.py | store.py, outbox.py | telegram.py, setup.py | relay.py, replies.py | cli.py
+- Changes (auto-resume-after-usage-pause): Contracts/__init__.py, outbox.py
+- Contract changes (auto-resume-after-usage-pause): `NoticeKind` gains a last member `RESTARTED =
+  "restarted"` (the session was restarted by bull). Existing declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class NoticeKind(Enum):
       STOPPED = "stopped"  # the session finished its turn and waits (stop hook)
       AT_THE_MAC = "at-the-mac"  # a permission or choice prompt waits (notification hook)
       NIGHT = "night"  # the night run ended for the app
+      RESTARTED = "restarted"  # feature auto-resume-after-usage-pause
 
 
   @dataclass(frozen=True)
@@ -4078,6 +4151,8 @@ the `python_service` stack.)
     file atomically and returns True. pending → the files in name order; a file that doesn't
     parse is moved aside as `<name>.bad` with one line on stderr and skipped. remove → deletes the
     file; already gone → nothing.
+  - (Feature auto-resume-after-usage-pause) pending reads a notice of kind `restarted` like the
+    others; it is sent by the same rule.
   - Message text (one rule, for every send): `<app folder name> — <reason>`, then, when
     `detail` isn't empty, a blank line and the detail. Plain text (no parse mode). A detail longer
     than 3000 characters keeps its last 3000, starting with "…".
@@ -4179,6 +4254,131 @@ the `python_service` stack.)
   prints them.
 - Reference tests: none.
 - Contract: docs/api/notify.md
+
+### restart
+- Purpose: automatic session restarts (feature auto-resume-after-usage-pause): the handoff the
+  orchestrator records at a boundary, the timer a usage pause sets, and the restart itself, which
+  types `/clear` and then `/bull:resume` into the app's tmux session (or starts that session), so
+  a usage pause ends by itself and each stretch of work starts with a small context.
+- Depends on: foundation, settings, usage, status, notify
+- Note: tmux and the provider's launch are appinit's, which comes later in the build order: the
+  module reaches them through `SessionDriver`, which cli's wiring implements. status is used for
+  its contracts (`StatusStore` for the pause, `SessionStore` for the activity); notify for
+  `Outbox` and `Notice`.
+- Files: Contracts/__init__.py, mocks/__init__.py | store.py, timer.py | handoff.py, restarter.py | cli.py
+- Protocol (draft; lives in `Contracts/`):
+  ```python
+  class RestartKind(Enum):
+      BOUNDARY = "boundary"  # a handoff: runs when the turn ends
+      USAGE = "usage"  # a usage pause: runs when the timer fires
+
+
+  @dataclass(frozen=True)
+  class PendingRestart:
+      kind: RestartKind
+      reason: str
+      since: datetime
+      at: datetime | None  # USAGE: when the timer fires; BOUNDARY: None
+
+
+  class HandoffVerdict(Enum):
+      RESTART = "RESTART"
+      STOP = "STOP"
+
+
+  @dataclass(frozen=True)
+  class Handoff:
+      verdict: HandoffVerdict
+      reason: str  # RESTART: the handoff's reason; STOP: why it can't restart
+
+
+  class SessionDriver(Protocol):  # implemented in cli's wiring (appinit's Tmux and AppInit)
+      def available(self) -> bool: ...  # tmux is installed
+      def running(self, root: Path) -> bool: ...  # the app's tmux session runs
+      def inside(self, root: Path) -> bool: ...  # this process runs inside that session
+      def type_line(self, root: Path, text: str) -> None: ...  # BullError on failure
+      def start(self, root: Path, prompt: str) -> None: ...  # detached; BullError on failure
+
+
+  class Restarts(Protocol):
+      def pending(self) -> PendingRestart | None: ...
+      def handoff(self, reason: str) -> Handoff: ...
+      def after_pause(self) -> str: ...  # one line for `bull status pause`
+      def after_resume(self) -> None: ...
+      def on_stop(self) -> bool: ...  # True when it started a boundary restart
+      def run(self) -> str: ...  # the restart itself; one line
+  ```
+  `RestartError` (a foundation `BullError`) lives in `Contracts/`. `mocks` holds
+  `MockSessionDriver` (records typed lines and starts; `available`, `running`, `inside`
+  settable) and `MockRestarts`.
+- Behavior spec:
+  - Files and formats: restart.json and the job's plist (see **Data models**). The plist's job
+    label is `bull.restart.<tmux session name>` (appinit's `session_name`, which the driver gives
+    through `SessionDriver`; the module asks the wiring for it as `name_for(root)`, a construction
+    argument). store.py reads and writes restart.json atomically; a missing file → None; an
+    unreadable one → None with one line on stderr "bull: restart.json unreadable, ignored:
+    <error>".
+  - handoff(reason) (`bull restart handoff "<reason>"`): STOP, nothing written, when the first of
+    these holds: `session.auto_restart` false → "automatic restarts are off
+    (`session.auto_restart`)"; tmux not available → "tmux is not installed"; not inside the
+    app's tmux session → "this session doesn't run in the app's tmux session (open it with `bull
+    open --tmux`)"; inside a night run (`BULL_NIGHT_RECORD` set) → "inside a night run". Else
+    writes a BOUNDARY restart (replacing any pending one) and returns RESTART. The CLI prints
+    "RESTART: <reason>" and, on the next line, "End your turn now: the session restarts with
+    `/clear` and `/bull:resume`."; or "STOP: <why>" and "Good point to start a fresh session; run
+    `/bull:resume` there."; exit 0 for both. An empty reason → usage error, exit 2.
+  - on_stop() (the stop hook): a pending BOUNDARY restart → starts `bull restart run --app
+    <root>` detached (its own process group; stdin from /dev/null; output appended to
+    `.bull/run/restart.log`) and returns True; otherwise (none, or USAGE) → False. Inside a night
+    run → False.
+  - after_pause() (after `bull status pause`): returns the line the pause prints, and does
+    nothing else, when the first of these holds: `usage.auto_resume` false → "automatic resume
+    is off"; `Usage.check()` isn't PAUSE or has no `resets_at` → "no reset time known: resume by
+    hand with `/bull:resume`"; tmux not available → "tmux is not installed: resume by hand with
+    `/bull:resume`"; no `launchctl` on `PATH` → "automatic resume needs launchd (macOS): resume by
+    hand with `/bull:resume`". Else: `at` = `resets_at` + `usage.resume_delay_minutes`; installs
+    the job (timer.py, below) and writes a USAGE restart (reason = the check's reason, `at`);
+    returns "restarts by itself at <at, local HH:MM; with the date when not today>". A failing
+    `launchctl` → "couldn't schedule the restart: <its output>: resume by hand with
+    `/bull:resume`", nothing pending.
+  - The job (timer.py): `ProgramArguments` = [the running `bull` script's absolute path,
+    `restart`, `run`, `--app`, <root>], `StartCalendarInterval` `{Month, Day, Hour, Minute}` of
+    `at` on the local clock, `EnvironmentVariables` `PATH` (at the time of the pause) and
+    `XDG_CONFIG_HOME`/`XDG_DATA_HOME` when set; output appended to `.bull/run/restart.log`.
+    Installing writes the plist atomically and runs `launchctl bootstrap gui/<uid> <plist>` (after
+    `launchctl bootout gui/<uid>/<label>` when one was loaded); removing runs the bootout and
+    deletes the plist (no plist → nothing). launchd runs a job missed while the Mac slept when it
+    wakes, so a late run is normal.
+  - after_resume() (after `bull status resume`): a pending USAGE restart → removes the job and
+    the pending restart. A BOUNDARY one stays.
+  - run() (`bull restart run [--app <path>]`; `--app` defaults to the current folder's app):
+    1. Nothing pending → "nothing to restart" (and removes a leftover job).
+    2. USAGE: the status isn't paused any more → removes the job and the pending restart, "the
+       pause was already cleared". `Usage.check()` still PAUSE with a `resets_at` → reinstalls
+       the job for that reset plus the delay, rewrites `at`, "still over a limit: restarts at
+       <time>" (no `resets_at` → as "no reset time known" above, nothing pending). OK or UNKNOWN
+       → goes on.
+    3. The app's tmux session runs: waits until the session's activity is `idle` (polling
+       `SessionStore.load()` every 2 s, for at most 10 minutes; still busy → `RestartError` "the
+       session stayed busy for 10 minutes"); types `/clear`; waits until `activity_since` is later
+       than the typing time (the session-start hook records it) for at most 30 s, then types
+       `/bull:resume` either way. Not running → `SessionDriver.start(root, "/bull:resume")`.
+    4. Removes the job (USAGE) and the pending restart, adds one notice (`Outbox.add`, kind
+       `restarted`, reason "restarted: <reason>", detail ""), returns "restarted <app folder
+       name>: <reason>".
+    A `BullError` from the driver → the pending restart and the job are removed, a notice
+    "restart failed: <error>" is added, and `RestartError` with the error goes to the CLI (exit
+    1). Adding a notice is best effort (`BullError`, `OSError` → one line on stderr).
+  - `bull restart` *json*: `{pending: {kind, reason, since, at} | null}`; the text form prints
+    "nothing pending" or "<kind> restart pending: <reason>" (plus "at <time>").
+- Construction (internal; not contracts): `LiveRestarts(root: Path, files: Files, clock:
+  Clock, settings: Settings, usage: Usage, store: StatusStore, session: SessionStore, driver:
+  SessionDriver, outbox: Outbox, runner: Runner, env: Mapping[str, str], bull_argv:
+  Sequence[str], name_for: Callable[[Path], str], sleep: Callable[[float], None])`;
+  `restart_cli.register(commands, restarts: Callable[[Path | None], Restarts], out, err)` in
+  cli.py.
+- Reference tests: none.
+- Contract: (written after the module is built)
 
 ### night
 - Purpose: the night run (feature night-run): a scheduled, plain-bull run that, for each app that
@@ -4487,8 +4687,9 @@ the `python_service` stack.)
 ### hooks
 - Purpose: the safeguards as provider-neutral decisions: session start, usage guard, merge guard,
   test protection, reference protection, agent start/end events.
-- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night, notify
+- Depends on: foundation, gitrepo, events, settings, memo, usage, stacks, parts, status, gates, tweak, night, notify, restart
 - Files: Contracts/__init__.py, mocks/__init__.py | merge_guard.py, protection.py | usage_guard.py, session.py, dispatch.py | notices.py
+- Changes (auto-resume-after-usage-pause): dispatch.py, notices.py
 - Changes (phone-notifications): Contracts/__init__.py, dispatch.py
 - Contract changes (phone-notifications): `HookKind` gains `NOTIFICATION = "notification"`;
   `HookEvent` gains a last field `message: str | None = None` (STOP: the session's last message;
@@ -4568,6 +4769,11 @@ the `python_service` stack.)
     contract change (<what>)"; a unit `blocked` → "blocked: <M> unit <n>" (the first in build
     order); else "waiting for you". Not inside a night run (`BULL_NIGHT_RECORD` set in the hook's
     environment): the night reports for itself.
+  - (Feature auto-resume-after-usage-pause) STOP, after recording idle: `Restarts.on_stop()`;
+    when it started a restart, the turn's `stopped` notice is not added (the restart adds its
+    own). Otherwise the notice is added as above, and a "paused: <reason>" reason gains "; restarts
+    at <HH:MM>" when a USAGE restart is pending (`Restarts.pending()`). Best effort, like the
+    notice: a failure (`BullError`, `OSError`) allows with the "could not run" message on stderr.
   - NOTIFICATION (feature phone-notifications; a permission or choice prompt waits): adds a
     notice of kind `at-the-mac`, reason "needs you at the Mac", detail `event.message` or "" (not
     inside a night run either). It records no activity and never blocks.
@@ -4633,6 +4839,9 @@ the `python_service` stack.)
   `stopped(event: HookEvent) -> None` (STOP's notice) and `at_the_mac(event: HookEvent) -> None`
   (NOTIFICATION's); each does nothing inside a night run and lets a `BullError` or `OSError`
   from the store or the outbox through, which `LiveHooks` turns into the best-effort rule above.
+  (Feature auto-resume-after-usage-pause) `LiveHooks` and `StopNotices` each gain a last argument
+  `restarts: Restarts | None = None` (None → no restarts; cli's wiring builds restart's for the
+  hook's app).
 - Reference tests: v1-tests/test_merge_guard.py (all); v1-tests/test_parts.py::test_code_writer_kept_out_of_every_part_s_tests
 - Contract: see `docs/api/hooks.md` (generated; do not edit by hand)
 
@@ -4651,6 +4860,7 @@ the `python_service` stack.)
 - Changes (park-and-unpark): commands/feature.md, commands/resume.md
 - Changes (night-run): orchestrator.md, commands/status.md, commands/resume.md, commands/night.md
 - Changes (push-after-merge): orchestrator.md, commands/feature.md
+- Changes (auto-resume-after-usage-pause): orchestrator.md, commands/discuss.md, commands/outline.md, commands/setup.md, commands/skeleton.md, commands/prototype.md, commands/build.md, commands/verify.md, commands/feature.md, commands/adopt.md, commands/resume.md
 - Protocol (draft; lives in `Contracts/`):
   ```python
   @dataclass(frozen=True)
@@ -4698,6 +4908,24 @@ the `python_service` stack.)
     app can show that it waits for the human; the human's reply clears it by itself (a hook), so
     there is nothing to clear afterwards. `bull status wait` (contract approvals) is still run as
     before, as well.
+  - (Feature auto-resume-after-usage-pause) The pipeline goes on by itself:
+    - The orchestrator's "Never start the next stage yourself" rule is gone. At a stage's end
+      (and in `/bull:resume`) the orchestrator goes on into the next stage that `bull status next`
+      names. It stops only when the human must decide: an approval at a checkpoint (the memo, the
+      prototype's flow, acceptance), setup's manual steps while `bull stack check` fails, a
+      contract change, a blocked unit, a subagent's question, code not in the spec, and which
+      feature to start next. The stages table's "Command" column says the command starts the
+      stage when run by hand, and `/bull:resume` goes on into it.
+    - **Handing off** becomes: at each boundary (after a module's merge and tag, after a fix to
+      a finished module is merged and tagged, and at each stage's end) commit, then run `bull
+      restart handoff "<what just finished>"`. On `RESTART`, end the turn at once with one line
+      saying what finished: bull restarts the session. On `STOP`, tell the human the line it
+      prints and stop, as before. Also run it when the context is getting long at any other step
+      boundary.
+    - Golden rule 8 (usage pause): after `bull status pause "<reason>"`, tell the human the line
+      it printed (the restart time, or why it must be resumed by hand) and stop.
+    - The stage commands' closing lines and `/bull:resume` follow these rules: build after each
+      module and fix, verify after each fix, feature at its stage boundaries, adopt as build.
   - Module tags (feature module-tag-and-branch-share-a-name): the orchestrator's stages table says
     each module merged → tag `done/<M>`; Stage 5 step 9 tags with `bull status ref tag done/<M>`.
     Safeguards: the merge guard (and `bull gates --after-merge`) refuses a name that is both a
@@ -5051,6 +5279,10 @@ the `python_service` stack.)
 - Depends on: foundation, gitrepo, settings, formats, stacks, status, adoption, stackflow, claude_code, night
 - Files: Contracts/__init__.py, mocks/__init__.py | init.py, doctor.py, cli.py | registry.py, tmux.py
 - Changes (night-run): Contracts/__init__.py, mocks/__init__.py, cli.py, registry.py
+- Changes (auto-resume-after-usage-pause): Contracts/__init__.py, mocks/__init__.py, init.py, tmux.py
+- Contract changes (auto-resume-after-usage-pause): `Tmux` gains `current_session() -> str |
+  None` and `send_line(name: str, text: str) -> None`; `AppInit` gains `start_detached(path:
+  Path, extra: Sequence[str]) -> str`; `mocks` follows. Existing declarations unchanged.
 - Contract changes (night-run): `AppEntry` gains a last field `night: str | None = None`; `mocks`
   follows. Existing declarations unchanged.
 - Changes (gui): Contracts/__init__.py, mocks/__init__.py, init.py, doctor.py, cli.py
@@ -5181,6 +5413,15 @@ the `python_service` stack.)
     in the environment) attach becomes `["tmux", "switch-client", "-t", "=<name>"]`, and a new
     session is started detached and switched to in one tmux command (`new-session -d … ";"
     switch-client -t =<name>`). Plain `bull open` (tmux false) is unchanged.
+  - (Feature auto-resume-after-usage-pause) Tmux.current_session: `TMUX` unset → None; else
+    `tmux display-message -p '#{session_name}'`'s output (failing → None). send_line(name, text):
+    `tmux send-keys -t =<name>: -l -- <text>` (a trailing `;` passed as `\;`, as notify does),
+    then `tmux send-keys -t =<name>: Enter`; a failing command → `BullError` "couldn't type into
+    <name>: <tmux's message>". AppInit.start_detached(path, extra): the checks of open_argv with
+    tmux (same refusals, before rendering); the session already running → `BullError` "<name> is
+    already running"; else renders the plugin and runs `tmux new-session -d -s <name> -c <root>
+    <provider launch argv with extra>`, returns the session name; a failing command → `BullError`
+    with tmux's message. It never attaches or switches.
   - (Feature night-run) entries: `night` = `NightReports.unseen_line(path)` for an app that
     exists (a stack repo, a missing folder, or a failure to read → None; a failure to read
     (`BullError`, `OSError`) also writes one line on stderr per unreadable record, `bull: night record unreadable,
@@ -5208,6 +5449,7 @@ the `python_service` stack.)
 - Purpose: the composition root, the argument parser and `main`.
 - Depends on: foundation, gitrepo, events, settings, formats, memo, usage, stacks, parts, status, features, coverage, api, interfaces, adoption, gates, mergequeue, tweak, stacktest, stackflow, night, notify, hooks, plugin_text, claude_code, appinit
 - Files: Contracts/__init__.py | wiring.py, main.py, help.py, statusline.py
+- Changes (auto-resume-after-usage-pause): wiring.py, main.py, help.py
 - Changes (phone-notifications): wiring.py, main.py, help.py
 - Changes (night-run): wiring.py, main.py, help.py
 - Changes (tweak-flow): wiring.py, help.py
@@ -5254,6 +5496,13 @@ the `python_service` stack.)
     known (its next step worked out without one), not as "can't read status".
     The summary's stage is the active track's (the adoption's, else the feature's, else the
     app's); a session with no open question and no recorded activity adds no suffix.
+  - Feature auto-resume-after-usage-pause: wiring builds `LiveRestarts` for the app found (and
+    for `--app`), passes its `after_pause`/`after_resume` to status's `register` and it to the
+    hooks (`LiveHooks`, `StopNotices`), and registers `bull restart …`. It implements restart's
+    `SessionDriver` from appinit: `available` = `Tmux.available()`; `running(root)` =
+    `Tmux.running(Tmux.session_name(root))`; `inside(root)` = `Tmux.current_session()` equals that
+    name; `type_line` = `Tmux.send_line`; `start(root, prompt)` = `AppInit.start_detached(root,
+    [prompt])`; `name_for` = `Tmux.session_name`. `bull help` lists `restart` after `notify`.
   - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
     `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
   - Feature reopen-finished-units: wiring builds `LiveRefs` with the git and the app root (every
@@ -5880,3 +6129,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-13: feature phone-notifications, verify review — human decided: a reply ending in `;` is typed unchanged by passing the final `;` as `\;` (checked against tmux 2026-12-13), not refused. Journey 22 gains a reply case for `-` and `;`.
 - 2026-12-13: feature phone-notifications, verify review — human decided: notify.json, the outbox and relay.pid keep the default file permissions (only the token file is 0600); a single-user Mac is assumed.
 - 2026-12-13: feature phone-notifications, verify review — human decided: `bull notify setup` shows the proposed owner and group and asks "use these? [y/N]" before writing anything, so whoever writes first in a group can't silently become the owner. Journey 22 answers `y`, and gains a cancel failure path.
+- 2026-12-16: feature auto-resume-after-usage-pause (Automatic session restarts) — human decided: bull restarts the orchestrator session from outside, through the app's tmux session: it types `/clear`, then `/bull:resume` once the session is idle, or starts the tmux session detached with `/bull:resume` when none runs. A usage pause schedules this (on by default, `usage.auto_resume`) with a one-shot launchd job 1 minute (`usage.resume_delay_minutes`) after the reset; launchd runs it on wake if the Mac slept; a pause already cleared → nothing; still over a limit → it reschedules itself; no reset time, no tmux or no launchd → nothing scheduled and the pause says so. The orchestrator also hands off at each boundary (after a module's merge, after a fix to a finished module, at each stage's end) and bull restarts the session at once (`session.auto_restart`, on by default; always, no context threshold); without tmux or with the setting off it stops there with today's fresh-session message. The rule that the human starts each stage is removed: the pipeline goes on by itself and stops only for a human decision. Each restart adds a phone notice. Folds in the queued idea automatic-orchestrator-restarts (dropped). Out of scope: context-threshold restarts, sessions not run by bull, timers other than launchd. New module restart (after notify; tmux reaches it through `SessionDriver`, implemented in cli's wiring); changes in settings, status, notify, hooks, appinit, cli, plugin_text. Contract changes: notify (`NoticeKind.RESTARTED`), appinit (`Tmux.current_session`, `Tmux.send_line`, `AppInit.start_detached`). Journeys 3 (changed) and 23 (new).
