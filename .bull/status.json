@@ -1344,7 +1344,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T05:01:33.358637Z"
       },
-      "state": "pending",
+      "state": "in_progress",
       "units": [
         {
           "attempts": 1,
