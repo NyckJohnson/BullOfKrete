@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Callable
 from typing import TextIO
 
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.memo.Contracts import Memo
 from bull.Modules.status.Contracts import (
     ModuleState,
@@ -37,8 +39,15 @@ def register(
     memo: Callable[[], Memo],
     *,
     session: Callable[[], SessionStore],
+    after_pause: Callable[[], str] | None = None,
+    after_resume: Callable[[], None] | None = None,
 ) -> None:
-    """Add `status` and its subcommands; providers are called only when one runs."""
+    """Add `status` and its subcommands; providers are called only when one runs.
+
+    `after_pause` runs once a pause is recorded and its line is printed; `after_resume` runs
+    once a resume is recorded (feature auto-resume-after-usage-pause). A `BullError` from
+    either is reported as one line on stderr and never undoes the pause or the resume.
+    """
     status = commands.add_parser("status", help="Pipeline state: summary and changes")
     status.add_argument("--json", action="store_true", help="Print JSON")
 
@@ -122,12 +131,22 @@ def register(
 
     def run_pause(args: argparse.Namespace, out: TextIO) -> int:
         store().pause(args.reason)
+        if after_pause is not None:
+            try:
+                out.write(f"{after_pause()}\n")
+            except BullError as error:
+                _warn(error)
         return 0
 
     leaf("pause", "Pause the pipeline", run_pause).add_argument("reason")
 
     def run_resume(args: argparse.Namespace, out: TextIO) -> int:
         store().resume()
+        if after_resume is not None:
+            try:
+                after_resume()
+            except BullError as error:
+                _warn(error)
         return 0
 
     leaf("resume", "Clear a pause", run_resume)
@@ -300,6 +319,11 @@ def _register_asking(
         return 0
 
     asking.set_defaults(run=run_asking)
+
+
+def _warn(error: BullError) -> None:
+    """Report a follow-up's failure as one line on stderr; the command itself succeeded."""
+    sys.stderr.write(f"bull: {error.message}\n")
 
 
 def _write_json(out: TextIO, data: object) -> None:
