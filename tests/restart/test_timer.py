@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -49,6 +50,24 @@ class DiskFiles(Files):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as f:
             f.write(line + "\n")
+
+
+class BootoutFailsRunner(MockRunner):
+    """launchctl works, except `bootout`, which fails."""
+
+    def run(
+        self,
+        argv: Sequence[str],
+        cwd: Path,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> RunResult:
+        result = super().run(argv, cwd, env, timeout)
+        if len(argv) > 1 and argv[0] == "launchctl" and argv[1] == "bootout":
+            return RunResult(
+                tuple(argv), 5, "", "Boot-out failed: 5: Input/output error", 0.0
+            )
+        return result
 
 
 class Rig:
@@ -245,3 +264,36 @@ def test_remove_leaves_another_apps_job_alone(rig: Rig) -> None:
     other.write_bytes(plistlib.dumps({"Label": "bull.restart.other"}))
     rig.timer.remove(NAME)
     assert other.is_file()
+
+
+def test_remove_with_a_failing_bootout_is_an_error_and_the_plist_is_gone(
+    rig: Rig,
+) -> None:
+    rig.timer.install(rig.root, NAME, AT)
+    rig.runner.__class__ = BootoutFailsRunner
+    with pytest.raises(RestartError) as caught:
+        rig.timer.remove(NAME)
+    assert "Boot-out failed" in caught.value.message
+    assert not rig.plist_path.exists()
+
+
+@pytest.mark.parametrize("home", [None, ""])
+def test_a_missing_home_is_an_error_before_any_plist_or_launchctl(
+    tmp_path: Path, home: str | None
+) -> None:
+    rig = Rig(tmp_path.resolve())
+    env = {"PATH": "/usr/bin"}
+    if home is not None:
+        env["HOME"] = home
+    timer = RestartTimer(rig.runner, DiskFiles(), env, BULL)
+    for call in (
+        lambda: timer.plist_path(NAME),
+        lambda: timer.install(rig.root, NAME, AT),
+        lambda: timer.remove(NAME),
+    ):
+        with pytest.raises(RestartError) as caught:
+            call()
+        assert "HOME is not set" in caught.value.message
+    assert rig.launchctl() == []
+    assert not rig.plist_path.exists()
+    assert not (rig.root / "Library").exists()

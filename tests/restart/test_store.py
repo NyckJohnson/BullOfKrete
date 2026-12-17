@@ -64,6 +64,22 @@ def _file(root: Path) -> Path:
     return root / ".bull" / "run" / "restart.json"
 
 
+def _doc(**changes: object) -> str:
+    data: dict[str, object] = {
+        "format": 1,
+        "kind": "usage",
+        "reason": "usage limit",
+        "since": SINCE.isoformat(),
+        "at": AT.isoformat(),
+    }
+    for key, value in changes.items():
+        if value is None and key in ("reason", "since"):
+            del data[key]
+        else:
+            data[key] = value
+    return json.dumps(data)
+
+
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     return tmp_path.resolve()
@@ -139,7 +155,23 @@ def test_the_file_is_written_atomically(root: Path) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["", "not json at all", "{", "[1, 2]", '{"format": 1}'],
+    [
+        "",
+        "not json at all",
+        "{",
+        "[1, 2]",
+        '{"format": 1}',
+        _doc(format=2),
+        _doc(format="1"),
+        _doc(reason=None),
+        _doc(reason=5),
+        _doc(since=None),
+        _doc(since=5),
+        _doc(at=5),
+        _doc(at=["x"]),
+        _doc(since="not a time"),
+        _doc(at="not a time"),
+    ],
 )
 def test_an_unreadable_file_reads_as_nothing_with_one_stderr_line(
     store: RestartStore, root: Path, err: io.StringIO, text: str

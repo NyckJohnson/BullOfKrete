@@ -317,6 +317,17 @@ def test_after_pause_a_failing_launchctl_leaves_nothing_pending(rig: Rig) -> Non
     assert not rig.plist_path.exists()
 
 
+@pytest.mark.parametrize("delay", [True, "5", 2.5, None])
+def test_after_pause_counts_a_delay_that_is_not_an_int_as_zero(
+    rig: Rig, delay: Any
+) -> None:
+    rig.settings.extra["usage.resume_delay_minutes"] = delay
+    rig.restarts.after_pause()
+    pending = rig.restarts.pending()
+    assert pending is not None
+    assert pending.at == RESETS
+
+
 # --------------------------------------------------------------- after_resume
 
 
@@ -612,3 +623,21 @@ def test_pending_reads_what_after_pause_wrote(rig: Rig) -> None:
     assert pending is not None
     assert pending.kind is RestartKind.USAGE
     assert pending.since == NOW
+
+
+def test_run_still_over_a_limit_with_a_failing_reinstall_clears_the_restart(
+    rig: Rig,
+) -> None:
+    rig.write_pending(RestartKind.USAGE, at=RESETS)
+    rig.pause_status()
+    rig.runner.results["launchctl"] = RunResult(
+        ("launchctl",), 37, "", "Bootstrap failed: 5: Input/output error", 0.0
+    )
+    line = rig.restarts.run()
+    assert line.startswith("couldn't schedule the restart: ")
+    assert "Input/output error" in line
+    assert line.endswith(f": {BY_HAND}")
+    assert rig.restarts.pending() is None
+    assert not rig.plist_path.exists()
+    assert rig.typed() == [] and rig.driver.started == []
+    assert rig.outbox.notices == []

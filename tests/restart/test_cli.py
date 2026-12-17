@@ -258,3 +258,9 @@ def test_restart_json_shows_a_boundary_restart_with_null_at(rig: Rig) -> None:
     assert pending["kind"] == "boundary"
     assert pending["reason"] == "Counter merged"
     assert pending["at"] is None
+
+
+def test_the_default_today_is_the_local_date_not_a_datetime() -> None:
+    today = cli._today()
+    assert type(today) is date
+    assert today == datetime.now().date()
