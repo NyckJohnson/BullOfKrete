@@ -4,7 +4,8 @@ from __future__ import annotations
 
 # One group per row of the Commands table, in its order: (usage lines, what the row does).
 # The `night` row's lines close the `queue` group, so they follow the queue lines directly;
-# the `notify` row's lines follow the night's in the same group (feature phone-notifications).
+# the `notify` row's lines follow the night's in the same group (feature phone-notifications),
+# and the `restart` row's follow notify's (feature auto-resume-after-usage-pause).
 # Continuation lines are written in full (`bull <command> …`) so every line names its command.
 _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
@@ -53,12 +54,15 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
             "bull night [--app <path>] [--scheduled] | report [--json] | seen",
             "bull night budget | fix <slug> | merge <slug> | ask <slug> (night run only)",
             "bull notify setup | relay | test [path] | status [--json]",
+            'bull restart [--json] | handoff "<reason>" | run [--app <path>]',
         ),
         (
             "The merge queue: accepted features waiting to merge; the night run and its"
             " report. Phone notifications through a Telegram bot: guided setup, the relay"
             " (foreground; sends the outbox, types replies into tmux sessions), a test"
-            " message, the state"
+            " message, the state. Automatic session restarts: the pending restart, a"
+            " handoff at a boundary (prints RESTART or STOP), the restart itself (the stop"
+            " hook and the timer run it)"
         ),
     ),
     (
