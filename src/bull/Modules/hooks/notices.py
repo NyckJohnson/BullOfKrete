@@ -8,6 +8,7 @@ from pathlib import Path
 from bull.Modules.foundation.Contracts import Clock
 from bull.Modules.hooks.Contracts import HookEvent
 from bull.Modules.notify.Contracts import Notice, NoticeKind, Outbox
+from bull.Modules.restart.Contracts import RestartKind, Restarts
 from bull.Modules.status.Contracts import (
     SessionStore,
     Status,
@@ -25,6 +26,10 @@ class StopNotices:
     `app` is the app root (the notice's `app`). Inside a night run (`BULL_NIGHT_RECORD` set in
     `env`) neither method adds anything: the night reports for itself. A `BullError` or
     `OSError` from the stores or the outbox propagates; `LiveHooks` applies the best-effort rule.
+
+    With `restarts` given, a "paused: <reason>" reason gains "; restarts at <HH:MM>" (local
+    time) when a USAGE restart with a time is pending (feature auto-resume-after-usage-pause).
+    Errors from `Restarts.pending()` propagate too.
     """
 
     def __init__(
@@ -35,6 +40,7 @@ class StopNotices:
         session: SessionStore,
         clock: Clock,
         env: Mapping[str, str],
+        restarts: Restarts | None = None,
     ) -> None:
         self._app = app
         self._outbox = outbox
@@ -42,6 +48,7 @@ class StopNotices:
         self._session = session
         self._clock = clock
         self._env = env
+        self._restarts = restarts
 
     def stopped(self, event: HookEvent) -> None:
         """Adds STOP's `stopped` notice, its reason the first condition that holds."""
@@ -73,12 +80,27 @@ class StopNotices:
         asking = self._session.load().asking
         if asking is not None:
             return f"asks: {asking.what}"
-        return _status_reason(self._store.load())
+        status = self._store.load()
+        if status.pause is not None:
+            return f"paused: {status.pause.reason}{self._restart_suffix()}"
+        return _status_reason(status)
+
+    def _restart_suffix(self) -> str:
+        """ "; restarts at HH:MM" (local time) for a pending timed USAGE restart, else ""."""
+        if self._restarts is None:
+            return ""
+        pending = self._restarts.pending()
+        if (
+            pending is None
+            or pending.kind is not RestartKind.USAGE
+            or pending.at is None
+        ):
+            return ""
+        return f"; restarts at {pending.at.astimezone().strftime('%H:%M')}"
 
 
 def _status_reason(status: Status) -> str:
-    if status.pause is not None:
-        return f"paused: {status.pause.reason}"
+    """The reason for a status without a pause."""
     if status.waiting is not None:
         waiting = status.waiting
         return (
