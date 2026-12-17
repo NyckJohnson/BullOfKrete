@@ -23,8 +23,8 @@ from bull.Modules.appinit.init import LiveAppInit
 from bull.Modules.appinit.mocks import MockAppRegistry, MockTmux
 from bull.Modules.claude_code.mocks import MockProvider
 from bull.Modules.formats.mocks import MockFormats
-from bull.Modules.foundation.Contracts import AppLayout, BullError, Files
-from bull.Modules.foundation.mocks import MockLayouts, sample_layout
+from bull.Modules.foundation.Contracts import AppLayout, BullError, Files, RunResult
+from bull.Modules.foundation.mocks import MockLayouts, MockRunner, sample_layout
 from bull.Modules.gitrepo.mocks import MockGit
 from bull.Modules.settings.Contracts import Settings
 from bull.Modules.settings.mocks import MockSettings
@@ -98,6 +98,7 @@ class Env:
     out: io.StringIO = field(default_factory=io.StringIO)
     err: io.StringIO = field(default_factory=io.StringIO)
     tmux: MockTmux = field(default_factory=MockTmux)
+    runner: MockRunner = field(default_factory=MockRunner)
     environ: dict[str, str] = field(default_factory=dict)
     registry: MockAppRegistry = field(init=False)
 
@@ -132,6 +133,7 @@ class Env:
             tmux=self.tmux,
             env=self.environ,
             err=self.err,
+            runner=self.runner,
         )
 
     def commits(self) -> list[str]:
@@ -1002,3 +1004,199 @@ def test_open_argv_without_tmux_does_not_refuse_a_semicolon_root(env: Env) -> No
     env.app_at(root)
     argv = env.make().open_argv(root, [], tmux=False)
     assert argv == ["claude", "--plugin-dir", str(sample_layout(root).plugin_dir)]
+
+
+# --- start_detached (feature auto-resume-after-usage-pause) -----------------------------
+
+
+def _ran(env: Env) -> list[tuple[str, tuple[object, ...]]]:
+    return [c for c in env.runner.calls if c[0] in ("run", "spawn")]
+
+
+def _detached_argv(env: Env, extra: list[str]) -> list[str]:
+    return [
+        "tmux",
+        "new-session",
+        "-d",
+        "-s",
+        env.tmux_name(),
+        "-c",
+        str(env.root),
+        *_launch(env, extra),
+    ]
+
+
+def _idle(env: Env) -> None:
+    env.app_at(env.root)
+    env.tmux.running_names = set()
+
+
+def test_start_detached_runs_new_session_detached_around_the_launch_argv(
+    env: Env,
+) -> None:
+    _idle(env)
+    env.make().start_detached(env.root, ["/bull:resume"])
+    runs = [c for c in env.runner.calls if c[0] == "run"]
+    assert len(runs) == 1
+    assert list(runs[0][1][0]) == _detached_argv(env, ["/bull:resume"])  # type: ignore[call-overload]
+
+
+def test_start_detached_runs_tmux_with_the_app_root_as_cwd(env: Env) -> None:
+    _idle(env)
+    env.make().start_detached(env.root, [])
+    run = next(c for c in env.runner.calls if c[0] == "run")
+    assert Path(str(run[1][1])) == env.root
+
+
+def test_start_detached_returns_the_session_name(env: Env) -> None:
+    _idle(env)
+    assert env.make().start_detached(env.root, []) == env.tmux_name()
+
+
+def test_start_detached_renders_the_plugin_before_running_tmux(env: Env) -> None:
+    _idle(env)
+    env.make().start_detached(env.root, [])
+    assert "render_plugin" in env.names(env.provider.calls)
+
+
+def test_start_detached_passes_extra_args_to_the_provider(env: Env) -> None:
+    _idle(env)
+    env.make().start_detached(env.root, ["-p", "hi"])
+    assert env.provider.calls[-1][0] == "launch_argv"
+    assert env.provider.calls[-1][1][1] == ("-p", "hi")
+
+
+def test_start_detached_checks_the_session_by_its_name(env: Env) -> None:
+    _idle(env)
+    env.make().start_detached(env.root, [])
+    assert ("running", (env.tmux_name(),)) in env.tmux.calls
+
+
+def test_start_detached_refuses_a_running_session_and_does_nothing(env: Env) -> None:
+    env.app_at(env.root)
+    name = env.tmux_name()
+    env.tmux.running_names = {name}
+    with pytest.raises(BullError) as raised:
+        env.make().start_detached(env.root, [])
+    assert f"{name} is already running" in raised.value.message
+    assert "render_plugin" not in env.names(env.provider.calls)
+    assert _ran(env) == []
+
+
+def test_start_detached_refuses_a_folder_that_is_not_an_app(env: Env) -> None:
+    with pytest.raises(BullError):
+        env.make().start_detached(env.root, [])
+    assert "render_plugin" not in env.names(env.provider.calls)
+    assert _ran(env) == []
+
+
+def test_start_detached_works_in_a_stack_repo(env: Env) -> None:
+    _idle(env)
+    status = env.root / ".bull" / "status.json"
+    status.parent.mkdir()
+    status.write_text(json.dumps({"format": 1, "kind": "stack", "name": "go_cli"}))
+    assert env.make().start_detached(env.root, []) == env.tmux_name()
+    assert len(_ran(env)) == 1
+
+
+def test_start_detached_stops_on_a_format_error_without_rendering(env: Env) -> None:
+    _idle(env)
+    env.formats.found = 0
+    with pytest.raises(BullError):
+        env.make().start_detached(env.root, [])
+    assert "render_plugin" not in env.names(env.provider.calls)
+    assert _ran(env) == []
+
+
+def test_start_detached_refuses_when_tmux_is_not_installed(env: Env) -> None:
+    _idle(env)
+    env.tmux.is_available = False
+    with pytest.raises(BullError) as raised:
+        env.make().start_detached(env.root, [])
+    assert "tmux is not installed" in raised.value.message
+    assert "brew install tmux" in raised.value.fix
+    assert "render_plugin" not in env.names(env.provider.calls)
+    assert _ran(env) == []
+
+
+def test_start_detached_refuses_an_argument_ending_in_a_semicolon(env: Env) -> None:
+    _idle(env)
+    with pytest.raises(BullError) as raised:
+        env.make().start_detached(env.root, ["x;"])
+    assert "x;" in raised.value.message
+    assert SEMI_MESSAGE in raised.value.message
+    assert SEMI_FIX in raised.value.fix
+    assert "render_plugin" not in env.names(env.provider.calls)
+    assert _ran(env) == []
+
+
+def test_start_detached_refuses_a_root_path_ending_in_a_semicolon(env: Env) -> None:
+    root = env.root / "app;"
+    root.mkdir()
+    env.app_at(root)
+    env.tmux.running_names = set()
+    with pytest.raises(BullError) as raised:
+        env.make().start_detached(root, [])
+    assert SEMI_MESSAGE in raised.value.message
+    assert "render_plugin" not in env.names(env.provider.calls)
+    assert _ran(env) == []
+
+
+def test_start_detached_allows_a_semicolon_in_the_middle_of_an_argument(
+    env: Env,
+) -> None:
+    _idle(env)
+    env.make().start_detached(env.root, ["a;b"])
+    assert len(_ran(env)) == 1
+
+
+def _failing(env: Env, stdout: str, stderr: str) -> None:
+    env.runner.results["tmux"] = RunResult(
+        argv=("tmux",), returncode=1, stdout=stdout, stderr=stderr, seconds=0.01
+    )
+
+
+def test_start_detached_failure_carries_tmux_stderr_trimmed(env: Env) -> None:
+    _idle(env)
+    _failing(env, "ignored out", "  duplicate session: x \n")
+    with pytest.raises(BullError) as raised:
+        env.make().start_detached(env.root, [])
+    assert "duplicate session: x" in raised.value.message
+    assert "ignored out" not in raised.value.message
+    assert "duplicate session: x " not in raised.value.message
+
+
+def test_start_detached_failure_falls_back_to_stdout_when_stderr_is_empty(
+    env: Env,
+) -> None:
+    _idle(env)
+    _failing(env, "  no server running \n", "")
+    with pytest.raises(BullError) as raised:
+        env.make().start_detached(env.root, [])
+    assert "no server running" in raised.value.message
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_start_detached_never_attaches_or_switches_inside_tmux(
+    env: Env, running: bool
+) -> None:
+    _idle(env)
+    env.environ["TMUX"] = "/tmp/tmux-501/default,123,0"
+    if running:
+        env.tmux.running_names = {env.tmux_name()}
+        with pytest.raises(BullError):
+            env.make().start_detached(env.root, [])
+    else:
+        env.make().start_detached(env.root, [])
+    flat = [str(a) for c in _ran(env) for a in c[1][0]]  # type: ignore[attr-defined]
+    assert "attach-session" not in flat
+    assert "switch-client" not in flat
+    assert ";" not in flat
+
+
+def test_start_detached_inside_tmux_runs_the_same_command(env: Env) -> None:
+    _idle(env)
+    env.environ["TMUX"] = "x"
+    env.make().start_detached(env.root, ["x"])
+    run = next(c for c in env.runner.calls if c[0] == "run")
+    assert list(run[1][0]) == _detached_argv(env, ["x"])  # type: ignore[call-overload]
