@@ -5516,6 +5516,9 @@ the `python_service` stack.)
     `Tmux.running(Tmux.session_name(root))`; `inside(root)` = `Tmux.current_session()` equals that
     name; `type_line` = `Tmux.send_line`; `start(root, prompt)` = `AppInit.start_detached(root,
     [prompt])`; `name_for` = `Tmux.session_name`. `bull help` lists `restart` after `notify`.
+    (Auto-approved, defensive) `--app` naming a folder with no `.bull/` there or above → `BullError`
+    "not a bull app: <path> …" (fix: pass the folder of a bull app); naming a stack repo → `BullError`
+    "<path> is a stack repo" with the stack-repo fix.
   - Feature help-lists-tmux: `bull help`'s `open` line lists every option of `bull open`:
     `bull open [path] [--tmux] [--print-command] [-- <provider args>]`.
   - Feature reopen-finished-units: wiring builds `LiveRefs` with the git and the app root (every
@@ -6147,3 +6150,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-17: feature auto-resume-after-usage-pause, restart coverage triage — auto-approved (defensive): `HOME` unset or empty → `RestartError` "HOME is not set" before any launchd work; a non-int `usage.resume_delay_minutes` counts as 0.
 - 2026-12-17: feature auto-resume-after-usage-pause, build plugin_text unit 4 — no human decision needed (follows the human's explicit argument): `/bull:build <M>` naming one module stops after its tag and reports instead of handing off.
 - 2026-12-17: feature auto-resume-after-usage-pause, build appinit unit 2 — human decided: the live `AppInit` takes a `runner: Runner` (keyword-only, passed by wiring) and runs `start_detached`'s `tmux new-session -d …` through it with the app root as working folder; a non-zero exit → `BullError` with tmux's stderr trimmed (stdout when stderr is empty). No contract change (construction is internal); rejected: a `Tmux.start` contract method, a command-function argument.
+- 2026-12-17: feature auto-resume-after-usage-pause, cli coverage triage — auto-approved (defensive): `bull restart run --app <path>` at a folder that is no bull app, or at a stack repo, is refused with a `BullError` before anything is built.
