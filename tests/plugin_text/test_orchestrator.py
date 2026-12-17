@@ -241,6 +241,12 @@ def test_rule_8_stop_at_step_boundaries_on_pause() -> None:
     )
 
 
+def test_rule_8_after_pause_tells_the_human_the_printed_line_and_stops() -> None:
+    item = _norm(numbered_items(section(r"golden rules"))[8])
+    has_all(item, 'bull status pause "<reason>"', "restart time", "by hand", "stop")
+    in_order(item, 'bull status pause "<reason>"', "tell the human", "line", "stop")
+
+
 # --- files -------------------------------------------------------------------------------
 
 
@@ -339,13 +345,47 @@ def test_stages_section_names_the_checkpoint_tags() -> None:
     )
 
 
-def test_stages_section_says_the_human_starts_each_stage() -> None:
-    has_all(
-        section(r"stages"),
-        "human starts each stage",
-        "bull status next",
-        "checkpoint 3",
-    )
+def test_stages_section_points_at_bull_status_next_and_checkpoint_3() -> None:
+    has_all(section(r"stages"), "bull status next", "checkpoint 3")
+
+
+def test_stages_section_drops_the_human_starts_each_stage_rule() -> None:
+    norm = _norm(_raw())
+    assert "never start the next stage yourself" not in norm
+    assert "the human starts each stage" not in norm
+
+
+def test_orchestrator_goes_on_into_the_next_stage_bull_status_next_names() -> None:
+    norm = _norm(section(r"stages"))
+    has_all(norm, "next stage", "bull status next", "goes on", "stops only")
+    in_order(norm, "next stage", "bull status next", "stops only")
+
+
+@pytest.mark.parametrize(
+    "decision",
+    [
+        "memo",
+        "prototype",
+        "acceptance",
+        "bull stack check",
+        "contract change",
+        "blocked unit",
+        "question",
+        "not in the spec",
+        "feature to start",
+    ],
+)
+def test_stages_section_names_each_human_decision_it_stops_for(decision: str) -> None:
+    has_all(section(r"stages"), decision)
+
+
+def test_stages_table_says_a_command_starts_its_stage_by_hand_and_resume_goes_on() -> (
+    None
+):
+    text = section(r"stages")
+    has_all(text, "run by hand", "/bull:resume", "goes on")
+    header = next(ln for ln in text.split("\n") if ln.lstrip().startswith("|"))
+    has_all(header, "command")
 
 
 def test_stages_table_tags_each_merged_module_done() -> None:
@@ -1138,6 +1178,52 @@ def test_handing_off_points_at_resume_in_a_fresh_session() -> None:
         "memo",
         "bull status",
         "git log",
+    )
+
+
+def test_handing_off_names_each_boundary() -> None:
+    text = section(r"handing off")
+    has_all(
+        text,
+        "boundary",
+        "merge",
+        "tag",
+        "fix",
+        "stage",
+    )
+
+
+def test_handing_off_commits_then_runs_restart_handoff() -> None:
+    text = section(r"handing off")
+    has_all(text, 'bull restart handoff "<what just finished>"')
+    in_order(text, "commit", 'bull restart handoff "<what just finished>"')
+
+
+def test_handing_off_on_restart_ends_the_turn_at_once_with_one_line() -> None:
+    text = section(r"handing off")
+    has_all(text, "restart", "end the turn", "at once", "one line", "what finished")
+    in_order(text, "restart", "end the turn", "one line")
+
+
+def test_handing_off_on_stop_tells_the_human_the_printed_line_and_stops() -> None:
+    text = section(r"handing off")
+    has_all(text, "stop", "tell the human", "prints")
+    in_order(text, "stop", "tell the human", "prints")
+
+
+def test_handing_off_keeps_the_fresh_session_message() -> None:
+    has_all(
+        section(r"handing off"),
+        "good point to start a fresh session; run /bull:resume there.",
+    )
+
+
+def test_handing_off_also_runs_when_context_is_getting_long() -> None:
+    has_all(
+        section(r"handing off"),
+        "context is getting long",
+        "step boundary",
+        "bull restart handoff",
     )
 
 
