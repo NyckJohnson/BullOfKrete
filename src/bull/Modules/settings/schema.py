@@ -61,6 +61,31 @@ BULL_SCHEMA: tuple[Setting, ...] = (
         layers=_USER_APP,
     ),
     Setting(
+        key="usage.auto_resume",
+        type=SettingType.BOOL,
+        default=True,
+        description="Restart the session by itself after a usage pause",
+        layers=_USER_APP,
+    ),
+    Setting(
+        key="usage.resume_delay_minutes",
+        type=SettingType.INT,
+        default=1,
+        description="Minutes after the usage reset before the restart",
+        minimum=0,
+        maximum=60,
+        layers=_USER_APP,
+    ),
+    Setting(
+        key="session.auto_restart",
+        type=SettingType.BOOL,
+        default=True,
+        description=(
+            "Restart the session at each boundary the orchestrator hands off at"
+        ),
+        layers=_USER_APP,
+    ),
+    Setting(
         key="coverage.exclude",
         type=SettingType.STR_LIST,
         default=None,
