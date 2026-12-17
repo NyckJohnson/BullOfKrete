@@ -24,6 +24,12 @@ def test_notice_kind_has_the_three_wire_values() -> None:
     assert NoticeKind.NIGHT.value == "night"
 
 
+def test_notice_kind_has_the_restarted_value_as_its_last_member() -> None:
+    assert NoticeKind.RESTARTED.value == "restarted"
+    assert NoticeKind("restarted") is NoticeKind.RESTARTED
+    assert list(NoticeKind)[-1] is NoticeKind.RESTARTED
+
+
 def test_notice_kind_has_exactly_three_members() -> None:
     # signature updated (feature auto-resume-after-usage-pause)
     assert len(list(NoticeKind)) == 4

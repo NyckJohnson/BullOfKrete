@@ -171,6 +171,24 @@ def test_pending_roundtrips_every_kind(rig: Rig) -> None:
     assert [n.kind for _, n in rig.outbox.pending()] == list(NoticeKind)
 
 
+def test_a_restarted_notice_roundtrips_through_pending_and_is_not_moved_aside(
+    rig: Rig,
+) -> None:
+    rig.relay(os.getpid())
+    n = notice(kind=NoticeKind.RESTARTED, reason="restarted: Counter merged", detail="")
+    assert rig.outbox.add(n) is True
+    data = json.loads(rig.files()[0].read_text())
+    assert data["kind"] == "restarted"
+    pending = rig.outbox.pending()
+    assert [x for _, x in pending] == [n]
+    assert pending[0][1].kind is NoticeKind.RESTARTED
+    assert pending[0][1].reason == "restarted: Counter merged"
+    assert pending[0][1].detail == ""
+    assert pending[0][1].time == T0
+    assert not [p for p in rig.outbox_dir.iterdir() if p.name.endswith(".bad")]
+    assert len(rig.files()) == 1
+
+
 def test_pending_follows_file_name_order(rig: Rig) -> None:
     rig.outbox_dir.mkdir(parents=True)
     body = {"format": 1, "kind": "stopped", "detail": "", "time": T0.isoformat()}
