@@ -252,3 +252,58 @@ def test_mock_app_registry_newly_recorded_app_has_no_night_line() -> None:
     r.record(Path("/n/fresh_app"), AppKind.APP)
     (entry,) = [e for e in r.entries() if e.path == Path("/n/fresh_app")]
     assert entry.night is None
+
+
+def test_mock_tmux_current_session_returns_the_configured_name() -> None:
+    t = MockTmux()
+    t.current = "bull-x-111111"
+    assert t.current_session() == "bull-x-111111"
+
+
+def test_mock_tmux_current_session_is_none_outside_tmux() -> None:
+    t = MockTmux()
+    t.current = None
+    assert t.current_session() is None
+
+
+def test_mock_tmux_current_session_is_recorded() -> None:
+    t = MockTmux()
+    t.current_session()
+    assert ("current_session", ()) in t.calls
+
+
+def test_mock_tmux_send_line_records_name_and_text_in_order() -> None:
+    t = MockTmux()
+    t.send_line("bull-a-1", "/clear")
+    t.send_line("bull-a-1", "/bull:resume")
+    assert t.sent == [("bull-a-1", "/clear"), ("bull-a-1", "/bull:resume")]
+    assert ("send_line", ("bull-a-1", "/clear")) in t.calls
+
+
+def test_mock_tmux_send_line_raises_the_configured_error() -> None:
+    t = MockTmux()
+    t.send_error = BullError("couldn't type into x: boom", "")
+    with pytest.raises(BullError) as err:
+        t.send_line("x", "hi")
+    assert "couldn't type into x" in str(err.value)
+    assert t.sent == []
+
+
+def test_mock_app_init_start_detached_returns_a_session_name() -> None:
+    name = MockAppInit().start_detached(Path("/p/tally"), ["/bull:resume"])
+    assert re.fullmatch(r"bull-tally-[0-9a-f]{6}", name)
+
+
+def test_mock_app_init_start_detached_records_the_call() -> None:
+    m = MockAppInit()
+    m.start_detached(Path("/p"), ["a", "b"])
+    assert m.calls == [("start_detached", (Path("/p"), ("a", "b")))]
+
+
+def test_mock_app_init_start_detached_raises_the_configured_error() -> None:
+    m = MockAppInit()
+    m.start_error = BullError("bull-p-1 is already running", "")
+    with pytest.raises(BullError) as err:
+        m.start_detached(Path("/p"), [])
+    assert "is already running" in str(err.value)
+    assert m.calls == [("start_detached", (Path("/p"), ()))]
