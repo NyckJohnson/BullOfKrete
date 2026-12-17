@@ -5430,8 +5430,9 @@ the `python_service` stack.)
     <name>: <tmux's message>". AppInit.start_detached(path, extra): the checks of open_argv with
     tmux (same refusals, before rendering); the session already running → `BullError` "<name> is
     already running"; else renders the plugin and runs `tmux new-session -d -s <name> -c <root>
-    <provider launch argv with extra>`, returns the session name; a failing command → `BullError`
-    with tmux's message. It never attaches or switches.
+    <provider launch argv with extra>` through its runner, with the app root as the working
+    folder, and returns the session name; a non-zero exit → `BullError` with tmux's message (its
+    stderr trimmed, or its stdout when stderr is empty). It never attaches or switches.
   - (Feature night-run) entries: `night` = `NightReports.unseen_line(path)` for an app that
     exists (a stack repo, a missing folder, or a failure to read → None; a failure to read
     (`BullError`, `OSError`) also writes one line on stderr per unreadable record, `bull: night record unreadable,
@@ -5451,7 +5452,9 @@ the `python_service` stack.)
   (keyword-only arguments) gains `registry: AppRegistry`, `tmux: Tmux`, `env: Mapping[str, str]`
   and `err: TextIO` (for the registry warning); `Doctor` builds the tmux item with the runner it
   already has (`which`, then `tmux -V`). (Feature night-run) `LiveAppRegistry` gains a last
-  argument `night: NightReports | None = None`.
+  argument `night: NightReports | None = None`. (Feature auto-resume-after-usage-pause) The live
+  `AppInit` gains the keyword-only argument `runner: Runner`, which runs `start_detached`'s
+  `tmux new-session`; wiring passes its runner.
 - Reference tests: v1-tests/test_cli_misc.py::test_subfolder_of_app_is_refused_before_anything_is_created, test_init_dot_relinks_the_current_app
 - Contract: see `docs/api/appinit.md` (generated; do not edit by hand)
 
@@ -6143,3 +6146,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-17: feature auto-resume-after-usage-pause, build restart unit 3 — spec gaps filled without a human decision (they follow the approved spec): a session busy for 10 minutes clears nothing; a failed re-install in `run` clears the pending restart; a failing job removal after a restart or resume is one stderr line, never a failure; a date outside today shows as `YYYY-MM-DD HH:MM`.
 - 2026-12-17: feature auto-resume-after-usage-pause, restart coverage triage — auto-approved (defensive): `HOME` unset or empty → `RestartError` "HOME is not set" before any launchd work; a non-int `usage.resume_delay_minutes` counts as 0.
 - 2026-12-17: feature auto-resume-after-usage-pause, build plugin_text unit 4 — no human decision needed (follows the human's explicit argument): `/bull:build <M>` naming one module stops after its tag and reports instead of handing off.
+- 2026-12-17: feature auto-resume-after-usage-pause, build appinit unit 2 — human decided: the live `AppInit` takes a `runner: Runner` (keyword-only, passed by wiring) and runs `start_detached`'s `tmux new-session -d …` through it with the app root as working folder; a non-zero exit → `BullError` with tmux's stderr trimmed (stdout when stderr is empty). No contract change (construction is internal); rejected: a `Tmux.start` contract method, a command-function argument.
