@@ -1174,7 +1174,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/discuss.md",
             "commands/outline.md",
@@ -1183,7 +1183,7 @@
           ],
           "kind": "code",
           "number": 3,
-          "state": "code"
+          "state": "tests"
         },
         {
           "attempts": 1,
