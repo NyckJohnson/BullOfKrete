@@ -571,6 +571,7 @@ class _LiveWiring:
             tmux=self._tmux(),
             env=os.environ,
             err=sys.stderr,
+            runner=self.runner,
         )
 
     def _tmux(self) -> Tmux:

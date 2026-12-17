@@ -16,7 +16,13 @@ from bull.Modules.appinit.Contracts import (
 )
 from bull.Modules.claude_code.Contracts import Provider
 from bull.Modules.formats.Contracts import Formats
-from bull.Modules.foundation.Contracts import AppLayout, BullError, Files, Layouts
+from bull.Modules.foundation.Contracts import (
+    AppLayout,
+    BullError,
+    Files,
+    Layouts,
+    Runner,
+)
 from bull.Modules.gitrepo.Contracts import Git
 from bull.Modules.settings.Contracts import Settings
 from bull.Modules.stackflow.Contracts import StackWorkflow
@@ -36,6 +42,12 @@ _TMUX_FIX = (
 )
 _TMUX_SEMICOLON = "{arg} ends with `;`, which tmux reads as a command separator"
 _TMUX_SEMICOLON_FIX = "drop the trailing `;`, or run `bull open` without `--tmux`"
+_TMUX_RUNNING = "{name} is already running"
+_TMUX_RUNNING_FIX = (
+    "type into the running session, or stop it first (`tmux kill-session -t ={name}`)"
+)
+_TMUX_START_FAILED = "couldn't start the tmux session {name}: {reason}"
+_TMUX_START_FIX = "check that tmux works (`tmux new-session`), then try again"
 
 
 class LiveAppInit(AppInit):
@@ -44,7 +56,8 @@ class LiveAppInit(AppInit):
     `status` and `settings` build the status store and the settings for a given app.
     `out` receives the adoption detection report. Every successful init and open records the
     root in `registry`; a registry failure only prints a warning on `err`. `tmux` and `env`
-    (the process environment, for `TMUX`) serve `bull open --tmux`.
+    (the process environment, for `TMUX`) serve `bull open --tmux`. `runner` runs the
+    `tmux new-session -d` of `start_detached`.
     """
 
     def __init__(
@@ -65,6 +78,7 @@ class LiveAppInit(AppInit):
         tmux: Tmux,
         env: Mapping[str, str],
         err: TextIO,
+        runner: Runner,
     ) -> None:
         self._layouts = layouts
         self._git = git
@@ -81,6 +95,7 @@ class LiveAppInit(AppInit):
         self._tmux = tmux
         self._env = env
         self._err = err
+        self._runner = runner
 
     # --- bull init
 
@@ -244,6 +259,46 @@ class LiveAppInit(AppInit):
                 not current (`formats` errors); with `tmux`, tmux is not installed, or
                 an element of the launch argv or the app's root path ends with `;`.
         """
+        app, stack_repo = self._open_checks(path)
+        if not tmux:
+            self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
+            return self._launch_argv(app, extra)
+        launch = self._tmux_checks(app, extra)
+        self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
+        return self._tmux_argv(app, launch)
+
+    def start_detached(self, path: Path, extra: Sequence[str]) -> str:
+        """Start the app's tmux session detached around the launch argv; return its name.
+
+        Never attaches or switches, inside tmux or not.
+
+        Raises:
+            BullError: the refusals of `open_argv` with `tmux`; the session is already
+                running; `tmux new-session` exits non-zero (its stderr trimmed, or its
+                stdout when stderr is empty).
+        """
+        app, _ = self._open_checks(path)
+        self._tmux_checks(app, extra)
+        name = self._tmux.session_name(app.root)
+        if self._tmux.running(name):
+            raise BullError(
+                _TMUX_RUNNING.format(name=name), _TMUX_RUNNING_FIX.format(name=name)
+            )
+        launch = self._launch_argv(app, extra)
+        argv = ["tmux", "new-session", "-d", "-s", name, "-c", str(app.root), *launch]
+        result = self._runner.run(argv, app.root)
+        if result.returncode != 0:
+            reason = result.stderr.strip() or result.stdout.strip()
+            raise BullError(
+                _TMUX_START_FAILED.format(name=name, reason=reason), _TMUX_START_FIX
+            )
+        return name
+
+    def _open_checks(self, path: Path) -> tuple[AppLayout, bool]:
+        """Find the app or stack repo at `path` and check an app's formats.
+
+        Returns the layout and whether it is a stack repo.
+        """
         root = path.absolute()
         app = self._layouts.find(root)
         if app is None:
@@ -254,22 +309,19 @@ class LiveAppInit(AppInit):
         stack_repo = self._is_stack_repo(app)
         if not stack_repo:
             self._formats.check(app)
-        if tmux and not self._tmux.available():
+        return app, stack_repo
+
+    def _tmux_checks(self, app: AppLayout, extra: Sequence[str]) -> list[str]:
+        """Refuse a missing tmux and a trailing `;`; return the provider's launch argv.
+
+        The launch argv is built without rendering, so these checks run before anything is
+        rendered or recorded.
+        """
+        if not self._tmux.available():
             raise BullError(_TMUX_MISSING, _TMUX_FIX)
-        if not tmux:
-            self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
-            return self._launch_argv(app, extra)
-        # The launch argv is built without rendering, so the `;` check runs before
-        # anything is rendered or recorded.
         launch = self._provider.launch_argv(app, extra)
         _refuse_trailing_semicolon([*launch, str(app.root)])
-        self._record(app.root, AppKind.STACK if stack_repo else AppKind.APP)
-        return self._tmux_argv(app, launch)
-
-    def start_detached(self, path: Path, extra: Sequence[str]) -> str:
-        raise NotImplementedError(
-            f"{type(self).__name__}.start_detached (feature auto-resume-after-usage-pause)"
-        )
+        return launch
 
     def _render(self, app: AppLayout) -> None:
         """Render the app's plugin folder."""
