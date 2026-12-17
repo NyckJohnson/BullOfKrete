@@ -43,5 +43,5 @@ In an app, follow these steps:
 6. **Go on by itself.** When a stage ends, hand off as the orchestrator's **Handing off** says; the
    restarted session's `/bull:resume` then goes on into the next stage that `bull status next`
    names, by itself. Never ask the human to start it. Stop only when the human must decide: an
-   approval at a checkpoint, setup's manual steps, a contract change, a blocked unit, a subagent's
-   question, code not in the spec, or which feature to start next.
+   approval at a checkpoint, setup's manual steps while `bull stack check` fails, a contract change,
+   a blocked unit, a subagent's question, code not in the spec, or which feature to start next.
