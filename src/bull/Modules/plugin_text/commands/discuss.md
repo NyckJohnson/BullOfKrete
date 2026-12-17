@@ -47,5 +47,5 @@ You are starting a new app. The human's idea, if they gave one: $ARGUMENTS
    The item format matters: `bull feature import` reads these lists to queue features later.
 7. Read the notes back to the human and fix anything they correct. Commit the final notes.
 8. Hand off as the orchestrator's **Handing off** says: run
-   `bull restart handoff "discussion done"`. Then go on into the outline (stage 2,
-   `/bull:outline`).
+   `bull restart handoff "discussion done"`. The restarted session (or the human's `/bull:resume`) goes on into the
+   outline (stage 2, `/bull:outline`).

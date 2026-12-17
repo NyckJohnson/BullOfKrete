@@ -66,4 +66,5 @@ get the human to approve it.
     3. Commit `docs: outline approved`.
     4. Run `git tag outline-approved`.
 12. Hand off as the orchestrator's **Handing off** says: run
-    `bull restart handoff "outline approved"`. Then go on into setup (`/bull:setup`).
+    `bull restart handoff "outline approved"`. The restarted session (or the human's `/bull:resume`) goes on into setup
+    (`/bull:setup`).
