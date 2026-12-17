@@ -1750,11 +1750,7 @@
     }
   ],
   "parked": null,
-  "pause": {
-    "reason": "usage",
-    "since": "2026-12-17T06:40:18.337518Z",
-    "unit": "notify unit 1"
-  },
+  "pause": null,
   "plan": null,
   "stage": 6,
   "tweak": null,
