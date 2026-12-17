@@ -9,13 +9,22 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import TextIO
 
 from bull.Modules.restart.Contracts import HandoffVerdict, PendingRestart, Restarts
 
 _Run = Callable[[argparse.Namespace, TextIO], int]
+
+
+def _local_today() -> date:
+    """The local date today."""
+    return datetime.now().astimezone().date()
+
+
+#: Today's local date; looked up at call time so tests can pin it.
+_today: Callable[[], date] = _local_today
 
 _RESTART_NEXT = (
     "End your turn now: the session restarts with `/clear` and `/bull:resume`."
@@ -98,6 +107,6 @@ def _as_text(pending: PendingRestart | None) -> str:
 def _time(at: datetime) -> str:
     """Local HH:MM, with the date in front when `at` isn't today."""
     local = at.astimezone()
-    if local.date() == datetime.now().astimezone().date():
+    if local.date() == _today():
         return local.strftime("%H:%M")
     return local.strftime("%Y-%m-%d %H:%M")
