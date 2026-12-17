@@ -116,6 +116,14 @@
       "title": "Merge queue and night run"
     },
     {
+      "added": "2026-12-17T05:05:33Z",
+      "brief": "docs/features/auto-resume-after-usage-pause.md",
+      "description": "when bull pauses because plan usage is near its limit, restart on its own 1 minute after the usage window resets",
+      "slug": "auto-resume-after-usage-pause",
+      "state": "queued",
+      "title": "Auto-resume after usage pause"
+    },
+    {
       "added": "2026-12-10T23:57:52Z",
       "brief": "docs/features/leaner-context.md",
       "description": "cut what the orchestrator loads and reads \u2014 archive old decisions-log entries out of the memo, trim module blocks (old Changes lines, long specs), a way to read one memo section instead of the whole memo, and move adoption/interfaces/night text out of orchestrator.md into the commands that use it",
@@ -252,20 +260,20 @@
       "title": "Adopt and translate"
     },
     {
-      "added": "2026-11-20T05:17:17Z",
-      "brief": "docs/features/python-cli-adoption-support.md",
-      "description": "`detect` and `inventory` for the python_cli stack, so existing Python apps can be adopted (journey 5\nuses the fixture stack today).",
-      "slug": "python-cli-adoption-support",
-      "state": "queued",
-      "title": "python_cli adoption support"
-    },
-    {
       "added": "2026-11-27T05:06:27Z",
       "brief": "docs/features/example-apps.md",
       "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
       "slug": "example-apps",
       "state": "dropped",
       "title": "Example apps"
+    },
+    {
+      "added": "2026-11-20T05:17:17Z",
+      "brief": "docs/features/python-cli-adoption-support.md",
+      "description": "`detect` and `inventory` for the python_cli stack, so existing Python apps can be adopted (journey 5\nuses the fixture stack today).",
+      "slug": "python-cli-adoption-support",
+      "state": "queued",
+      "title": "python_cli adoption support"
     },
     {
       "added": "2026-11-20T05:17:17Z",
@@ -276,20 +284,20 @@
       "title": "bash_shell stack"
     },
     {
-      "added": "2026-11-20T05:17:17Z",
-      "brief": "docs/features/quieter-ios-test-runs.md",
-      "description": "In limbo: the simulator audio crackling went away before the planned experiments ran. Remaining\nexperiments: shut down simulators after every run (conflicts with reusing one booted simulator),\nreport orphaned simulators at the start of a run, keep screenshots out of Photos and Spotlight\n(Spotlight Privacy as a manual setup step), `XCTAttachment.lifetime = .deleteOnSuccess` in the UI\ntest rules. Open: whether reusing one booted simulator conflicts with clean-state launches; the\nspeed cost of no parallel testing for large suites.",
-      "slug": "quieter-ios-test-runs",
-      "state": "queued",
-      "title": "Quieter iOS test runs"
-    },
-    {
       "added": "2026-11-20T10:45:32Z",
       "brief": "docs/features/journey-gate-test-count.md",
       "description": "bull gates --journeys prints '0 tests run' although it runs and passes every journey test (seen on python_cli, 42 tests); pass/fail is right, only the count shown is wrong",
       "slug": "journey-gate-test-count",
       "state": "dropped",
       "title": "Journey gate test count"
+    },
+    {
+      "added": "2026-11-20T05:17:17Z",
+      "brief": "docs/features/quieter-ios-test-runs.md",
+      "description": "In limbo: the simulator audio crackling went away before the planned experiments ran. Remaining\nexperiments: shut down simulators after every run (conflicts with reusing one booted simulator),\nreport orphaned simulators at the start of a run, keep screenshots out of Photos and Spotlight\n(Spotlight Privacy as a manual setup step), `XCTAttachment.lifetime = .deleteOnSuccess` in the UI\ntest rules. Open: whether reusing one booted simulator conflicts with clean-state launches; the\nspeed cost of no parallel testing for large suites.",
+      "slug": "quieter-ios-test-runs",
+      "state": "queued",
+      "title": "Quieter iOS test runs"
     },
     {
       "added": "2026-11-27T05:08:11Z",
@@ -300,20 +308,20 @@
       "title": "Example app library"
     },
     {
-      "added": "2026-11-27T05:25:20Z",
-      "brief": "docs/features/orchestrator-does-setup.md",
-      "description": "during setup the orchestrator runs each manual step itself (installs, config, checks) and asks the human only for steps it cannot do, such as Xcode or signing setup that needs a GUI or an account",
-      "slug": "orchestrator-does-setup",
-      "state": "queued",
-      "title": "Orchestrator does setup"
-    },
-    {
       "added": "2026-11-28T18:06:36Z",
       "brief": "docs/features/windows-support-2.md",
       "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
       "slug": "windows-support-2",
       "state": "dropped",
       "title": "Windows support"
+    },
+    {
+      "added": "2026-11-27T05:25:20Z",
+      "brief": "docs/features/orchestrator-does-setup.md",
+      "description": "during setup the orchestrator runs each manual step itself (installs, config, checks) and asks the human only for steps it cannot do, such as Xcode or signing setup that needs a GUI or an account",
+      "slug": "orchestrator-does-setup",
+      "state": "queued",
+      "title": "Orchestrator does setup"
     },
     {
       "added": "2026-11-27T11:12:26Z",
@@ -389,19 +397,19 @@
     },
     {
       "added": "2026-12-07T22:18:36Z",
-      "brief": "docs/features/features-section-in-the-outline-template.md",
-      "description": "/bull:feature and /bull:tweak add lines to the memo's Features section, but the outline template has no ## Features section",
-      "slug": "features-section-in-the-outline-template",
-      "state": "queued",
-      "title": "Features section in the outline template"
-    },
-    {
-      "added": "2026-12-07T22:18:36Z",
       "brief": "docs/features/journey-gate-test-count-2.md",
       "description": "bull gates --journeys reports '0 tests run' although it runs every journey test",
       "slug": "journey-gate-test-count-2",
       "state": "dropped",
       "title": "Journey gate test count"
+    },
+    {
+      "added": "2026-12-07T22:18:36Z",
+      "brief": "docs/features/features-section-in-the-outline-template.md",
+      "description": "/bull:feature and /bull:tweak add lines to the memo's Features section, but the outline template has no ## Features section",
+      "slug": "features-section-in-the-outline-template",
+      "state": "queued",
+      "title": "Features section in the outline template"
     },
     {
       "added": "2026-12-09T17:13:29Z",
@@ -428,14 +436,6 @@
       "title": "Night-run tidy-ups"
     },
     {
-      "added": "2026-12-11T01:39:36Z",
-      "brief": "docs/features/automatic-version-and-readme-update.md",
-      "description": "when the trunk is pushed, bump the app's version and update its README automatically (where each stack keeps its version, what decides the bump, an agent-written README update); split off from push-after-merge (2026-12-10)",
-      "slug": "automatic-version-and-readme-update",
-      "state": "queued",
-      "title": "Automatic version and README update"
-    },
-    {
       "added": "2026-12-11T01:37:10Z",
       "brief": "docs/features/releases.md",
       "description": "version bumps and README updates when the trunk is pushed \u2014 where each stack keeps its version, what decides the bump, and an agent-written README update; split off from push-after-merge (2026-12-10)",
@@ -444,20 +444,20 @@
       "title": "Releases"
     },
     {
+      "added": "2026-12-11T01:39:36Z",
+      "brief": "docs/features/automatic-version-and-readme-update.md",
+      "description": "when the trunk is pushed, bump the app's version and update its README automatically (where each stack keeps its version, what decides the bump, an agent-written README update); split off from push-after-merge (2026-12-10)",
+      "slug": "automatic-version-and-readme-update",
+      "state": "queued",
+      "title": "Automatic version and README update"
+    },
+    {
       "added": "2026-12-16T21:52:19Z",
       "brief": "docs/features/clearer-notify-setup-errors.md",
       "description": "bull notify setup ignores group messages it can't use without saying why, then times out with 'no message reached the bot in 5 minutes'. Seen 2026-12-16: the bot received a message from an ordinary group (Topics off, chat type 'group'), which setup skipped silently. Setup should name the real cause when it sees an unusable message, e.g. 'your group BullOfKrete doesn't have Topics on: open the group, Edit, turn on Topics (on some apps it appears only after setting Chat history for new members to Visible), then send another message', and keep waiting rather than timing out. Also: a message from a bot or a private chat with the bot gets its own hint; the setup steps should mention that commands needing typed input (the token) must run in a terminal, not from Claude Code's ! prompt.",
       "slug": "clearer-notify-setup-errors",
       "state": "queued",
       "title": "Clearer notify setup errors"
-    },
-    {
-      "added": "2026-12-17T05:05:33Z",
-      "brief": "docs/features/auto-resume-after-usage-pause.md",
-      "description": "when bull pauses because plan usage is near its limit, restart on its own 1 minute after the usage window resets",
-      "slug": "auto-resume-after-usage-pause",
-      "state": "queued",
-      "title": "Auto-resume after usage pause"
     }
   ]
 }
