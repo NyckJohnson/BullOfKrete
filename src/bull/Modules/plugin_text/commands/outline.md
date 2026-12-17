@@ -65,5 +65,5 @@ get the human to approve it.
     2. Run `bull status checkpoint outline-approved`.
     3. Commit `docs: outline approved`.
     4. Run `git tag outline-approved`.
-12. Tell the human the memo is approved and that the next step is to run `/bull:setup`. This is a
-    good point to start a fresh session; they can run `/bull:resume` there.
+12. Hand off as the orchestrator's **Handing off** says: run
+    `bull restart handoff "outline approved"`. Then go on into setup (`/bull:setup`).
