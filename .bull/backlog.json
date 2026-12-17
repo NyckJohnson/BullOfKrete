@@ -224,7 +224,7 @@
       "brief": "docs/features/automatic-orchestrator-restarts.md",
       "description": "Restart the orchestrator session automatically at module boundaries so context stays small: bull\ndrives the coding agent from outside. Needs its own design.",
       "slug": "automatic-orchestrator-restarts",
-      "state": "queued",
+      "state": "dropped",
       "title": "Automatic orchestrator restarts"
     },
     {
