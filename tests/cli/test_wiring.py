@@ -2571,6 +2571,36 @@ def test_bull_restart_run_with_app_restarts_that_app(
     assert Path(str(arguments[-1]["root"])).resolve() == other.resolve()
 
 
+def test_bull_restart_run_with_app_outside_any_app_is_refused(
+    real_app: AppLayout,
+    isolated: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bare = isolated / "bare"
+    bare.mkdir()
+
+    code = main(["restart", "run", "--app", str(bare)])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "not a bull app" in err
+    assert "fix:" in err
+
+
+def test_bull_restart_run_with_app_naming_a_stack_repo_is_refused(
+    real_app: AppLayout,
+    isolated: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo = _folder(isolated / "repo", _STACK_STATUS)
+
+    code = main(["restart", "run", "--app", str(repo)])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "is a stack repo" in err
+
+
 @pytest.mark.parametrize("available", [True, False])
 def test_the_session_driver_is_available_when_tmux_is(
     real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, available: bool
