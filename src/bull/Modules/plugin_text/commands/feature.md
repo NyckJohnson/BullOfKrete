@@ -53,6 +53,13 @@ the feature, and every branch and tag comes from `bull status ref`. Tag with
 `git tag $(bull status ref tag <name>)`. As everywhere, run each `bull status …` change before its
 step's commit, and tag after the commit.
 
+The feature goes on by itself from step to step. At each stage's end (after its checkpoint's commit
+and tag), after each module's merge and tag, and after each finished fix to a finished module, hand
+off as the orchestrator's **Handing off** says: commit, then run
+`bull restart handoff "<what just finished>"`. On `RESTART`, end the turn at once; the restarted
+session (or the human's `/bull:resume`) goes on with the feature's next step. On `STOP`, tell the
+human the line it prints, and stop.
+
 ### 3.1 Discuss
 
 1. Run `bull status stage 1`.
@@ -187,9 +194,11 @@ queued and the trunk is untouched. Fix it only when no feature is active:
 
 Stop at the usual points: usage-check reports `PAUSE`, a blocked unit, an unlisted contract change
 (one not in the memo's `Contract changes (<slug>)` lines), or code not in the spec. Ask the human as
-the orchestrator's **Asking the human** describes. Suggest a fresh session at each checkpoint and at
-the end; there, `/bull:feature` or `/bull:resume` continues. After acceptance, name the next queued
-feature and ask whether to start it.
+the orchestrator's **Asking the human** describes. At each checkpoint and stage's end, and after
+each module and each fix to a finished module, hand off with
+`bull restart handoff "<what just finished>"` as **3. Stages** says; the restarted session's
+`/bull:resume` goes on. After acceptance, name the next queued feature and ask whether to start it:
+that choice is the human's.
 
 ## Abandon
 

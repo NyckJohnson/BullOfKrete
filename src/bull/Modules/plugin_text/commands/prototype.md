@@ -47,8 +47,9 @@ run the gates, and walk the human through the result.
    2. Run `bull status plan prototype --clear`.
    3. Commit `chore: prototype approved`.
    4. Tag with `git tag $(bull status ref tag ui-approved)`.
-8. Tell the human that the prototype is approved and that the next step is to run `/bull:build`.
-   This is a good point to start a fresh session; they can run `/bull:resume` there.
+8. Tell the human that the prototype is approved. Then hand off as the orchestrator's
+   **Handing off** says: run `bull restart handoff "prototype approved"`. The restarted session (or
+   the human's `/bull:resume`) goes on into the modules (stage 5, `/bull:build`).
 
 ## No screens
 
@@ -59,4 +60,6 @@ If the memo has no screens (a command-line tool or a service), there is nothing 
 3. Run `bull status checkpoint ui-approved`.
 4. Commit `docs: no screens, prototype skipped`.
 5. Tag with `git tag $(bull status ref tag ui-approved)`.
-6. Tell the human that the next step is to run `/bull:build`.
+6. Hand off as the orchestrator's **Handing off** says: run
+   `bull restart handoff "prototype skipped, no screens"`. The restarted session (or the human's
+   `/bull:resume`) goes on into the modules (stage 5, `/bull:build`).
