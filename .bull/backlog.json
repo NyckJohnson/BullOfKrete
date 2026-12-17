@@ -450,6 +450,14 @@
       "slug": "clearer-notify-setup-errors",
       "state": "queued",
       "title": "Clearer notify setup errors"
+    },
+    {
+      "added": "2026-12-17T05:05:33Z",
+      "brief": "docs/features/auto-resume-after-usage-pause.md",
+      "description": "when bull pauses because plan usage is near its limit, restart on its own 1 minute after the usage window resets",
+      "slug": "auto-resume-after-usage-pause",
+      "state": "queued",
+      "title": "Auto-resume after usage pause"
     }
   ]
 }
