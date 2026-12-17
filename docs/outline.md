@@ -4386,7 +4386,7 @@ the `python_service` stack.)
   `restart_cli.register(commands, restarts: Callable[[Path | None], Restarts], out, err)` in
   cli.py.
 - Reference tests: none.
-- Contract: (written after the module is built)
+- Contract: docs/api/restart.md
 
 ### night
 - Purpose: the night run (feature night-run): a scheduled, plain-bull run that, for each app that
