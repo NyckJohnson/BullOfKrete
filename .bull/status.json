@@ -8,21 +8,7 @@
     "ui-approved",
     "app-accepted"
   ],
-  "feature": {
-    "applied_contracts": [
-      "notify",
-      "appinit"
-    ],
-    "checkpoints": [
-      "outline-approved",
-      "setup",
-      "skeleton",
-      "ui-approved",
-      "accepted"
-    ],
-    "slug": "auto-resume-after-usage-pause",
-    "stage": 6
-  },
+  "feature": null,
   "format": 1,
   "kind": "app",
   "modules": [
