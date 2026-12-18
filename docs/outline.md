@@ -698,6 +698,15 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   summarizes every app. `bull notify setup` (guided; confirms the owner before writing; token
   file 0600), `notify test`, `notify status`. New module notify; contract change in hooks
   (`HookKind.NOTIFICATION`); changes in claude_code, night, cli, appinit. Journey 22 (new).
+- auto-resume-after-usage-pause (accepted 2026-12-18): automatic session restarts. bull restarts
+  the orchestrator session from outside, through the app's tmux session (`/clear`, then
+  `/bull:resume` once idle; or starts the session detached). A `bull status pause "usage"`
+  schedules a one-shot launchd job for the reset plus `usage.resume_delay_minutes`
+  (`usage.auto_resume`, on by default); `bull restart handoff` at each boundary restarts at once
+  (`session.auto_restart`, on by default); the pipeline goes on by itself and stops only for a
+  human decision. `bull restart [run|handoff]`; one phone notice per restart. New module restart;
+  contract changes in notify and appinit; changes in settings, status, hooks, cli, plugin_text.
+  Journeys 3 (changed) and 23 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the

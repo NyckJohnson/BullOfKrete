@@ -17,7 +17,8 @@
       "outline-approved",
       "setup",
       "skeleton",
-      "ui-approved"
+      "ui-approved",
+      "accepted"
     ],
     "slug": "auto-resume-after-usage-pause",
     "stage": 6
@@ -1751,119 +1752,7 @@
   ],
   "parked": null,
   "pause": null,
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "mocks-check"
-      },
-      {
-        "done": true,
-        "name": "j01"
-      },
-      {
-        "done": true,
-        "name": "j02"
-      },
-      {
-        "done": true,
-        "name": "j03"
-      },
-      {
-        "done": true,
-        "name": "j04"
-      },
-      {
-        "done": true,
-        "name": "j05"
-      },
-      {
-        "done": true,
-        "name": "j06"
-      },
-      {
-        "done": true,
-        "name": "j07"
-      },
-      {
-        "done": true,
-        "name": "j08"
-      },
-      {
-        "done": true,
-        "name": "j09"
-      },
-      {
-        "done": true,
-        "name": "j10"
-      },
-      {
-        "done": true,
-        "name": "j11"
-      },
-      {
-        "done": true,
-        "name": "j12"
-      },
-      {
-        "done": true,
-        "name": "j13"
-      },
-      {
-        "done": true,
-        "name": "j14"
-      },
-      {
-        "done": true,
-        "name": "j15"
-      },
-      {
-        "done": true,
-        "name": "j16"
-      },
-      {
-        "done": true,
-        "name": "j17"
-      },
-      {
-        "done": true,
-        "name": "j18"
-      },
-      {
-        "done": true,
-        "name": "j19"
-      },
-      {
-        "done": true,
-        "name": "j20"
-      },
-      {
-        "done": true,
-        "name": "j21"
-      },
-      {
-        "done": true,
-        "name": "j22"
-      },
-      {
-        "done": true,
-        "name": "j23"
-      },
-      {
-        "done": true,
-        "name": "app-review"
-      },
-      {
-        "done": true,
-        "name": "fixes"
-      },
-      {
-        "done": false,
-        "name": "hands-on"
-      }
-    ],
-    "label": "verify"
-  },
+  "plan": null,
   "stage": 6,
   "tweak": null,
   "waiting": null
