@@ -204,3 +204,15 @@ def test_clear_removes_the_file(store: RestartStore, root: Path) -> None:
 def test_clear_with_nothing_pending_does_nothing(store: RestartStore) -> None:
     store.clear()
     assert store.read() is None
+
+
+def test_clear_that_cannot_remove_the_file_prints_one_stderr_line_and_returns(
+    store: RestartStore, root: Path, err: io.StringIO
+) -> None:
+    blocker = _file(root)
+    blocker.mkdir(parents=True)
+    (blocker / "inner").write_text("x")
+    store.clear()
+    lines = err.getvalue().splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("bull: couldn't remove restart.json:")
