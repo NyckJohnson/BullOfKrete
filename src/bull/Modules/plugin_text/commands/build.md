@@ -48,7 +48,7 @@ the tag.
      **Handing off** says, with `bull restart handoff "modules built"`. The restarted session (or
      the human's `/bull:resume`) goes on into verify (stage 6, `/bull:verify`). During a feature or
      an adoption, it goes on instead with its stage 6, as `/bull:feature` or `/bull:adopt` says.
-   - **Usage-check reports `PAUSE`**: commit, run `bull status pause "<reason>"`, tell the human
+   - **Usage-check reports `PAUSE`**: commit, run `bull status pause "usage"`, tell the human
      when usage resets, and stop.
    - **A decision needs the human**: a blocked unit (the attempt cap reached, or a subagent returned
      `blocked`), a contract change, or a reference-scan or coverage finding that needs the human
