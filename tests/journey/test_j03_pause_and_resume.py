@@ -113,9 +113,11 @@ def test_pause_on_usage_and_resume_ends_at_the_same_next_unit(
     assert blocked.returncode == 2
     assert "92%" in blocked.stderr
 
-    # Dana commits and pauses.
+    # Dana commits and pauses (the app's config turns automatic resume off).
+    bull_ok(bull, "config", "set", "usage.auto_resume", "false", cwd=app)
     commit_all(app, journey_env, "chore: pause (usage)")
-    bull_ok(bull, "status", "pause", "usage", cwd=app)
+    pause = bull_ok(bull, "status", "pause", "usage", cwd=app)
+    assert "automatic resume is off" in pause.stdout
     paused = json.loads((app / ".bull" / "status.json").read_text())["pause"]
     assert paused["reason"] == "usage"
     assert paused["unit"] == "Counter unit 1"
