@@ -4937,8 +4937,9 @@ the `python_service` stack.)
       saying what finished: bull restarts the session. On `STOP`, tell the human the line it
       prints and stop, as before. Also run it when the context is getting long at any other step
       boundary.
-    - Golden rule 8 (usage pause): after `bull status pause "<reason>"`, tell the human the line
-      it printed (the restart time, or why it must be resumed by hand) and stop.
+    - Golden rule 8 (usage pause): run `bull status pause "usage"` (that exact reason: only it
+      schedules the restart), tell the human the line it printed (the restart time, or why it
+      must be resumed by hand) and stop. commands/build.md's usage pause says the same.
     - The stage commands' closing lines and `/bull:resume` follow these rules: build after each
       module and fix, verify after each fix, feature at its stage boundaries, adopt as build.
       A `/bull:build <M>` that names one module stops after that module's tag and reports,
@@ -6162,3 +6163,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-17: feature auto-resume-after-usage-pause, build appinit unit 2 — human decided: the live `AppInit` takes a `runner: Runner` (keyword-only, passed by wiring) and runs `start_detached`'s `tmux new-session -d …` through it with the app root as working folder; a non-zero exit → `BullError` with tmux's stderr trimmed (stdout when stderr is empty). No contract change (construction is internal); rejected: a `Tmux.start` contract method, a command-function argument.
 - 2026-12-17: feature auto-resume-after-usage-pause, cli coverage triage — auto-approved (defensive): `bull restart run --app <path>` at a folder that is no bull app, or at a stack repo, is refused with a `BullError` before anything is built.
 - 2026-12-17: feature auto-resume-after-usage-pause, verify review — human decided (5 minor findings, all fixed now): (1) a USAGE restart that finds the session busy for 10 minutes removes the job and the pending restart and sends "restart failed: the session stayed busy for 10 minutes; resume by hand with `/bull:resume`" (exit 1), replacing "clears nothing" for USAGE (the job's Month/Day calendar entry would otherwise fire a year later); a BOUNDARY one still clears nothing; (2) `on_stop` starts a pending BOUNDARY restart only when the stopping session runs inside the app's tmux session (`SessionDriver.inside`; the session name is per app, so this is the session-name check); (3) only `bull status pause "usage"` calls `after_pause`; (4) wiring's `bull_argv` falls back to `[sys.executable, "-m", "bull"]` when `sys.argv[0]` isn't an executable script; (5) store.py's clear turns an `OSError` into one stderr line. Units reopened: restart 2 and 3, status 4, cli 2. No contract change. — approved by Nicholas Johnson
+- 2026-12-17: feature auto-resume-after-usage-pause, verify review follow-up — no human decision needed (follows decision (3) above): the orchestrator's golden rule 8 and commands/build.md's usage pause run `bull status pause "usage"` (they said `"<reason>"`, so an orchestrator's own wording would schedule no restart). plugin_text units 2 and 4 reopened; no contract change.
