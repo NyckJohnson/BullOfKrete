@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -2695,3 +2696,74 @@ def test_the_restart_names_the_session_as_appinits_tmux_does(
     name_for = arguments[-1]["name_for"]
     assert callable(name_for)
     assert name_for(real_app.root) == tmux.session_name(real_app.root)
+
+
+# --- bull_argv given to LiveRestarts (verify review fix) ---------------------------------
+
+
+def _bull_argv_for(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, argv0: str
+) -> object:
+    """The `bull_argv` the wiring gives `LiveRestarts` when `sys.argv[0]` is `argv0`."""
+    _, arguments = _record_restarts(monkeypatch)
+    monkeypatch.setattr(sys, "argv", [argv0, "status"])
+
+    wiring.get_wiring().live_hooks(real_app)
+
+    return tuple(arguments[-1]["bull_argv"])  # type: ignore[call-overload]
+
+
+def _script(path: Path, *, executable: bool) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\nexit 0\n")
+    path.chmod(0o755 if executable else 0o644)
+    return path
+
+
+def test_bull_argv_is_the_executable_script_path_without_py(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=True)
+
+    result = _bull_argv_for(real_app, monkeypatch, str(script))
+
+    assert result == (str(script.resolve()),)
+
+
+def test_bull_argv_runs_the_module_for_a_dunder_main_path(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    main_py = _script(tmp_path / "bull" / "__main__.py", executable=True)
+
+    result = _bull_argv_for(real_app, monkeypatch, str(main_py))
+
+    assert result == (sys.executable, "-m", "bull")
+
+
+def test_bull_argv_runs_the_module_when_the_script_does_not_exist(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    result = _bull_argv_for(real_app, monkeypatch, str(tmp_path / "nowhere" / "bull"))
+
+    assert result == (sys.executable, "-m", "bull")
+
+
+def test_bull_argv_runs_the_module_when_the_script_is_not_executable(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=False)
+
+    result = _bull_argv_for(real_app, monkeypatch, str(script))
+
+    assert result == (sys.executable, "-m", "bull")
+
+
+def test_bull_argv_resolves_a_relative_script_path_to_absolute(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=True)
+    monkeypatch.chdir(tmp_path)
+
+    result = _bull_argv_for(real_app, monkeypatch, "bin/bull")
+
+    assert result == (str(script.resolve()),)
