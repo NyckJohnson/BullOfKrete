@@ -61,6 +61,7 @@ TOP_LEVEL = {
     "template",
     "hook",
     "statusline",
+    "restart",
     "help",
 }
 SUBCOMMANDS = {
@@ -102,6 +103,7 @@ SUBCOMMANDS = {
     },
     "queue": {"move", "remove", "run", "fix", "schedule", "push"},
     "night": {"report", "seen", "budget", "fix", "merge", "ask"},
+    "restart": {"handoff", "run"},
     "tweak": {"start", "round", "undo", "restart", "accept", "discard", "status"},
     "adopt": {"start", "legacy", "finish", "abandon"},
     "stack": {"detect", "select", "rules", "setup", "check", "run", "install", "test"},

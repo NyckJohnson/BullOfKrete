@@ -46,6 +46,9 @@ class AppInit(Protocol):
     def open_argv(
         self, path: Path, extra: Sequence[str], tmux: bool = False
     ) -> list[str]: ...
+    def start_detached(
+        self, path: Path, extra: Sequence[str]
+    ) -> str: ...  # feature auto-resume-after-usage-pause
 
 
 class Doctor(Protocol):
@@ -87,3 +90,9 @@ class Tmux(Protocol):
     def available(self) -> bool: ...
     def session_name(self, root: Path) -> str: ...
     def running(self, name: str) -> bool: ...
+    def current_session(
+        self,
+    ) -> str | None: ...  # feature auto-resume-after-usage-pause
+    def send_line(
+        self, name: str, text: str
+    ) -> None: ...  # feature auto-resume-after-usage-pause

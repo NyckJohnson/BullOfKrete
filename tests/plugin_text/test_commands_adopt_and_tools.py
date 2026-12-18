@@ -996,3 +996,80 @@ def test_status_ties_other_apps_reports_to_the_session_start() -> None:
 
 def test_status_says_bull_status_shows_only_this_apps_line() -> None:
     has_all("status", "only this app")
+
+
+# --- auto-resume-after-usage-pause: the pipeline goes on by itself ------------------------
+
+
+def _sents(name: str) -> list[str]:
+    return [x for x in re.split(r"(?<=[.;:!?])\s", _norm(_body(name))) if x]
+
+
+def _sentence_with(name: str, *terms: str) -> bool:
+    return any(all(t in x for t in terms) for x in _sents(name))
+
+
+def test_adopt_hands_off_after_each_modules_merge_and_tag() -> None:
+    assert _sentence_with("adopt", "bull restart handoff", "merge", "tag")
+    assert _sentence_with("adopt", "bull restart handoff", "module")
+
+
+def test_adopt_hands_off_after_each_finished_fix() -> None:
+    norm = _norm(_body("adopt"))
+    assert norm.count("bull restart handoff") >= 2
+    assert _sentence_with("adopt", "bull restart handoff", "fix")
+
+
+def test_adopt_hands_off_at_each_stages_end() -> None:
+    norm = _norm(_body("adopt"))
+    assert norm.count("bull restart handoff") >= 3
+    assert _sentence_with("adopt", "bull restart handoff", "stage")
+
+
+def test_adopt_handoff_outcomes_restart_ends_turn_and_stop_stops() -> None:
+    has_all("adopt", "restart", "end the turn", "stop")
+
+
+def test_adopt_no_longer_asks_for_a_fresh_session_or_tells_the_human_the_next_step() -> (
+    None
+):
+    norm = _norm(_body("adopt"))
+    assert "ideally in a fresh session" not in norm
+    assert "next step is to run" not in norm
+    assert "good point to start a fresh session" not in norm
+
+
+def test_adopt_keeps_its_human_stops() -> None:
+    has_all("adopt", "contract", "approv", "blocked", "human")
+
+
+def test_resume_goes_on_into_the_next_stage_by_itself() -> None:
+    norm = _norm(_body("resume"))
+    assert "by itself" in norm or "without asking" in norm or "on its own" in norm
+    assert "next stage" in norm
+
+
+def test_resume_stops_only_when_the_human_must_decide() -> None:
+    norm = _norm(_body("resume"))
+    assert "only when" in norm and "decide" in norm
+
+
+def test_resume_never_asks_the_human_to_start_a_stage() -> None:
+    norm = _norm(_body("resume"))
+    assert "next step is to run" not in norm
+    assert "start the next stage" not in norm or "never" in norm
+
+
+def test_resume_on_a_usage_pause_tells_the_human_the_line_status_pause_printed() -> (
+    None
+):
+    norm = _norm(_body("resume"))
+    assert "bull status pause" in norm
+    assert "restart time" in norm
+    assert "by hand" in norm
+    assert "golden rule 8" in norm or "printed" in norm
+    assert "when usage resets" not in norm
+
+
+def test_resume_keeps_clearing_the_pause_and_contract_approval_first() -> None:
+    has_all("resume", "bull status resume", "approval", "human first")

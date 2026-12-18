@@ -49,7 +49,7 @@ RESETS = datetime(2026, 11, 7, 15, 0, 0, tzinfo=UTC)
 
 
 class Rig:
-    def __init__(self) -> None:
+    def __init__(self, **hooks: Any) -> None:
         self.store = MockStatusStore()
         self.refs = MockRefs()
         self.progress = MockProgress()
@@ -69,6 +69,7 @@ class Rig:
             lambda: self._note("usage", self.usage),
             lambda: self._note("memo", MEMO),
             session=lambda: self._note("session", self.session),
+            **hooks,
         )
 
     def _note(self, name: str, value: Any) -> Any:
@@ -204,6 +205,104 @@ def test_resume_calls_the_store(rig: Rig) -> None:
     code, _ = rig.run("resume")
     assert code == 0
     assert called(rig) == [("resume", ())]
+
+
+def test_pause_prints_the_line_after_pause_returns(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rig = Rig(after_pause=lambda: "restarts at 15:00")
+    code, out = rig.run("pause", "usage")
+    assert code == 0
+    assert called(rig) == [("pause", ("usage",))]
+    assert out.endswith("restarts at 15:00\n")
+    assert out.splitlines()[-1] == "restarts at 15:00"
+
+
+def test_pause_prints_nothing_extra_without_after_pause(rig: Rig) -> None:
+    code, out = rig.run("pause", "usage")
+    assert code == 0
+    assert out == ""
+
+
+def test_pause_after_pause_runs_once_the_pause_is_recorded() -> None:
+    seen: list[list[tuple[str, tuple[object, ...]]]] = []
+    holder: list[Rig] = []
+
+    def after() -> str:
+        seen.append(list(holder[0].store.calls))
+        return "x"
+
+    rig = Rig(after_pause=after)
+    holder.append(rig)
+    rig.run("pause", "usage")
+    assert seen == [[("pause", ("usage",))]]
+
+
+def test_pause_reports_a_bull_error_from_after_pause_on_stderr(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def boom() -> str:
+        raise BullError("cannot schedule restart")
+
+    rig = Rig(after_pause=boom)
+    code, _ = rig.run("pause", "usage")
+    assert code == 0
+    assert called(rig) == [("pause", ("usage",))]
+    err = capsys.readouterr().err
+    assert "cannot schedule restart" in err
+    assert len(err.strip().splitlines()) == 1
+
+
+def test_pause_with_another_reason_does_not_call_after_pause(rig: Rig) -> None:
+    _, plain = rig.run("pause", "stopping for the day")
+    calls: list[str] = []
+
+    def after() -> str:
+        calls.append("called")
+        return "restarts at 15:00"
+
+    other = Rig(after_pause=after)
+    code, out = other.run("pause", "stopping for the day")
+    assert code == 0
+    assert calls == []
+    assert called(other) == [("pause", ("stopping for the day",))]
+    assert out == plain == ""
+
+
+def test_resume_calls_after_resume_after_resuming() -> None:
+    holder: list[Rig] = []
+    seen: list[list[tuple[str, tuple[object, ...]]]] = []
+
+    def after() -> None:
+        seen.append(list(holder[0].store.calls))
+
+    rig = Rig(after_resume=after)
+    holder.append(rig)
+    code, _ = rig.run("resume")
+    assert code == 0
+    assert seen == [[("resume", ())]]
+
+
+def test_resume_without_after_resume_does_nothing_extra(rig: Rig) -> None:
+    code, out = rig.run("resume")
+    assert code == 0
+    assert out == ""
+    assert called(rig) == [("resume", ())]
+
+
+def test_resume_reports_a_bull_error_from_after_resume_on_stderr(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def boom() -> None:
+        raise BullError("cannot cancel timer")
+
+    rig = Rig(after_resume=boom)
+    code, _ = rig.run("resume")
+    assert code == 0
+    assert called(rig) == [("resume", ())]
+    err = capsys.readouterr().err
+    assert "cannot cancel timer" in err
+    assert len(err.strip().splitlines()) == 1
 
 
 def test_wait_passes_module_and_what(rig: Rig) -> None:

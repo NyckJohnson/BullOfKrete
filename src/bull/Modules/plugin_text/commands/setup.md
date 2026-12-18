@@ -33,4 +33,6 @@ before the skeleton is built.
    1. Run `bull status checkpoint setup`.
    2. Commit `chore: project setup`.
    3. Run `git tag setup`.
-6. Tell the human that setup is done and that the next step is to run `/bull:skeleton`.
+6. Hand off as the orchestrator's **Handing off** says: run
+   `bull restart handoff "setup done"`. The restarted session (or the human's `/bull:resume`) goes on into the
+   skeleton (stage 3, `/bull:skeleton`).

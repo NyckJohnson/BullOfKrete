@@ -363,3 +363,72 @@ def test_push_enabled_parses_true_and_false() -> None:
 def test_push_enabled_rejects_other_text() -> None:
     with pytest.raises(BullError):
         parse_value(_get("push.enabled"), "maybe")
+
+
+@pytest.mark.parametrize(
+    ("key", "description"),
+    [
+        (
+            "usage.auto_resume",
+            "Restart the session by itself after a usage pause",
+        ),
+        (
+            "session.auto_restart",
+            "Restart the session at each boundary the orchestrator hands off at",
+        ),
+    ],
+)
+def test_auto_restart_flags_are_bools_defaulting_to_true_for_user_and_app(
+    key: str, description: str
+) -> None:
+    s = _get(key)
+    assert s.type is SettingType.BOOL
+    assert s.default is True
+    assert _file_layers(s) == {Layer.USER, Layer.APP}
+    assert s.description == description
+
+
+@pytest.mark.parametrize("key", ["usage.auto_resume", "session.auto_restart"])
+def test_auto_restart_flags_parse_true_and_false_and_reject_other_text(
+    key: str,
+) -> None:
+    s = _get(key)
+    assert parse_value(s, "true") is True
+    assert parse_value(s, "false") is False
+    with pytest.raises(BullError):
+        parse_value(s, "maybe")
+
+
+@pytest.mark.parametrize("key", ["usage.auto_resume", "session.auto_restart"])
+@pytest.mark.parametrize("layer", [Layer.STACK, Layer.PART])
+def test_auto_restart_flags_are_not_allowed_in_stack_or_part_layers(
+    key: str, layer: Layer
+) -> None:
+    assert layer not in _get(key).layers
+
+
+def test_usage_resume_delay_minutes_is_an_int_0_to_60_defaulting_to_1() -> None:
+    s = _get("usage.resume_delay_minutes")
+    assert s.type is SettingType.INT
+    assert s.default == 1
+    assert (s.minimum, s.maximum) == (0, 60)
+    assert _file_layers(s) == {Layer.USER, Layer.APP}
+    assert s.description == "Minutes after the usage reset before the restart"
+
+
+def test_usage_resume_delay_minutes_accepts_the_range_bounds() -> None:
+    s = _get("usage.resume_delay_minutes")
+    assert parse_value(s, "0") == 0
+    assert parse_value(s, "60") == 60
+
+
+@pytest.mark.parametrize("raw", ["61", "-1", "abc", "", "1.5"])
+def test_usage_resume_delay_minutes_rejects_values_outside_the_range(
+    raw: str,
+) -> None:
+    with pytest.raises(BullError) as err:
+        parse_value(_get("usage.resume_delay_minutes"), raw)
+    message = err.value.message
+    assert "usage.resume_delay_minutes" in message
+    assert "integer" in message
+    assert "0" in message and "60" in message

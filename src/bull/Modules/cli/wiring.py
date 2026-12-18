@@ -13,6 +13,7 @@ import functools
 import os
 import socket
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, TextIO, TypeAlias
@@ -26,6 +27,7 @@ from bull.Modules.api.Contracts import ApiSnapshots
 from bull.Modules.api.snapshots import LiveApiSnapshots
 from bull.Modules.appinit import cli as appinit_cli
 from bull.Modules.appinit.Contracts import (
+    AppInit,
     AppKind,
     AppRegistry,
     Doctor,
@@ -116,6 +118,9 @@ from bull.Modules.parts import cli as parts_cli
 from bull.Modules.parts.Contracts import Parts
 from bull.Modules.parts.parts import LiveParts
 from bull.Modules.plugin_text.plugin_files import LivePluginText
+from bull.Modules.restart import cli as restart_cli
+from bull.Modules.restart.Contracts import Restarts, SessionDriver
+from bull.Modules.restart.restarter import LiveRestarts
 from bull.Modules.settings import cli as settings_cli
 from bull.Modules.settings.Contracts import (
     Layer,
@@ -143,6 +148,7 @@ from bull.Modules.status.Contracts import (
     Progress,
     Refs,
     SessionState,
+    SessionStore,
     Status,
     StatusStore,
     Track,
@@ -317,6 +323,8 @@ class _LiveWiring:
                 usage=lambda: self._usage(self._app()),
                 memo=lambda: self._memo(self._app()),
                 session=lambda: LiveSessionStore(self._app(), self.files, self.clock),
+                after_pause=lambda: self._restarts(None).after_pause(),
+                after_resume=lambda: self._restarts(None).after_resume(),
             )
         else:
             stackflow_cli.register_status(
@@ -352,6 +360,9 @@ class _LiveWiring:
             clock=lambda: self.clock,
             directory=lambda: _AppDirectory(self),
             runner=lambda: self.runner,
+        )
+        restart_cli.register(
+            commands, restarts=self._restarts, out=sys.stdout, err=sys.stderr
         )
         tweak_cli.register(commands, tweaks=self._tweaks)
         adoption_cli.register(commands, self._adoption, self.layouts)
@@ -571,6 +582,59 @@ class _LiveWiring:
             tmux=self._tmux(),
             env=os.environ,
             err=sys.stderr,
+            runner=self.runner,
+        )
+
+    def _restarts(self, path: Path | None) -> Restarts:
+        """Restarts for the app found from the current folder, or for the app at `path`
+        (`bull restart run --app`); a folder that is no bull app is refused."""
+        app = self._app() if path is None else self._app_at(path)
+        return self._live_restarts(
+            app,
+            settings=self._settings(app),
+            usage=self._usage(app),
+            store=self._store(app),
+            session=LiveSessionStore(app, self.files, self.clock),
+        )
+
+    def _app_at(self, path: Path) -> AppLayout:
+        """The bull app at `path` (or above it); no app or a stack repo is refused."""
+        app = self.layouts.find(path.resolve())
+        if app is None:
+            raise BullError(
+                f"not a bull app: {path} (no .bull/ folder there or above)",
+                "pass the folder of a bull app to --app",
+            )
+        if self._is_stack_repo(app):
+            raise BullError(f"{path} is a stack repo", _STACK_REPO_FIX)
+        return app
+
+    def _live_restarts(
+        self,
+        app: AppLayout,
+        *,
+        settings: Settings,
+        usage: Usage,
+        store: StatusStore,
+        session: SessionStore,
+    ) -> LiveRestarts:
+        """restart's implementation for `app`, driving its session through appinit's tmux."""
+        tmux = self._tmux()
+        return LiveRestarts(
+            root=app.root,
+            files=self.files,
+            clock=self.clock,
+            settings=settings,
+            usage=usage,
+            store=store,
+            session=session,
+            driver=_SessionDriver(tmux, self._app_init),
+            outbox=LiveOutbox(self.layouts, self.files, self.clock),
+            runner=self.runner,
+            env=os.environ,
+            bull_argv=_restart_bull_argv(),
+            name_for=tmux.session_name,
+            sleep=time.sleep,
         )
 
     def _tmux(self) -> Tmux:
@@ -817,6 +881,9 @@ class _LiveWiring:
         usage = LiveUsage(app, self.files, settings, self.clock)
         sessions = LiveSessionStore(app, self.files, self.clock)
         progress = LiveProgress(app, store, refs, self.git, usage, sessions)
+        restarts = self._live_restarts(
+            app, settings=settings, usage=usage, store=store, session=sessions
+        )
         return LiveHooks(
             self.layouts,
             SessionStart(
@@ -845,8 +912,23 @@ class _LiveWiring:
                 sessions,
                 self.clock,
                 os.environ,
+                restarts,
             ),
+            restarts,
         )
+
+
+def _restart_bull_argv() -> tuple[str, ...]:
+    """The argv that reruns this `bull`, for restart's resume job.
+
+    The running script's absolute path when `sys.argv[0]` resolves to an executable file that
+    isn't a `.py` file (an installed `bull` entry point); otherwise, as under `python -m bull`
+    (where `sys.argv[0]` is the package's `__main__.py`), this interpreter running the module.
+    """
+    script = Path(sys.argv[0]).resolve()
+    if script.is_file() and script.suffix != ".py" and os.access(script, os.X_OK):
+        return (str(script),)
+    return (sys.executable, "-m", "bull")
 
 
 def _pid_alive(pid: int) -> bool:
@@ -1156,6 +1238,32 @@ class _AppDirectory(AppDirectory):
         if state.activity is Activity.IDLE:
             return f"{text}; idle"
         return text
+
+
+class _SessionDriver(SessionDriver):
+    """restart's view of an app's session: appinit's tmux, and its detached start
+    (feature auto-resume-after-usage-pause)."""
+
+    def __init__(self, tmux: Tmux, app_init: Callable[[], AppInit]) -> None:
+        self._tmux = tmux
+        self._app_init = app_init
+
+    def available(self) -> bool:
+        return self._tmux.available()
+
+    def running(self, root: Path) -> bool:
+        return self._tmux.running(self._tmux.session_name(root))
+
+    def inside(self, root: Path) -> bool:
+        return self._tmux.current_session() == self._tmux.session_name(root)
+
+    def type_line(self, root: Path, text: str) -> None:
+        """Type `text` and Enter into the app's session; tmux's `BullError` goes through."""
+        self._tmux.send_line(self._tmux.session_name(root), text)
+
+    def start(self, root: Path, prompt: str) -> None:
+        """Start the app's session detached with `prompt`; appinit's `BullError` goes through."""
+        self._app_init().start_detached(root, [prompt])
 
 
 class _AppHooks(Hooks):

@@ -24,6 +24,8 @@ class MockAppInit(AppInit):
         self.calls: list[tuple[str, tuple[object, ...]]] = []
         # The `tmux` argument of each `open_argv` call, in order (feature gui).
         self.tmux_flags: list[bool] = []
+        # feature auto-resume-after-usage-pause: set to make `start_detached` raise.
+        self.start_error: BullError | None = None
 
     def init(self, path: Path, adopt: bool = False) -> InitResult:
         self.calls.append(("init", (path, adopt)))
@@ -39,6 +41,16 @@ class MockAppInit(AppInit):
             name = f"bull-{path.name}-3f9a2c"
             return ["tmux", "new-session", "-s", name, "-c", str(path), *launch]
         return launch
+
+    def start_detached(self, path: Path, extra: Sequence[str]) -> str:
+        """Records the call; returns the session name (feature auto-resume-after-usage-pause).
+
+        Set `start_error` to make it raise.
+        """
+        self.calls.append(("start_detached", (path, tuple(extra))))
+        if self.start_error is not None:
+            raise self.start_error
+        return f"bull-{path.name}-3f9a2c"
 
 
 class MockDoctor(Doctor):
@@ -71,6 +83,10 @@ class MockTmux(Tmux):
     def __init__(self) -> None:
         self.is_available = True
         self.running_names: set[str] = {"bull-tally-3f9a2c"}
+        # feature auto-resume-after-usage-pause
+        self.current: str | None = "bull-tally-3f9a2c"
+        self.sent: list[tuple[str, str]] = []
+        self.send_error: BullError | None = None
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def available(self) -> bool:
@@ -89,6 +105,21 @@ class MockTmux(Tmux):
     def running(self, name: str) -> bool:
         self.calls.append(("running", (name,)))
         return self.is_available and name in self.running_names
+
+    def current_session(self) -> str | None:
+        """`current` (feature auto-resume-after-usage-pause); None outside tmux."""
+        self.calls.append(("current_session", ()))
+        return self.current
+
+    def send_line(self, name: str, text: str) -> None:
+        """Records `(name, text)` in `sent` (feature auto-resume-after-usage-pause).
+
+        Set `send_error` to make it raise.
+        """
+        self.calls.append(("send_line", (name, text)))
+        if self.send_error is not None:
+            raise self.send_error
+        self.sent.append((name, text))
 
 
 class MockAppRegistry(AppRegistry):

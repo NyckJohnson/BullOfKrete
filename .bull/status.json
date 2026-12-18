@@ -931,6 +931,61 @@
     {
       "depends": [
         "foundation",
+        "settings",
+        "usage",
+        "status",
+        "notify"
+      ],
+      "name": "restart",
+      "part": "app",
+      "reference_tests": false,
+      "scan": null,
+      "state": "done",
+      "units": [
+        {
+          "attempts": 1,
+          "files": [
+            "Contracts/__init__.py",
+            "mocks/__init__.py"
+          ],
+          "kind": "code",
+          "number": 1,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "store.py",
+            "timer.py"
+          ],
+          "kind": "code",
+          "number": 2,
+          "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "handoff.py",
+            "restarter.py"
+          ],
+          "kind": "code",
+          "number": 3,
+          "state": "done"
+        },
+        {
+          "attempts": 2,
+          "files": [
+            "cli.py"
+          ],
+          "kind": "code",
+          "number": 4,
+          "state": "done"
+        }
+      ]
+    },
+    {
+      "depends": [
+        "foundation",
         "gitrepo",
         "settings",
         "usage",
@@ -1012,7 +1067,8 @@
         "gates",
         "tweak",
         "night",
-        "notify"
+        "notify",
+        "restart"
       ],
       "name": "hooks",
       "part": "app",
@@ -1105,7 +1161,7 @@
           "state": "done"
         },
         {
-          "attempts": 1,
+          "attempts": 2,
           "files": [
             "commands/discuss.md",
             "commands/outline.md",
@@ -1129,7 +1185,7 @@
           "state": "done"
         },
         {
-          "attempts": 2,
+          "attempts": 1,
           "files": [
             "commands/adopt.md",
             "commands/resume.md",
@@ -1334,6 +1390,7 @@
         "stackflow",
         "night",
         "notify",
+        "restart",
         "hooks",
         "plugin_text",
         "claude_code",

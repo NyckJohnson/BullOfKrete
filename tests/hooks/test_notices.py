@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,8 @@ from bull.Modules.hooks.Contracts import HookEvent, HookKind
 from bull.Modules.hooks.notices import StopNotices
 from bull.Modules.notify.Contracts import Notice, NoticeKind
 from bull.Modules.notify.mocks import MockOutbox
+from bull.Modules.restart.Contracts import PendingRestart, RestartKind
+from bull.Modules.restart.mocks import MockRestarts
 from bull.Modules.status.Contracts import (
     Asking,
     Pause,
@@ -72,6 +75,7 @@ def _build(
     asking: str | None = None,
     env: dict[str, str] | None = None,
     running: bool = True,
+    restarts: MockRestarts | None = None,
 ) -> tuple[StopNotices, MockOutbox, MockStatusStore, MockSessionStore]:
     outbox = MockOutbox(running=running)
     store = MockStatusStore(_clean(sample_status()) if status is None else status)
@@ -80,7 +84,13 @@ def _build(
     )
     session = MockSessionStore(state)
     notices = StopNotices(
-        APP, outbox, store, session, MockClock(), {} if env is None else env
+        APP,
+        outbox,
+        store,
+        session,
+        MockClock(),
+        {} if env is None else env,
+        restarts,
     )
     return notices, outbox, store, session
 
@@ -256,3 +266,82 @@ def test_status_store_error_propagates_from_stopped() -> None:
 
 def _raise() -> Status:
     raise OSError("unreadable")
+
+
+AT = datetime(2026, 12, 16, 14, 5, tzinfo=UTC)
+
+
+def _restart(kind: RestartKind, at: datetime | None = AT) -> MockRestarts:
+    restarts = MockRestarts()
+    restarts.pending_restart = PendingRestart(kind, "limit", AT, at)
+    return restarts
+
+
+def _paused() -> Status:
+    return replace(_clean(sample_status()), pause=Pause("limit", SAMPLE_TIME, None))
+
+
+def test_paused_reason_gains_the_local_restart_time_for_a_usage_restart() -> None:
+    notices, outbox, _, _ = _build(_paused(), restarts=_restart(RestartKind.USAGE))
+    notices.stopped(_stop())
+    expected = AT.astimezone().strftime("%H:%M")
+    assert _only(outbox).reason == f"paused: limit; restarts at {expected}"
+
+
+def test_paused_reason_has_no_suffix_for_a_boundary_restart() -> None:
+    notices, outbox, _, _ = _build(
+        _paused(), restarts=_restart(RestartKind.BOUNDARY, None)
+    )
+    notices.stopped(_stop())
+    assert _only(outbox).reason == "paused: limit"
+
+
+def test_paused_reason_has_no_suffix_without_a_pending_restart() -> None:
+    restarts = MockRestarts()
+    restarts.pending_restart = None
+    notices, outbox, _, _ = _build(_paused(), restarts=restarts)
+    notices.stopped(_stop())
+    assert _only(outbox).reason == "paused: limit"
+
+
+def test_paused_reason_has_no_suffix_without_restarts() -> None:
+    notices, outbox, _, _ = _build(_paused(), restarts=None)
+    notices.stopped(_stop())
+    assert _only(outbox).reason == "paused: limit"
+
+
+@pytest.mark.parametrize("case", ["asks", "waits", "blocked", "waiting"])
+def test_other_reasons_never_gain_the_restart_time(case: str) -> None:
+    base = _clean(sample_status())
+    asking = None
+    status = base
+    if case == "asks":
+        asking = "which one?"
+    elif case == "waits":
+        status = replace(base, waiting=Waiting("Counter", "x", SAMPLE_TIME))
+    elif case == "blocked":
+        status = _block(base, "Counter", 1)
+    notices, outbox, _, _ = _build(
+        status, asking=asking, restarts=_restart(RestartKind.USAGE)
+    )
+    notices.stopped(_stop())
+    assert "restarts at" not in _only(outbox).reason
+
+
+def test_at_the_mac_never_gains_the_restart_time() -> None:
+    notices, outbox, _, _ = _build(restarts=_restart(RestartKind.USAGE))
+    notices.at_the_mac(_event(HookKind.NOTIFICATION, "x"))
+    assert _only(outbox).reason == "needs you at the Mac"
+
+
+@pytest.mark.parametrize("error", [BullError("boom"), OSError("disk")])
+def test_restarts_errors_propagate_from_stopped(error: Exception) -> None:
+    restarts = _restart(RestartKind.USAGE)
+
+    def _fail() -> PendingRestart | None:
+        raise error
+
+    restarts.pending = _fail  # type: ignore[method-assign]
+    notices, _, _, _ = _build(_paused(), restarts=restarts)
+    with pytest.raises(type(error)):
+        notices.stopped(_stop())

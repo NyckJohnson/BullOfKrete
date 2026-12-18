@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import io
 import json
 import os
 import socket
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -40,6 +42,8 @@ from bull.Modules.night.runner import LiveNight
 from bull.Modules.night.session_cmds import LiveNightSession
 from bull.Modules.notify.Contracts import AppDirectory, NotifyApp
 from bull.Modules.notify.outbox import LiveOutbox
+from bull.Modules.restart.Contracts import Handoff, HandoffVerdict
+from bull.Modules.restart.restarter import LiveRestarts
 from bull.Modules.settings.loader import LiveSettingsLoader
 from bull.Modules.stackflow.mocks import MockStackWorkflow
 from bull.Modules.stacks.Contracts import Stack
@@ -61,6 +65,7 @@ _COMMANDS = [
     "queue",
     "night",
     "notify",
+    "restart",
     "tweak",
     "adopt",
     "gates",
@@ -2375,3 +2380,390 @@ def test_the_directory_summary_of_a_git_repo_still_works_out_the_next_step(
 
     assert "can't read status" not in text
     assert text.startswith("tally: stage 3, next: ")
+
+
+# --- feature auto-resume-after-usage-pause ----------------------------------------------
+
+
+def _record_restarts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[LiveRestarts], list[dict[str, object]]]:
+    """Record every `LiveRestarts` built (the object and its named arguments)."""
+    instances: list[LiveRestarts] = []
+    arguments: list[dict[str, object]] = []
+    original = LiveRestarts.__init__
+
+    def init(self: LiveRestarts, *args: object, **kwargs: object) -> None:
+        bound = inspect.signature(original).bind(self, *args, **kwargs)
+        named = dict(bound.arguments)
+        named.pop("self")
+        instances.append(self)
+        arguments.append(named)
+        original(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(LiveRestarts, "__init__", init)
+    return instances, arguments
+
+
+def _restart_driver(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmux: MockTmux
+) -> object:
+    """The `SessionDriver` the wiring gives `LiveRestarts` for the hooks' app."""
+    _, arguments = _record_restarts(monkeypatch)
+    monkeypatch.setattr(wiring.get_wiring(), "_tmux", lambda: tmux)
+
+    wiring.get_wiring().live_hooks(real_app)
+
+    assert len(arguments) >= 1
+    return arguments[0]["driver"]
+
+
+def test_the_restart_command_has_every_subcommand() -> None:
+    restart = _table().choices["restart"]
+    leaves = [
+        action
+        for action in restart._actions
+        if isinstance(action, argparse._SubParsersAction)
+    ]
+
+    assert len(leaves) == 1
+    assert {"handoff", "run"} <= set(leaves[0].choices)
+
+
+def test_the_hooks_are_built_with_live_restarts_for_the_apps_root(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    instances, arguments = _record_restarts(monkeypatch)
+
+    wiring.get_wiring().live_hooks(real_app)
+
+    assert len(instances) >= 1
+    assert arguments[0]["root"] == real_app.root
+
+
+def test_live_hooks_and_stop_notices_both_get_the_same_live_restarts(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    instances, _ = _record_restarts(monkeypatch)
+    seen: dict[str, list[object]] = {"hooks": [], "notices": []}
+    original_hooks = wiring.LiveHooks.__init__
+    original_notices = wiring.StopNotices.__init__
+
+    def hooks_init(self: object, *args: object, **kwargs: object) -> None:
+        seen["hooks"].extend([*args, *kwargs.values()])
+        original_hooks(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    def notices_init(self: object, *args: object, **kwargs: object) -> None:
+        seen["notices"].extend([*args, *kwargs.values()])
+        original_notices(self, *args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(wiring.LiveHooks, "__init__", hooks_init)
+    monkeypatch.setattr(wiring.StopNotices, "__init__", notices_init)
+
+    wiring.get_wiring().live_hooks(real_app)
+
+    in_hooks = [v for v in seen["hooks"] if isinstance(v, LiveRestarts)]
+    in_notices = [v for v in seen["notices"] if isinstance(v, LiveRestarts)]
+    assert len(in_hooks) == 1
+    assert len(in_notices) == 1
+    assert in_hooks[0] is in_notices[0]
+    assert in_hooks[0] in instances
+
+
+def test_status_gets_the_restarts_after_pause_and_after_resume(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bull.Modules.status import cli as status_cli
+
+    _, arguments = _record_restarts(monkeypatch)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        LiveRestarts, "after_pause", lambda self: calls.append("pause") or "LINE"
+    )
+    monkeypatch.setattr(
+        LiveRestarts, "after_resume", lambda self: calls.append("resume")
+    )
+    captured: list[dict[str, object]] = []
+    original = status_cli.register
+
+    def register(*args: object, **kwargs: object) -> None:
+        captured.append(kwargs)
+        original(*args, **kwargs)  # type: ignore[arg-type]  # forwarding untyped *args
+
+    monkeypatch.setattr(status_cli, "register", register)
+
+    _table()
+
+    assert len(captured) == 1
+    after_pause = captured[0]["after_pause"]
+    after_resume = captured[0]["after_resume"]
+    assert callable(after_pause)
+    assert callable(after_resume)
+    assert after_pause() == "LINE"
+    after_resume()
+    assert calls == ["pause", "resume"]
+    assert arguments[-1]["root"] == real_app.root
+
+
+def test_bull_restart_shows_the_pending_restart_of_the_app_found(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, arguments = _record_restarts(monkeypatch)
+    monkeypatch.setattr(LiveRestarts, "pending", lambda self: None)
+
+    code = main(["restart"])
+
+    assert code == 0
+    assert "nothing pending" in capsys.readouterr().out
+    assert arguments[-1]["root"] == real_app.root
+
+
+def test_bull_restart_handoff_runs_the_live_restarts_handoff(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    reasons: list[str] = []
+
+    def handoff(self: LiveRestarts, reason: str) -> Handoff:
+        reasons.append(reason)
+        return Handoff(HandoffVerdict.RESTART, reason)
+
+    monkeypatch.setattr(LiveRestarts, "handoff", handoff)
+
+    code = main(["restart", "handoff", "Counter merged"])
+
+    assert code == 0
+    assert reasons == ["Counter merged"]
+    assert "RESTART: Counter merged" in capsys.readouterr().out
+
+
+def test_bull_restart_run_restarts_the_app_found_from_the_current_folder(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, arguments = _record_restarts(monkeypatch)
+    monkeypatch.setattr(LiveRestarts, "run", lambda self: "restarted app: x")
+
+    code = main(["restart", "run"])
+
+    assert code == 0
+    assert "restarted app: x" in capsys.readouterr().out
+    assert arguments[-1]["root"] == real_app.root
+
+
+def test_bull_restart_run_with_app_restarts_that_app(
+    real_app: AppLayout,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    other = _folder(isolated / "other", _APP_STATUS)
+    _, arguments = _record_restarts(monkeypatch)
+    monkeypatch.setattr(LiveRestarts, "run", lambda self: "restarted other: x")
+
+    code = main(["restart", "run", "--app", str(other)])
+
+    assert code == 0
+    assert "restarted other: x" in capsys.readouterr().out
+    assert Path(str(arguments[-1]["root"])).resolve() == other.resolve()
+
+
+def test_bull_restart_run_with_app_outside_any_app_is_refused(
+    real_app: AppLayout,
+    isolated: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bare = isolated / "bare"
+    bare.mkdir()
+
+    code = main(["restart", "run", "--app", str(bare)])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "not a bull app" in err
+    assert "fix:" in err
+
+
+def test_bull_restart_run_with_app_naming_a_stack_repo_is_refused(
+    real_app: AppLayout,
+    isolated: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo = _folder(isolated / "repo", _STACK_STATUS)
+
+    code = main(["restart", "run", "--app", str(repo)])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "is a stack repo" in err
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_the_session_driver_is_available_when_tmux_is(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, available: bool
+) -> None:
+    tmux = MockTmux()
+    tmux.is_available = available
+    driver = _restart_driver(real_app, monkeypatch, tmux)
+
+    assert driver.available() is available  # type: ignore[attr-defined]
+
+
+def test_the_session_driver_runs_when_the_apps_tmux_session_does(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmux = MockTmux()
+    tmux.running_names = set()
+    driver = _restart_driver(real_app, monkeypatch, tmux)
+
+    stopped = driver.running(real_app.root)  # type: ignore[attr-defined]
+    tmux.running_names = {tmux.session_name(real_app.root)}
+    running = driver.running(real_app.root)  # type: ignore[attr-defined]
+
+    assert stopped is False
+    assert running is True
+
+
+def test_the_session_driver_is_inside_when_the_current_session_has_the_apps_name(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmux = MockTmux()
+    driver = _restart_driver(real_app, monkeypatch, tmux)
+    results: dict[str, bool] = {}
+
+    tmux.current = tmux.session_name(real_app.root)
+    results["same"] = driver.inside(real_app.root)  # type: ignore[attr-defined]
+    tmux.current = "bull-elsewhere-123456"
+    results["other"] = driver.inside(real_app.root)  # type: ignore[attr-defined]
+    tmux.current = None
+    results["outside"] = driver.inside(real_app.root)  # type: ignore[attr-defined]
+
+    assert results == {"same": True, "other": False, "outside": False}
+
+
+def test_the_session_driver_types_a_line_into_the_apps_session(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmux = MockTmux()
+    driver = _restart_driver(real_app, monkeypatch, tmux)
+
+    driver.type_line(real_app.root, "/clear")  # type: ignore[attr-defined]
+
+    assert tmux.sent == [(tmux.session_name(real_app.root), "/clear")]
+
+
+def test_the_session_driver_type_line_lets_the_tmux_error_through(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmux = MockTmux()
+    tmux.send_error = BullError("no such session")
+    driver = _restart_driver(real_app, monkeypatch, tmux)
+
+    with pytest.raises(BullError, match="no such session"):
+        driver.type_line(real_app.root, "/clear")  # type: ignore[attr-defined]
+
+
+def test_the_session_driver_starts_the_session_detached_with_the_prompt(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[tuple[Path, list[str]]] = []
+
+    def start_detached(self: LiveAppInit, path: Path, extra: object) -> str:
+        started.append((path, list(extra)))  # type: ignore[call-overload]
+        return "bull-app-9e8d7c"
+
+    monkeypatch.setattr(LiveAppInit, "start_detached", start_detached)
+    driver = _restart_driver(real_app, monkeypatch, MockTmux())
+
+    driver.start(real_app.root, "/bull:resume")  # type: ignore[attr-defined]
+
+    assert started == [(real_app.root, ["/bull:resume"])]
+
+
+def test_the_restart_names_the_session_as_appinits_tmux_does(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmux = MockTmux()
+    _, arguments = _record_restarts(monkeypatch)
+    monkeypatch.setattr(wiring.get_wiring(), "_tmux", lambda: tmux)
+
+    wiring.get_wiring().live_hooks(real_app)
+
+    name_for = arguments[-1]["name_for"]
+    assert callable(name_for)
+    assert name_for(real_app.root) == tmux.session_name(real_app.root)
+
+
+# --- bull_argv given to LiveRestarts (verify review fix) ---------------------------------
+
+
+def _bull_argv_for(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, argv0: str
+) -> object:
+    """The `bull_argv` the wiring gives `LiveRestarts` when `sys.argv[0]` is `argv0`."""
+    _, arguments = _record_restarts(monkeypatch)
+    monkeypatch.setattr(sys, "argv", [argv0, "status"])
+
+    wiring.get_wiring().live_hooks(real_app)
+
+    return tuple(arguments[-1]["bull_argv"])  # type: ignore[call-overload]
+
+
+def _script(path: Path, *, executable: bool) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\nexit 0\n")
+    path.chmod(0o755 if executable else 0o644)
+    return path
+
+
+def test_bull_argv_is_the_executable_script_path_without_py(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=True)
+
+    result = _bull_argv_for(real_app, monkeypatch, str(script))
+
+    assert result == (str(script.resolve()),)
+
+
+def test_bull_argv_runs_the_module_for_a_dunder_main_path(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    main_py = _script(tmp_path / "bull" / "__main__.py", executable=True)
+
+    result = _bull_argv_for(real_app, monkeypatch, str(main_py))
+
+    assert result == (sys.executable, "-m", "bull")
+
+
+def test_bull_argv_runs_the_module_when_the_script_does_not_exist(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    result = _bull_argv_for(real_app, monkeypatch, str(tmp_path / "nowhere" / "bull"))
+
+    assert result == (sys.executable, "-m", "bull")
+
+
+def test_bull_argv_runs_the_module_when_the_script_is_not_executable(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=False)
+
+    result = _bull_argv_for(real_app, monkeypatch, str(script))
+
+    assert result == (sys.executable, "-m", "bull")
+
+
+def test_bull_argv_resolves_a_relative_script_path_to_absolute(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=True)
+    monkeypatch.chdir(tmp_path)
+
+    result = _bull_argv_for(real_app, monkeypatch, "bin/bull")
+
+    assert result == (str(script.resolve()),)

@@ -53,7 +53,9 @@ A module never depends on a module in another part. Parts talk to each other onl
    `bull status unblock <M> <n>` once they have decided.
 7. **Commit after every completed step.** A pause must lose at most one step.
 8. **Stop at step boundaries.** Before every step, run `bull status usage-check`. If it reports
-   `PAUSE`: commit, run `bull status pause "<reason>"`, tell the human when usage resets, and stop.
+   `PAUSE`: commit and run `bull status pause "usage"` (that exact reason schedules the restart).
+   Then tell the human the line it printed: when usage resets and the restart time, or why the
+   session must be resumed by hand. Then stop.
    `UNKNOWN` means there is no usage data yet. It is a warning, not a stop.
 
 ## Files
@@ -102,8 +104,20 @@ A safeguard that cannot run fails closed and says why. Fix the cause. Never work
 
 ## Stages and commands
 
-The human starts each stage with a command. Never start the next stage yourself.
-`bull status next` always names the next step.
+`bull status next` always names the next step. At a stage's end, and in `/bull:resume`, go on
+into the next stage that `bull status next` names. The pipeline stops only when the human must
+decide:
+
+- an approval at a checkpoint: the memo, the prototype's flow, acceptance;
+- setup's manual steps, while `bull stack check` fails;
+- a contract change;
+- a blocked unit;
+- a subagent's question;
+- code not in the spec;
+- which feature to start next.
+
+Each command in the table starts its stage when run by hand. `/bull:resume` goes on into the
+stage `bull status next` names.
 
 | Stage | Command | Ends with |
 | --- | --- | --- |
@@ -416,9 +430,18 @@ and tags (except the final `adopted` tag). It ends when every part of the app is
 
 ## Handing off
 
-At the end of each stage, or when your context is getting long, tell the human: "Good point to start
-a fresh session; run `/bull:resume` there." A new session rebuilds its picture from the memo,
-`bull status` and `git log`.
+Hand off at each boundary: after a module's merge and tag, after a fix to a finished module is
+merged and tagged, and at each stage's end. Commit, then run
+`bull restart handoff "<what just finished>"`. It prints `RESTART` or `STOP`:
+
+- On `RESTART`, end the turn at once with one line saying what finished. bull restarts the
+  session.
+- On `STOP`, tell the human the line it prints, and stop: "Good point to start a fresh session;
+  run `/bull:resume` there."
+
+Also hand off when your context is getting long, at any other step boundary: commit, then run
+`bull restart handoff`. A new session rebuilds its picture from the memo, `bull status` and
+`git log`.
 
 ## Never
 

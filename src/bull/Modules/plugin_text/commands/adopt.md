@@ -21,6 +21,11 @@ Rules for every step:
   needs `outline-approved` and `setup`, stage 4 `baseline`, stage 5 `scaffold`.
 - Take every branch and tag name from `bull status ref`: during an adoption they are prefixed
   `adopt/`. Tag a checkpoint with `git tag $(bull status ref tag <checkpoint>)`.
+- At each stage's end before verify (and at setup's end), once the section's last step is
+  committed and tagged, hand off as the orchestrator's **Handing off** says, with
+  `bull restart handoff "adopt stage <n> done"` (`"adopt setup done"` for setup). On `RESTART`, end
+  the turn at once; the restarted session (or the human's `/bull:resume`) goes on with what
+  `bull status next` names. On `STOP`, tell the human the line it prints, and stop.
 - Keep everything in files: the discussion in `docs/discussion-notes.md`, the detection report and
   the survey in `docs/adopt/`, the decisions in the memo. Nothing important may live only in this
   conversation.
@@ -173,6 +178,12 @@ Journey tests pin the app as it works today, before any code moves.
    the merge guard lets you merge only gated branches). Resolve any conflicts with them, then run
    `bull gates --all`. A conflict in a file that a module has already replaced is redone as a fix in
    that module, through its Stage 5 loop.
+5. After each module's merge and tag (and step 4, when it applies), commit and hand off as
+   `/bull:build` does, with `bull restart handoff "<M> merged and tagged"`. Do the same after each
+   finished fix to a finished module, once it is merged and tagged, with
+   `bull restart handoff "<M> fix <k> merged and tagged"`. On `RESTART`, end the turn at once; the
+   restarted session (or the human's `/bull:resume`) goes on with what `bull status next` names.
+   On `STOP`, tell the human the line it prints, and stop.
 
 ## 6. Verify
 
@@ -211,7 +222,7 @@ From here the gates are the normal, strict ones.
 9. **backlog.** Show the queue with `bull feature list`; the features queued during the adoption go
    first. Help the human order it with `bull feature move <slug> <pos>`. Tick `backlog`, run
    `bull status plan verify --clear`, and commit. Tell the human that `/bull:feature` builds them,
-   ideally in a fresh session.
+   and stop: which feature to start next is theirs to decide.
 
 ## Abandoning
 

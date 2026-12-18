@@ -218,7 +218,37 @@ def test_prototype_clear_comes_after_the_tick() -> None:
 
 
 def test_prototype_hands_off_to_build() -> None:
-    in_order("prototype", "bull status checkpoint ui-approved", "/bull:build")
+    in_order(
+        "prototype",
+        "bull status checkpoint ui-approved",
+        "bull restart handoff",
+        "build",
+    )
+
+
+def test_prototype_hands_off_in_both_the_screens_and_no_screens_paths() -> None:
+    norm = _norm(_body("prototype"))
+    assert norm.count("bull restart handoff") >= 2
+    start = norm.find("no screens")
+    assert "bull restart handoff" in norm[start:]
+
+
+def test_prototype_handoff_follows_the_approval_tag() -> None:
+    norm = _norm(_body("prototype"))
+    assert norm.rfind("bull restart handoff") > norm.rfind(TAG_UI)
+
+
+def test_prototype_no_longer_tells_the_human_to_run_the_next_stage() -> None:
+    norm = _norm(_body("prototype"))
+    assert "next step is to run" not in norm
+    assert "fresh session" not in norm
+
+
+def test_prototype_approval_is_still_a_human_stop() -> None:
+    has_all("prototype", "approv")
+    assert _sentence_with("prototype", "human", "approv") or _sentence_with(
+        "prototype", "ok", "approv"
+    )
 
 
 def test_prototype_no_screens_path_says_so_and_asks_for_ok() -> None:
@@ -291,7 +321,31 @@ def test_build_runs_all_gates_once_after_the_last_module() -> None:
 
 
 def test_build_all_modules_done_hands_off_to_verify() -> None:
-    has_all("build", "all modules", "done", "/bull:verify")
+    has_all("build", "all modules", "done", "bull restart handoff", "verify")
+    in_order("build", "all modules are done", "bull restart handoff", "verify")
+
+
+def test_build_no_longer_tells_the_human_to_run_verify() -> None:
+    norm = _norm(_body("build"))
+    assert "next step is to run" not in norm
+    assert "good point to start a fresh session" not in norm
+
+
+def test_build_hands_off_after_each_modules_merge_and_tag() -> None:
+    assert _sentence_with("build", "bull restart handoff", "merge", "tag")
+    assert _sentence_with("build", "bull restart handoff", "module")
+
+
+def test_build_hands_off_after_each_finished_fix() -> None:
+    norm = _norm(_body("build"))
+    assert norm.count("bull restart handoff") >= 2
+    assert _sentence_with("build", "bull restart handoff", "fix") or _sentence_with(
+        "build", "bull restart handoff", "finished module"
+    )
+
+
+def test_build_handoff_outcomes_restart_ends_turn_and_stop_tells_the_human() -> None:
+    has_all("build", "restart", "end the turn", "stop")
 
 
 def test_build_in_a_feature_or_adoption_continues_with_their_stage_six() -> None:
@@ -300,6 +354,12 @@ def test_build_in_a_feature_or_adoption_continues_with_their_stage_six() -> None
 
 def test_build_stops_on_pause_and_pauses() -> None:
     has_all("build", "bull status pause")
+
+
+def test_build_usage_pause_passes_the_exact_reason_usage() -> None:
+    norm = _norm(_body("build"))
+    assert 'bull status pause "usage"' in norm
+    assert 'bull status pause "<reason>"' not in norm
 
 
 def test_build_stops_and_asks_on_blocked_unit_contract_change_or_findings() -> None:
@@ -485,7 +545,17 @@ def test_verify_lists_the_queue_after_committing() -> None:
 
 
 def test_verify_asks_whether_to_start_the_first_feature_now_or_later() -> None:
-    has_all("verify", "/bull:feature", "fresh session", "now or later")
+    has_all("verify", "/bull:feature", "now or later")
+    assert "fresh session" not in _norm(_body("verify"))
+
+
+def test_verify_hands_off_after_each_fix_to_a_finished_module() -> None:
+    has_all("verify", "bull restart handoff", "fix")
+    assert _sentence_with("verify", "bull restart handoff", "fix")
+
+
+def test_verify_acceptance_is_still_a_human_stop() -> None:
+    has_all("verify", "bull status checkpoint app-accepted")
 
 
 def test_verify_defers_to_adopt_and_feature_for_their_stage_six() -> None:
@@ -815,9 +885,22 @@ def test_feature_stopping_points_and_fresh_session_suggestion() -> None:
         "pause",
         "blocked unit",
         "unlisted contract change",
-        "fresh session",
-        "/bull:resume",
     )
+
+
+def test_feature_stopping_says_to_hand_off_not_suggest_a_fresh_session() -> None:
+    norm = _norm(_body("feature"))
+    start = norm.find("## stopping")
+    assert start >= 0
+    tail = norm[start:]
+    assert "bull restart handoff" in tail
+    assert "suggest a fresh session" not in norm
+
+
+def test_feature_hands_off_at_stage_boundaries_and_after_modules_and_fixes() -> None:
+    norm = _norm(_body("feature"))
+    assert norm.count("bull restart handoff") >= 2
+    has_all("feature", "checkpoint", "module", "fix")
 
 
 def test_feature_after_acceptance_names_the_next_queued_feature() -> None:
