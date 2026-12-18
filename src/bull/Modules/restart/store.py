@@ -58,8 +58,16 @@ class RestartStore:
         self._files.write_atomic(self._path, json.dumps(data, indent=2) + "\n")
 
     def clear(self) -> None:
-        """Remove the pending restart; nothing pending is not an error."""
-        self._path.unlink(missing_ok=True)
+        """Remove the pending restart; nothing pending is not an error.
+
+        A file that can't be removed (an `OSError`) gives one line on `err` and the call returns,
+        so the caller goes on.
+        """
+        try:
+            self._path.unlink(missing_ok=True)
+        except OSError as error:
+            err = self._err if self._err is not None else sys.stderr
+            print(f"bull: couldn't remove restart.json: {error}", file=err)
 
 
 def _parse(text: str) -> PendingRestart:
