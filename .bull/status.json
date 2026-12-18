@@ -1171,7 +1171,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "code"
+          "state": "done"
         },
         {
           "attempts": 2,
@@ -1195,7 +1195,7 @@
           ],
           "kind": "code",
           "number": 4,
-          "state": "code"
+          "state": "done"
         },
         {
           "attempts": 1,
