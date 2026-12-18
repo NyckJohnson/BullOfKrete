@@ -1751,7 +1751,119 @@
   ],
   "parked": null,
   "pause": null,
-  "plan": null,
+  "plan": {
+    "items": [
+      {
+        "done": true,
+        "name": "mocks-check"
+      },
+      {
+        "done": false,
+        "name": "j01"
+      },
+      {
+        "done": false,
+        "name": "j02"
+      },
+      {
+        "done": false,
+        "name": "j03"
+      },
+      {
+        "done": false,
+        "name": "j04"
+      },
+      {
+        "done": false,
+        "name": "j05"
+      },
+      {
+        "done": false,
+        "name": "j06"
+      },
+      {
+        "done": false,
+        "name": "j07"
+      },
+      {
+        "done": false,
+        "name": "j08"
+      },
+      {
+        "done": false,
+        "name": "j09"
+      },
+      {
+        "done": false,
+        "name": "j10"
+      },
+      {
+        "done": false,
+        "name": "j11"
+      },
+      {
+        "done": false,
+        "name": "j12"
+      },
+      {
+        "done": false,
+        "name": "j13"
+      },
+      {
+        "done": false,
+        "name": "j14"
+      },
+      {
+        "done": false,
+        "name": "j15"
+      },
+      {
+        "done": false,
+        "name": "j16"
+      },
+      {
+        "done": false,
+        "name": "j17"
+      },
+      {
+        "done": false,
+        "name": "j18"
+      },
+      {
+        "done": false,
+        "name": "j19"
+      },
+      {
+        "done": false,
+        "name": "j20"
+      },
+      {
+        "done": false,
+        "name": "j21"
+      },
+      {
+        "done": false,
+        "name": "j22"
+      },
+      {
+        "done": false,
+        "name": "j23"
+      },
+      {
+        "done": false,
+        "name": "app-review"
+      },
+      {
+        "done": false,
+        "name": "fixes"
+      },
+      {
+        "done": false,
+        "name": "hands-on"
+      }
+    ],
+    "label": "verify"
+  },
   "stage": 6,
   "tweak": null,
   "waiting": null
