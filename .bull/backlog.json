@@ -152,7 +152,7 @@
       "brief": "docs/features/clear-and-resume-in-one-command.md",
       "description": "A single command that does `/clear` and then `/bull:resume`, so starting a fresh session at a\nhandoff point is one step. The lightweight forerunner of \"Automatic orchestrator restarts\".\nOpen: whether a plugin command can clear the conversation itself, or this needs bull to restart the\nsession from outside.",
       "slug": "clear-and-resume-in-one-command",
-      "state": "queued",
+      "state": "dropped",
       "title": "Clear and resume in one command"
     },
     {
@@ -224,7 +224,7 @@
       "brief": "docs/features/automatic-orchestrator-restarts.md",
       "description": "Restart the orchestrator session automatically at module boundaries so context stays small: bull\ndrives the coding agent from outside. Needs its own design.",
       "slug": "automatic-orchestrator-restarts",
-      "state": "queued",
+      "state": "dropped",
       "title": "Automatic orchestrator restarts"
     },
     {
