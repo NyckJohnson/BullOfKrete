@@ -356,6 +356,12 @@ def test_build_stops_on_pause_and_pauses() -> None:
     has_all("build", "bull status pause")
 
 
+def test_build_usage_pause_passes_the_exact_reason_usage() -> None:
+    norm = _norm(_body("build"))
+    assert 'bull status pause "usage"' in norm
+    assert 'bull status pause "<reason>"' not in norm
+
+
 def test_build_stops_and_asks_on_blocked_unit_contract_change_or_findings() -> None:
     has_all(
         "build",
