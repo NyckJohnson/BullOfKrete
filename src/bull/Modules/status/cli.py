@@ -29,6 +29,9 @@ from bull.Modules.usage.Contracts import Usage
 
 _Run = Callable[[argparse.Namespace, TextIO], int]
 
+_USAGE_REASON = "usage"
+"""The one pause reason that schedules an automatic restart through `after_pause`."""
+
 
 def register(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
@@ -44,7 +47,8 @@ def register(
 ) -> None:
     """Add `status` and its subcommands; providers are called only when one runs.
 
-    `after_pause` runs once a pause is recorded and its line is printed; `after_resume` runs
+    `after_pause` runs once a pause whose reason is exactly "usage" is recorded, and its line is
+    printed; a pause with any other reason calls nothing. `after_resume` runs
     once a resume is recorded (feature auto-resume-after-usage-pause). A `BullError` from
     either is reported as one line on stderr and never undoes the pause or the resume.
     """
@@ -131,7 +135,7 @@ def register(
 
     def run_pause(args: argparse.Namespace, out: TextIO) -> int:
         store().pause(args.reason)
-        if after_pause is not None:
+        if after_pause is not None and args.reason == _USAGE_REASON:
             try:
                 out.write(f"{after_pause()}\n")
             except BullError as error:
