@@ -57,18 +57,22 @@ def start_boundary_restart(
     root: Path,
     store: RestartStore,
     runner: Runner,
+    driver: SessionDriver,
     env: Mapping[str, str],
     bull_script: Path,
 ) -> bool:
     """The stop hook: start `bull restart run --app <root>` detached for a BOUNDARY restart.
 
     Returns True when it started one; False with nothing pending, a USAGE restart (its timer
-    runs it) or inside a night run. The pending restart stays for the run to clear.
+    runs it), inside a night run, or outside the app's tmux session (the restart stays
+    pending). The pending restart stays for the run to clear.
     """
     if in_night_run(env):
         return False
     pending = store.read()
     if pending is None or pending.kind is not RestartKind.BOUNDARY:
+        return False
+    if not driver.inside(root):
         return False
     argv = (str(bull_script), "restart", "run", "--app", str(root))
     runner.spawn(argv, root, None, restart_log(root))
