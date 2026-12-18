@@ -253,6 +253,22 @@ def test_pause_reports_a_bull_error_from_after_pause_on_stderr(
     assert len(err.strip().splitlines()) == 1
 
 
+def test_pause_with_another_reason_does_not_call_after_pause(rig: Rig) -> None:
+    _, plain = rig.run("pause", "stopping for the day")
+    calls: list[str] = []
+
+    def after() -> str:
+        calls.append("called")
+        return "restarts at 15:00"
+
+    other = Rig(after_pause=after)
+    code, out = other.run("pause", "stopping for the day")
+    assert code == 0
+    assert calls == []
+    assert called(other) == [("pause", ("stopping for the day",))]
+    assert out == plain == ""
+
+
 def test_resume_calls_after_resume_after_resuming() -> None:
     holder: list[Rig] = []
     seen: list[list[tuple[str, tuple[object, ...]]]] = []
