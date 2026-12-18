@@ -486,7 +486,9 @@ def test_run_types_nothing_until_the_session_is_idle(rig: Rig) -> None:
     assert seen[0] == [] and seen[1] == []
 
 
-def test_run_gives_up_after_ten_minutes_of_a_busy_session(rig: Rig) -> None:
+def test_run_a_boundary_restart_gives_up_after_ten_minutes_and_clears_nothing(
+    rig: Rig,
+) -> None:
     rig.write_pending(RestartKind.BOUNDARY, "stage 3 done")
     rig.session.state = SessionState(None, Activity.WORKING, NOW)
     with pytest.raises(RestartError) as caught:
@@ -495,6 +497,33 @@ def test_run_gives_up_after_ten_minutes_of_a_busy_session(rig: Rig) -> None:
     assert 598 <= sum(rig.sleeps) <= 610
     assert set(rig.sleeps) == {2.0}
     assert rig.typed() == []
+    pending = rig.restarts.pending()
+    assert pending is not None
+    assert pending.kind is RestartKind.BOUNDARY
+    assert rig.launchctl("bootout") == []
+    assert rig.outbox.notices == []
+
+
+def test_run_a_usage_restart_gives_up_after_ten_minutes_and_removes_job_and_restart(
+    rig: Rig,
+) -> None:
+    rig.restarts.after_pause()
+    rig.pause_status()
+    rig.usage.result = UsageCheck(UsageVerdict.OK, "fine", None)
+    rig.session.state = SessionState(None, Activity.WORKING, NOW)
+    text = f"restart failed: the session stayed busy for 10 minutes; {BY_HAND}"
+    with pytest.raises(RestartError) as caught:
+        rig.restarts.run()
+    assert caught.value.message == text
+    assert 598 <= sum(rig.sleeps) <= 610
+    assert set(rig.sleeps) == {2.0}
+    assert rig.typed() == [] and rig.driver.started == []
+    assert rig.restarts.pending() is None
+    assert not rig.restart_json.exists()
+    assert not rig.plist_path.exists()
+    assert len(rig.launchctl("bootout")) == 1
+    assert len(rig.outbox.notices) == 1
+    assert rig.outbox.notices[0][1].reason == text
 
 
 def test_run_types_resume_after_thirty_seconds_when_clear_is_never_seen(

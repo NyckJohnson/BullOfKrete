@@ -209,6 +209,7 @@ def test_handoff_refusals_come_in_order(tmp_path: Path) -> None:
 
 
 def test_on_stop_starts_a_detached_restart_run_for_a_boundary_restart(rig: Rig) -> None:
+    rig.driver.is_inside = True
     rig.write_pending(RestartKind.BOUNDARY, "stage 3 done")
     assert rig.restarts.on_stop() is True
     spawns = rig.spawns()
@@ -219,15 +220,30 @@ def test_on_stop_starts_a_detached_restart_run_for_a_boundary_restart(rig: Rig) 
 
 
 def test_on_stop_appends_the_output_to_the_restart_log(rig: Rig) -> None:
+    rig.driver.is_inside = True
     rig.write_pending(RestartKind.BOUNDARY, "stage 3 done")
     rig.restarts.on_stop()
     assert rig.spawns()[0][3] == rig.root / ".bull" / "run" / "restart.log"
 
 
 def test_on_stop_leaves_the_pending_restart_for_the_run_to_clear(rig: Rig) -> None:
+    rig.driver.is_inside = True
     rig.write_pending(RestartKind.BOUNDARY, "stage 3 done")
     rig.restarts.on_stop()
     assert rig.restarts.pending() is not None
+
+
+def test_on_stop_outside_the_apps_tmux_session_starts_nothing_and_keeps_the_restart(
+    rig: Rig,
+) -> None:
+    rig.driver.is_inside = False
+    rig.write_pending(RestartKind.BOUNDARY, "stage 3 done")
+    assert rig.restarts.on_stop() is False
+    assert rig.spawns() == []
+    pending = rig.restarts.pending()
+    assert pending is not None
+    assert pending.kind is RestartKind.BOUNDARY
+    assert pending.reason == "stage 3 done"
 
 
 def test_on_stop_does_nothing_with_nothing_pending(rig: Rig) -> None:
