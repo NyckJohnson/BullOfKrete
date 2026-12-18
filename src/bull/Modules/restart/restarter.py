@@ -33,6 +33,7 @@ _NO_RESET = f"no reset time known: {_BY_HAND}"
 _POLL_SECONDS = 2.0
 _BUSY_LIMIT = timedelta(minutes=10)
 _CLEAR_LIMIT = timedelta(seconds=30)
+_STAYED_BUSY = "the session stayed busy for 10 minutes"
 
 
 class LiveRestarts(Restarts):
@@ -117,7 +118,12 @@ class LiveRestarts(Restarts):
     def on_stop(self) -> bool:
         """The stop hook: start a pending BOUNDARY restart detached; True when it did."""
         return start_boundary_restart(
-            self._root, self._restarts, self._runner, self._env, self._bull_script
+            self._root,
+            self._restarts,
+            self._runner,
+            self._driver,
+            self._env,
+            self._bull_script,
         )
 
     def run(self) -> str:
@@ -134,6 +140,8 @@ class LiveRestarts(Restarts):
             self._restart_session()
         except _DriverFailure as failure:
             raise self._failed(pending, failure.error) from failure.error
+        except _StayedBusy as busy:
+            raise self._stayed_busy(pending) from busy
         self._finish(pending)
         self._notify(f"restarted: {pending.reason}")
         return f"restarted {self._root.name}: {pending.reason}"
@@ -173,7 +181,7 @@ class LiveRestarts(Restarts):
         """Step 3 of run(): type into the idle session, or start it.
 
         A driver's `BullError` comes out wrapped in `_DriverFailure`; a session that stays busy
-        is a plain `RestartError`, with nothing cleared.
+        raises `_StayedBusy`, with nothing cleared yet.
         """
         if not self._driver.running(self._root):
             self._drive(lambda: self._driver.start(self._root, "/bull:resume"))
@@ -197,7 +205,7 @@ class LiveRestarts(Restarts):
             if state.activity is Activity.IDLE:
                 return
             if self._clock.now() >= deadline:
-                raise RestartError("the session stayed busy for 10 minutes")
+                raise _StayedBusy(_STAYED_BUSY)
             self._sleep(_POLL_SECONDS)
 
     def _wait_for_session_start(self, typed_at: datetime) -> None:
@@ -216,6 +224,19 @@ class LiveRestarts(Restarts):
         self._finish(pending)
         self._notify(f"restart failed: {error.message}")
         return RestartError(error.message, error.fix)
+
+    def _stayed_busy(self, pending: PendingRestart) -> RestartError:
+        """The session stayed busy: the error to raise.
+
+        A BOUNDARY restart clears nothing (the next stop retries it). A USAGE restart removes
+        its job and the restart, adds a notice and says to resume by hand.
+        """
+        if pending.kind is not RestartKind.USAGE:
+            return RestartError(_STAYED_BUSY)
+        message = f"restart failed: {_STAYED_BUSY}; {_BY_HAND}"
+        self._finish(pending)
+        self._notify(message)
+        return RestartError(message)
 
     def _finish(self, pending: PendingRestart) -> None:
         """Remove the job (USAGE) and the pending restart."""
@@ -260,3 +281,7 @@ class _DriverFailure(BullError):
     def __init__(self, error: BullError) -> None:
         super().__init__(error.message, error.fix)
         self.error = error
+
+
+class _StayedBusy(RestartError):
+    """The session never went idle within `_BUSY_LIMIT`; run() decides what to clear."""
