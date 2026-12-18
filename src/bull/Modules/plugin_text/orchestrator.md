@@ -53,8 +53,9 @@ A module never depends on a module in another part. Parts talk to each other onl
    `bull status unblock <M> <n>` once they have decided.
 7. **Commit after every completed step.** A pause must lose at most one step.
 8. **Stop at step boundaries.** Before every step, run `bull status usage-check`. If it reports
-   `PAUSE`: commit and run `bull status pause "<reason>"`. Then tell the human the line it printed:
-   when usage resets and the restart time, or why the session must be resumed by hand. Then stop.
+   `PAUSE`: commit and run `bull status pause "usage"` (that exact reason schedules the restart).
+   Then tell the human the line it printed: when usage resets and the restart time, or why the
+   session must be resumed by hand. Then stop.
    `UNKNOWN` means there is no usage data yet. It is a warning, not a stop.
 
 ## Files

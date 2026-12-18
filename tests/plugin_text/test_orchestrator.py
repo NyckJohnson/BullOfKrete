@@ -235,7 +235,7 @@ def test_rule_8_stop_at_step_boundaries_on_pause() -> None:
         numbered_items(section(r"golden rules"))[8],
         "bull status usage-check",
         "pause",
-        'bull status pause "<reason>"',
+        'bull status pause "usage"',
         "usage resets",
         "unknown",
     )
@@ -243,8 +243,14 @@ def test_rule_8_stop_at_step_boundaries_on_pause() -> None:
 
 def test_rule_8_after_pause_tells_the_human_the_printed_line_and_stops() -> None:
     item = _norm(numbered_items(section(r"golden rules"))[8])
-    has_all(item, 'bull status pause "<reason>"', "restart time", "by hand", "stop")
-    in_order(item, 'bull status pause "<reason>"', "tell the human", "line", "stop")
+    has_all(item, 'bull status pause "usage"', "restart time", "by hand", "stop")
+    in_order(item, 'bull status pause "usage"', "tell the human", "line", "stop")
+
+
+def test_rule_8_pause_passes_the_exact_reason_usage() -> None:
+    item = _norm(numbered_items(section(r"golden rules"))[8])
+    assert 'bull status pause "usage"' in item
+    assert 'bull status pause "<reason>"' not in _norm(_raw())
 
 
 # --- files -------------------------------------------------------------------------------
