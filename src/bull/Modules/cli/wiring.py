@@ -632,7 +632,7 @@ class _LiveWiring:
             outbox=LiveOutbox(self.layouts, self.files, self.clock),
             runner=self.runner,
             env=os.environ,
-            bull_argv=(str(Path(sys.argv[0]).resolve()),),
+            bull_argv=_restart_bull_argv(),
             name_for=tmux.session_name,
             sleep=time.sleep,
         )
@@ -916,6 +916,19 @@ class _LiveWiring:
             ),
             restarts,
         )
+
+
+def _restart_bull_argv() -> tuple[str, ...]:
+    """The argv that reruns this `bull`, for restart's resume job.
+
+    The running script's absolute path when `sys.argv[0]` resolves to an executable file that
+    isn't a `.py` file (an installed `bull` entry point); otherwise, as under `python -m bull`
+    (where `sys.argv[0]` is the package's `__main__.py`), this interpreter running the module.
+    """
+    script = Path(sys.argv[0]).resolve()
+    if script.is_file() and script.suffix != ".py" and os.access(script, os.X_OK):
+        return (str(script),)
+    return (sys.executable, "-m", "bull")
 
 
 def _pid_alive(pid: int) -> bool:
