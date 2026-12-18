@@ -2469,8 +2469,10 @@ the `python_service` stack.)
     asks `ref tag done/<M>`); `module/*` stays listed for tags made before that.
   - cli: every `bull status …` command in **Commands**; refusals exit 1 with the reason; `usage-check`
     prints `OK|PAUSE|UNKNOWN: <reason>` (exit 0 for all three; `--json` gives the fields).
-  - cli (feature auto-resume-after-usage-pause): `bull status pause` prints, after its own
-    output, the line `after_pause()` returns; `bull status resume` then calls `after_resume()`.
+  - cli (feature auto-resume-after-usage-pause): `bull status pause "usage"` (that reason only)
+    prints, after its own output, the line `after_pause()` returns; a pause with any other reason
+    calls nothing and prints what it did before the feature. `bull status resume` then calls
+    `after_resume()`.
     Both callables are `register` arguments (below); a `BullError` from them is one line on
     stderr and never undoes the pause or the resume.
 - Construction (internal; not contracts):
@@ -4317,7 +4319,8 @@ the `python_service` stack.)
     through `SessionDriver`; the module asks the wiring for it as `name_for(root)`, a construction
     argument). store.py reads and writes restart.json atomically; a missing file → None; an
     unreadable one → None with one line on stderr "bull: restart.json unreadable, ignored:
-    <error>".
+    <error>". Clearing it when removing fails (`OSError`) → one line on stderr "bull: couldn't
+    remove restart.json: <error>", and the caller goes on.
   - handoff(reason) (`bull restart handoff "<reason>"`): STOP, nothing written, when the first of
     these holds: `session.auto_restart` false → "automatic restarts are off
     (`session.auto_restart`)"; tmux not available → "tmux is not installed"; not inside the
@@ -4327,10 +4330,12 @@ the `python_service` stack.)
     "RESTART: <reason>" and, on the next line, "End your turn now: the session restarts with
     `/clear` and `/bull:resume`."; or "STOP: <why>" and "Good point to start a fresh session; run
     `/bull:resume` there."; exit 0 for both. An empty reason → usage error, exit 2.
-  - on_stop() (the stop hook): a pending BOUNDARY restart → starts `bull restart run --app
+  - on_stop() (the stop hook): a pending BOUNDARY restart, and the stopping session runs inside
+    the app's tmux session (`SessionDriver.inside(root)`) → starts `bull restart run --app
     <root>` detached (its own process group; stdin from /dev/null; output appended to
-    `.bull/run/restart.log`) and returns True; otherwise (none, or USAGE) → False. Inside a night
-    run → False.
+    `.bull/run/restart.log`) and returns True; otherwise (none, USAGE, or a stop from a session
+    outside the app's tmux session, which leaves the pending restart for that session's own stop)
+    → False. Inside a night run → False.
   - after_pause() (after `bull status pause`): returns the line the pause prints, and does
     nothing else, when the first of these holds: `usage.auto_resume` false → "automatic resume
     is off"; `Usage.check()` isn't PAUSE or has no `resets_at` → "no reset time known: resume by
@@ -4341,8 +4346,8 @@ the `python_service` stack.)
     returns "restarts by itself at <at, local HH:MM; with the date when not today>". A failing
     `launchctl` → "couldn't schedule the restart: <its output>: resume by hand with
     `/bull:resume`", nothing pending.
-  - The job (timer.py): `ProgramArguments` = [the running `bull` script's absolute path,
-    `restart`, `run`, `--app`, <root>], `StartCalendarInterval` `{Month, Day, Hour, Minute}` of
+  - The job (timer.py): `ProgramArguments` = [*`bull_argv` (the command that runs bull; see
+    cli's wiring), `restart`, `run`, `--app`, <root>], `StartCalendarInterval` `{Month, Day, Hour, Minute}` of
     `at` on the local clock, `EnvironmentVariables` `PATH` (at the time of the pause) and
     `XDG_CONFIG_HOME`/`XDG_DATA_HOME` when set; output appended to `.bull/run/restart.log`.
     Installing writes the plist atomically and runs `launchctl bootstrap gui/<uid> <plist>` (after
@@ -4369,8 +4374,10 @@ the `python_service` stack.)
     A `BullError` from the driver → the pending restart and the job are removed, a notice
     "restart failed: <error>" is added, and `RestartError` with the error goes to the CLI (exit
     1). Adding a notice is best effort (`BullError`, `OSError` → one line on stderr).
-    A session still busy after 10 minutes clears nothing (a boundary restart is tried again at
-    the next stop). A failing re-install in step 2 clears the pending restart and returns
+    A session still busy after 10 minutes: a BOUNDARY restart clears nothing (it is tried again
+    at the next stop); a USAGE restart removes the job and the pending restart, adds a notice
+    "restart failed: the session stayed busy for 10 minutes; resume by hand with `/bull:resume`",
+    and `RestartError` with that text goes to the CLI (exit 1). A failing re-install in step 2 clears the pending restart and returns
     "couldn't schedule the restart: <its output>: resume by hand with `/bull:resume`". Removing
     the job in step 4 or in after_resume is best effort (a `RestartError` → one line on stderr;
     the pending restart is cleared anyway). A time that isn't today shows as `YYYY-MM-DD HH:MM`.
@@ -5515,7 +5522,10 @@ the `python_service` stack.)
     `SessionDriver` from appinit: `available` = `Tmux.available()`; `running(root)` =
     `Tmux.running(Tmux.session_name(root))`; `inside(root)` = `Tmux.current_session()` equals that
     name; `type_line` = `Tmux.send_line`; `start(root, prompt)` = `AppInit.start_detached(root,
-    [prompt])`; `name_for` = `Tmux.session_name`. `bull help` lists `restart` after `notify`.
+    [prompt])`; `name_for` = `Tmux.session_name`. `bull_argv` = the running `bull` script's
+    absolute path when `sys.argv[0]` resolves to an executable file that isn't a `.py` file, else
+    `[sys.executable, "-m", "bull"]` (as under `python -m bull`). `bull help` lists `restart`
+    after `notify`.
     (Auto-approved, defensive) `--app` naming a folder with no `.bull/` there or above → `BullError`
     "not a bull app: <path> …" (fix: pass the folder of a bull app); naming a stack repo → `BullError`
     "<path> is a stack repo" with the stack-repo fix.
@@ -6151,3 +6161,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-17: feature auto-resume-after-usage-pause, build plugin_text unit 4 — no human decision needed (follows the human's explicit argument): `/bull:build <M>` naming one module stops after its tag and reports instead of handing off.
 - 2026-12-17: feature auto-resume-after-usage-pause, build appinit unit 2 — human decided: the live `AppInit` takes a `runner: Runner` (keyword-only, passed by wiring) and runs `start_detached`'s `tmux new-session -d …` through it with the app root as working folder; a non-zero exit → `BullError` with tmux's stderr trimmed (stdout when stderr is empty). No contract change (construction is internal); rejected: a `Tmux.start` contract method, a command-function argument.
 - 2026-12-17: feature auto-resume-after-usage-pause, cli coverage triage — auto-approved (defensive): `bull restart run --app <path>` at a folder that is no bull app, or at a stack repo, is refused with a `BullError` before anything is built.
+- 2026-12-17: feature auto-resume-after-usage-pause, verify review — human decided (5 minor findings, all fixed now): (1) a USAGE restart that finds the session busy for 10 minutes removes the job and the pending restart and sends "restart failed: the session stayed busy for 10 minutes; resume by hand with `/bull:resume`" (exit 1), replacing "clears nothing" for USAGE (the job's Month/Day calendar entry would otherwise fire a year later); a BOUNDARY one still clears nothing; (2) `on_stop` starts a pending BOUNDARY restart only when the stopping session runs inside the app's tmux session (`SessionDriver.inside`; the session name is per app, so this is the session-name check); (3) only `bull status pause "usage"` calls `after_pause`; (4) wiring's `bull_argv` falls back to `[sys.executable, "-m", "bull"]` when `sys.argv[0]` isn't an executable script; (5) store.py's clear turns an `OSError` into one stderr line. Units reopened: restart 2 and 3, status 4, cli 2. No contract change. — approved by Nicholas Johnson
