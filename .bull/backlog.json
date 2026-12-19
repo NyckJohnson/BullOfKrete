@@ -458,6 +458,14 @@
       "slug": "clearer-notify-setup-errors",
       "state": "queued",
       "title": "Clearer notify setup errors"
+    },
+    {
+      "added": "2026-12-19T13:44:19Z",
+      "brief": "docs/features/relay-waits-out-telegram-rate-limits.md",
+      "description": "on a 429 (Too Many Requests) the relay waits Telegram's retry_after, prints one line and carries on instead of stopping",
+      "slug": "relay-waits-out-telegram-rate-limits",
+      "state": "queued",
+      "title": "Relay waits out Telegram rate limits"
     }
   ]
 }
