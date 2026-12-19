@@ -436,6 +436,10 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
     - Failure path: the stand-in stops answering → the relay prints "Telegram unreachable,
       retrying" and keeps the notice in the outbox (`bull notify status` counts it); once the
       stand-in is back, it is sent.
+    - Failure path (feature relay-waits-out-telegram-rate-limits): the stand-in answers a send
+      with 429 "Too Many Requests: retry after 1" (`parameters.retry_after` 1) → the relay prints
+      "Telegram asks to wait 1 s (too many requests)", keeps running, the notice stays in the
+      outbox, and is sent on the next pass.
     - Failure path: a second `bull notify relay` is refused: "a relay is already running (pid
       <n>)".
     - Failure path: at setup, the stand-in refuses the token (401) → "the bot token was refused",
@@ -4112,8 +4116,17 @@ the `python_service` stack.)
 - Changes (auto-resume-after-usage-pause): Contracts/__init__.py, outbox.py
 - Contract changes (auto-resume-after-usage-pause): `NoticeKind` gains a last member `RESTARTED =
   "restarted"` (the session was restarted by bull). Existing declarations unchanged.
+- Changes (relay-waits-out-telegram-rate-limits): Contracts/__init__.py, telegram.py, relay.py
+- Contract changes (relay-waits-out-telegram-rate-limits): a new error type
+  `NotifyRateLimited(NotifyUnreachable)` with `retry_after: int` (seconds Telegram asks to
+  wait), declared after `NotifyUnreachable`.
+  Existing declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
+  class NotifyRateLimited(NotifyUnreachable):  # feature relay-waits-out-telegram-rate-limits
+      retry_after: int  # seconds Telegram asks to wait (a 429's parameters.retry_after)
+
+
   class NoticeKind(Enum):
       STOPPED = "stopped"  # the session finished its turn and waits (stop hook)
       AT_THE_MAC = "at-the-mac"  # a permission or choice prompt waits (notification hook)
@@ -4172,7 +4185,10 @@ the `python_service` stack.)
     `create_topic(chat, name)` → thread id; `chat_member(chat, user)` → status and
     `can_manage_topics`. Telegram's answer `ok: false` → `NotifyError` (a `BullError`) with its
     `description` and `error_code`; 401 → "the bot token was refused", fix "run `bull notify
-    setup` again"; no connection, timeout or a 5xx → `NotifyUnreachable` (retryable). The token
+    setup` again"; no connection, timeout or a 5xx → `NotifyUnreachable` (retryable); a 429
+    (HTTP status or `error_code`) → `NotifyRateLimited` (retryable), `retry_after` from the
+    answer's `parameters.retry_after` (missing, non-integer or below 1 → 5), message "Telegram
+    asks to wait <n> s (too many requests)" (feature relay-waits-out-telegram-rate-limits). The token
     appears in no message, log line or exception text (URLs in errors are shown with
     `bot<token>` replaced by `bot…`).
   - Setup (setup.py, `bull notify setup`): prints the steps, then:
@@ -4211,6 +4227,10 @@ the `python_service` stack.)
        A notice whose app has no folder any more → sent to the main thread. Sent → removed.
     2. Polls `updates` from the last offset (25 s long poll) and handles each, as below.
     3. Types held replies, as below.
+    `NotifyRateLimited`, from any call of the pass (send, poll, answer) → one line "Telegram
+    asks to wait <n> s (too many requests)", a wait of `retry_after` s, the outbox untouched and
+    the reply kept; the unreachable backoff count neither grows nor resets (feature
+    relay-waits-out-telegram-rate-limits). Any other
     `NotifyUnreachable` → one line "Telegram unreachable, retrying in <n> s" (5, 10, 20, 40,
     then every 60 s), the outbox untouched; "the bot token was refused" stops the relay (exit 1).
     Any other `NotifyError` keeps the relay running: one line on stderr naming the app and
@@ -6173,3 +6193,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-17: feature auto-resume-after-usage-pause, cli coverage triage — auto-approved (defensive): `bull restart run --app <path>` at a folder that is no bull app, or at a stack repo, is refused with a `BullError` before anything is built.
 - 2026-12-17: feature auto-resume-after-usage-pause, verify review — human decided (5 minor findings, all fixed now): (1) a USAGE restart that finds the session busy for 10 minutes removes the job and the pending restart and sends "restart failed: the session stayed busy for 10 minutes; resume by hand with `/bull:resume`" (exit 1), replacing "clears nothing" for USAGE (the job's Month/Day calendar entry would otherwise fire a year later); a BOUNDARY one still clears nothing; (2) `on_stop` starts a pending BOUNDARY restart only when the stopping session runs inside the app's tmux session (`SessionDriver.inside`; the session name is per app, so this is the session-name check); (3) only `bull status pause "usage"` calls `after_pause`; (4) wiring's `bull_argv` falls back to `[sys.executable, "-m", "bull"]` when `sys.argv[0]` isn't an executable script; (5) store.py's clear turns an `OSError` into one stderr line. Units reopened: restart 2 and 3, status 4, cli 2. No contract change. — approved by Nicholas Johnson
 - 2026-12-17: feature auto-resume-after-usage-pause, verify review follow-up — no human decision needed (follows decision (3) above): the orchestrator's golden rule 8 and commands/build.md's usage pause run `bull status pause "usage"` (they said `"<reason>"`, so an orchestrator's own wording would schedule no restart). plugin_text units 2 and 4 reopened; no contract change.
+- 2026-12-19: feature relay-waits-out-telegram-rate-limits — human decided: a 429 from Telegram becomes `NotifyRateLimited` (a `NotifyUnreachable` with `retry_after`); the relay waits the seconds Telegram gives, prints one line and carries on, keeping the notice and the reply. Rejected (out of scope): retrying any other refused poll (it still stops the relay); rate limits in `bull notify setup`. — approved by Nicholas Johnson
