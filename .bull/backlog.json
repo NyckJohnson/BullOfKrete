@@ -464,7 +464,7 @@
       "brief": "docs/features/relay-waits-out-telegram-rate-limits.md",
       "description": "on a 429 (Too Many Requests) the relay waits Telegram's retry_after, prints one line and carries on instead of stopping",
       "slug": "relay-waits-out-telegram-rate-limits",
-      "state": "queued",
+      "state": "active",
       "title": "Relay waits out Telegram rate limits"
     }
   ]
