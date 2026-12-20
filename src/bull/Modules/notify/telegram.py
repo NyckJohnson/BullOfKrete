@@ -8,13 +8,19 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from bull.Modules.notify.Contracts import NotifyError, NotifyUnreachable
+from bull.Modules.notify.Contracts import (
+    NotifyError,
+    NotifyRateLimited,
+    NotifyUnreachable,
+)
 
 _TIMEOUT = 40.0  # seconds, for every request
 _LONG_POLL = 25  # seconds Telegram holds a getUpdates call open
 _DETAIL_LIMIT = 3000
 _REFUSED = "the bot token was refused"
 _REFUSED_FIX = "run `bull notify setup` again"
+_TOO_MANY = 429
+_DEFAULT_WAIT = 5  # seconds, when a 429 names no usable retry_after
 
 
 def token_is_well_formed(token: str) -> bool:
@@ -43,8 +49,9 @@ class LiveChatApi:
     """Calls the Bot API at `base_url` with `token`; the token appears in no message or error.
 
     Every method raises `NotifyError` when Telegram answers `ok: false` (its description and
-    error code in the message; a 401 says "the bot token was refused"), and `NotifyUnreachable`
-    on no connection, a timeout or a 5xx.
+    error code in the message; a 401 says "the bot token was refused"), `NotifyRateLimited` on
+    a 429 (HTTP status or `error_code`), and `NotifyUnreachable` on no connection, a timeout or
+    a 5xx.
     """
 
     def __init__(self, base_url: str, token: str) -> None:
@@ -151,6 +158,12 @@ class LiveChatApi:
             body = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             body = None
+        if status == _TOO_MANY or (
+            isinstance(body, dict)
+            and body.get("ok") is not True
+            and body.get("error_code") == _TOO_MANY
+        ):
+            raise self._rate_limited(body)
         if not isinstance(body, dict):
             if status >= 400:
                 raise NotifyError(f"Telegram refused {method} (HTTP {status})")
@@ -164,6 +177,23 @@ class LiveChatApi:
                 f"Telegram refused {method}: {description} (error {code})"
             )
         return body.get("result")
+
+    @staticmethod
+    def _rate_limited(body: object) -> NotifyRateLimited:
+        """The 429 error, waiting `parameters.retry_after` seconds.
+
+        A missing, non-integer (a bool or a numeric string included) or below-1 value gives 5.
+        """
+        wait: object = None
+        if isinstance(body, dict):
+            parameters = body.get("parameters")
+            if isinstance(parameters, dict):
+                wait = parameters.get("retry_after")
+        if isinstance(wait, bool) or not isinstance(wait, int) or wait < 1:
+            wait = _DEFAULT_WAIT
+        return NotifyRateLimited(
+            f"Telegram asks to wait {wait} s (too many requests)", wait
+        )
 
     def _unreadable(self, method: str) -> NotifyError:
         return NotifyError(f"Telegram sent an answer to {method} bull can't read")

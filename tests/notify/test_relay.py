@@ -43,6 +43,7 @@ from bull.Modules.notify.Contracts import (
     Notice,
     NoticeKind,
     NotifyError,
+    NotifyRateLimited,
     NotifyUnreachable,
 )
 from bull.Modules.notify.mocks import SAMPLE_OTHER_APP, MockAppDirectory, MockOutbox
@@ -745,3 +746,158 @@ def test_start_when_the_other_relays_pid_cannot_be_read_says_pid_question_mark(
     with pytest.raises(NotifyError) as caught:
         env.relay().start()
     assert caught.value.message == "a relay is already running (pid ?)"
+
+
+# --- a rate-limited Telegram (feature relay-waits-out-telegram-rate-limits) ---
+
+
+def limited(seconds: int = 7) -> NotifyRateLimited:
+    return NotifyRateLimited("Telegram asked to slow down (429)", seconds)
+
+
+def wait_lines(env: Env) -> list[str]:
+    return [ln for ln in env.shown().splitlines() if "asks to wait" in ln]
+
+
+def test_a_rate_limited_send_prints_one_line_waits_and_keeps_the_notice(
+    env: Env,
+) -> None:
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.add(notice(env.app_dir))
+    env.api.send_error = limited(7)
+    env.relay().step()  # does not raise
+    assert wait_lines(env) == ["Telegram asks to wait 7 s (too many requests)"]
+    assert "unreachable" not in env.shown()
+    assert env.sleeps == [7]
+    assert env.outbox_ids() == ["n000"]
+    assert env.api.sent == []
+
+
+def test_a_notice_kept_after_a_rate_limit_is_sent_on_the_next_pass(env: Env) -> None:
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.add(notice(env.app_dir))
+    env.api.send_error = limited(7)
+    relay = env.relay()
+    relay.step()
+    env.api.send_error = None
+    relay.step()
+    assert env.api.sent == [(CHAT, 7, compose_message("pomodoro", "asks: approve", ""))]
+    assert env.outbox.notices == []
+    assert env.sleeps == [7]
+
+
+def test_a_rate_limited_poll_waits_and_the_relay_keeps_running(
+    env: Env, restore_signals: Any
+) -> None:
+    relay = env.relay()
+    calls: list[int] = []
+
+    def on_updates() -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            env.api.updates_error = limited(3)
+        elif len(calls) == 2:
+            env.api.updates_error = None
+        else:
+            relay.stop()
+
+    env.api.on_updates = on_updates
+    assert relay.run() == 0
+    assert len(calls) == 3
+    assert env.sleeps == [3]
+    assert wait_lines(env) == ["Telegram asks to wait 3 s (too many requests)"]
+    assert not env.pid_file.exists()
+
+
+def test_a_rate_limited_poll_does_not_raise_from_a_single_pass(env: Env) -> None:
+    env.api.updates_error = limited(12)
+    env.relay().step()
+    assert env.sleeps == [12]
+    assert wait_lines(env) == ["Telegram asks to wait 12 s (too many requests)"]
+
+
+def test_a_rate_limited_answer_waits_and_the_reply_is_not_dropped(env: Env) -> None:
+    running_pomodoro(env)
+    env.api.pages = [[reply_update("hello", 7, 100)], []]
+    env.api.send_error = limited(4)
+    relay = env.relay()
+    relay.step()  # does not raise
+    assert wait_lines(env) == ["Telegram asks to wait 4 s (too many requests)"]
+    assert env.sleeps == [4]
+    assert "dropped" not in env.shown()
+    env.api.send_error = None
+    env.directory.sessions[env.app_dir] = SessionState(None, Activity.IDLE, LATER)
+    relay.step()
+    tmux = [c for c in env.runner.calls if c[0] == "run" and c[1][0][0] == "tmux"]  # type: ignore[index]
+    assert [c[1][0][-1] for c in tmux] == ["hello", "Enter"]  # type: ignore[index]
+    assert (CHAT, 7, "sent to pomodoro") in env.api.sent
+
+
+def test_a_rate_limit_does_not_reset_or_advance_the_unreachable_wait(env: Env) -> None:
+    relay = env.relay()
+    env.api.updates_error = NotifyUnreachable("down")
+    relay.step()
+    env.api.updates_error = limited(9)
+    relay.step()
+    env.api.updates_error = NotifyUnreachable("down")
+    relay.step()
+    assert env.sleeps == [5, 9, 10]
+
+
+def test_a_rate_limit_after_a_working_pass_leaves_the_next_unreachable_wait_at_five(
+    env: Env,
+) -> None:
+    relay = env.relay()
+    relay.step()  # a good pass
+    env.api.updates_error = limited(2)
+    relay.step()
+    env.api.updates_error = NotifyUnreachable("down")
+    relay.step()
+    assert env.sleeps == [2, 5]
+
+
+def test_a_rate_limit_between_two_unreachable_passes_keeps_the_count(env: Env) -> None:
+    relay = env.relay()
+    env.api.updates_error = NotifyUnreachable("down")
+    relay.step()
+    relay.step()
+    env.api.updates_error = limited(1)
+    relay.step()
+    relay.step()
+    env.api.updates_error = NotifyUnreachable("down")
+    relay.step()
+    assert env.sleeps == [5, 10, 1, 1, 20]
+
+
+def test_another_refused_poll_still_stops_the_relay(env: Env) -> None:
+    env.api.updates_error = NotifyError(
+        "Telegram refused getUpdates: Conflict (error 409)"
+    )
+    with pytest.raises(NotifyError):
+        env.relay().step()
+    assert env.sleeps == []
+    assert wait_lines(env) == []
+
+
+class SignalOnSleep(list[float]):
+    """A sleep recorder that delivers a signal while the relay waits."""
+
+    def __init__(self, sig: signal.Signals) -> None:
+        super().__init__()
+        self.sig = sig
+
+    def append(self, seconds: float) -> None:
+        super().append(seconds)
+        signal.raise_signal(self.sig)
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_signal_during_a_rate_limit_wait_stops_the_relay_cleanly(
+    env: Env, restore_signals: Any, sig: signal.Signals
+) -> None:
+    env.sleeps = SignalOnSleep(sig)
+    env.api.updates_error = limited(30)
+    assert env.relay().run() == 0
+    assert not env.pid_file.exists()
+    assert env.sleeps == [30]
+    assert wait_lines(env) == ["Telegram asks to wait 30 s (too many requests)"]
