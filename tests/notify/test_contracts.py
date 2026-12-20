@@ -14,6 +14,7 @@ from bull.Modules.notify.Contracts import (
     NoticeKind,
     NotifyApp,
     NotifyError,
+    NotifyRateLimited,
     NotifyUnreachable,
 )
 
@@ -98,3 +99,34 @@ def test_notify_errors_are_bull_errors(error: type[BullError]) -> None:
 def test_notify_unreachable_is_not_a_notify_error() -> None:
     assert not issubclass(NotifyUnreachable, NotifyError)
     assert not issubclass(NotifyError, NotifyUnreachable)
+
+
+def test_notify_rate_limited_is_a_notify_unreachable_and_a_bull_error() -> None:
+    assert issubclass(NotifyRateLimited, NotifyUnreachable)
+    assert issubclass(NotifyRateLimited, BullError)
+    assert not issubclass(NotifyRateLimited, NotifyError)
+
+
+def test_notify_rate_limited_carries_retry_after_as_given() -> None:
+    assert NotifyRateLimited("slow down", 17).retry_after == 17
+
+
+def test_notify_rate_limited_keeps_the_message_and_fix() -> None:
+    e = NotifyRateLimited("slow down", 5, "wait a bit")
+    assert e.message == "slow down"
+    assert e.fix == "wait a bit"
+
+
+def test_notify_rate_limited_fix_defaults_to_empty() -> None:
+    assert NotifyRateLimited("slow down", 5).fix == ""
+
+
+def test_notify_unreachable_handler_catches_a_rate_limit() -> None:
+    caught: NotifyRateLimited | None = None
+    try:
+        raise NotifyRateLimited("slow down", 9)
+    except NotifyUnreachable as e:
+        assert isinstance(e, NotifyRateLimited)
+        caught = e
+    assert caught is not None
+    assert caught.retry_after == 9
