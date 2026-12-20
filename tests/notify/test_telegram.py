@@ -27,7 +27,11 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 
 from bull.Modules.notify import telegram as telegram_module
-from bull.Modules.notify.Contracts import NotifyError, NotifyUnreachable
+from bull.Modules.notify.Contracts import (
+    NotifyError,
+    NotifyRateLimited,
+    NotifyUnreachable,
+)
 
 TOKEN = "123456:SECRET-abcDEF_ghi"
 
@@ -572,3 +576,127 @@ def test_a_url_that_cannot_be_formed_is_refused_and_quotes_no_url() -> None:
     for text in (str(caught.value), caught.value.message, caught.value.fix):
         assert "localhost" not in text
         assert "notaport" not in text
+
+
+# --- feature relay-waits-out-telegram-rate-limits: a 429 is NotifyRateLimited ---
+
+
+def _too_many(retry_after: Any = 7, **extra: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "ok": False,
+        "error_code": 429,
+        "description": f"Too Many Requests: retry after {retry_after}",
+    }
+    if retry_after is not None:
+        body["parameters"] = {"retry_after": retry_after}
+    body.update(extra)
+    return body
+
+
+def test_an_http_429_raises_rate_limited_with_the_wait_telegram_gave(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer("getUpdates", 429, _too_many(7))
+    with pytest.raises(NotifyRateLimited) as caught:
+        api(telegram).updates(1)
+    assert caught.value.retry_after == 7
+    assert caught.value.message == "Telegram asks to wait 7 s (too many requests)"
+    assert isinstance(caught.value, NotifyUnreachable)
+    assert_token_hidden(caught.value)
+
+
+def test_a_rate_limit_on_send_is_also_rate_limited(telegram: FakeTelegram) -> None:
+    telegram.answer("sendMessage", 429, _too_many(12))
+    with pytest.raises(NotifyRateLimited) as caught:
+        api(telegram).send(-1, None, "x")
+    assert caught.value.retry_after == 12
+    assert caught.value.message == "Telegram asks to wait 12 s (too many requests)"
+    assert_token_hidden(caught.value)
+
+
+@pytest.mark.parametrize("status", [200, 400, 429])
+def test_error_code_429_in_the_body_is_rate_limited_whatever_the_http_status(
+    telegram: FakeTelegram, status: int
+) -> None:
+    telegram.answer("getMe", status, _too_many(3))
+    with pytest.raises(NotifyRateLimited) as caught:
+        api(telegram).get_me()
+    assert caught.value.retry_after == 3
+    assert_token_hidden(caught.value)
+
+
+@pytest.mark.parametrize(
+    "retry_after",
+    ["x", "7", 2.5, True, False, 0, -3, None, [7], {"a": 1}],
+    ids=[
+        "word",
+        "numeric-string",
+        "float",
+        "true",
+        "false",
+        "zero",
+        "negative",
+        "missing",
+        "list",
+        "object",
+    ],
+)
+def test_a_missing_or_unusable_retry_after_becomes_5(
+    telegram: FakeTelegram, retry_after: Any
+) -> None:
+    body = _too_many(retry_after)
+    if retry_after is None:
+        body.pop("parameters", None)
+    telegram.answer("sendMessage", 429, body)
+    with pytest.raises(NotifyRateLimited) as caught:
+        api(telegram).send(-1, None, "x")
+    assert caught.value.retry_after == 5
+    assert caught.value.message == "Telegram asks to wait 5 s (too many requests)"
+
+
+def test_a_retry_after_of_1_is_kept(telegram: FakeTelegram) -> None:
+    telegram.answer("getUpdates", 429, _too_many(1))
+    with pytest.raises(NotifyRateLimited) as caught:
+        api(telegram).updates(None)
+    assert caught.value.retry_after == 1
+
+
+def test_parameters_that_are_not_an_object_give_5(telegram: FakeTelegram) -> None:
+    telegram.answer("getUpdates", 429, _too_many(7, parameters="soon"))
+    with pytest.raises(NotifyRateLimited) as caught:
+        api(telegram).updates(None)
+    assert caught.value.retry_after == 5
+
+
+def test_a_non_json_429_body_is_rate_limited_with_5(telegram: FakeTelegram) -> None:
+    telegram.answer("getUpdates", 429, b"<html>slow down</html>")
+    with pytest.raises(NotifyRateLimited) as caught:
+        api(telegram).updates(None)
+    assert caught.value.retry_after == 5
+    assert caught.value.message == "Telegram asks to wait 5 s (too many requests)"
+    assert_token_hidden(caught.value)
+
+
+def test_an_unreadable_429_body_is_rate_limited_with_5(raw_server_for: Any) -> None:
+    server = raw_server_for(
+        b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n"
+        b"Content-Length: 500\r\n\r\n" + b'{"ok": fa'
+    )
+    with pytest.raises(NotifyRateLimited) as caught:
+        LiveChatApi(server.url, TOKEN).get_me()
+    assert caught.value.retry_after == 5
+    assert_token_hidden(caught.value)
+
+
+def test_other_refusals_are_still_plain_errors_not_rate_limited(
+    telegram: FakeTelegram,
+) -> None:
+    telegram.answer(
+        "sendMessage",
+        400,
+        {"ok": False, "error_code": 400, "description": "Bad Request: no"},
+    )
+    with pytest.raises(NotifyError) as caught:
+        api(telegram).send(-1, None, "x")
+    assert not isinstance(caught.value, NotifyRateLimited)
+    assert not isinstance(caught.value, NotifyUnreachable)
