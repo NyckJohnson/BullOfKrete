@@ -9,13 +9,16 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "notify"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "relay-waits-out-telegram-rate-limits",
-    "stage": 2
+    "stage": 3
   },
   "format": 1,
   "kind": "app",
