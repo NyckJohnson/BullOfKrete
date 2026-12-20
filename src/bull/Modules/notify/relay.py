@@ -16,6 +16,7 @@ from bull.Modules.notify.Contracts import (
     AppDirectory,
     Notice,
     NotifyError,
+    NotifyRateLimited,
     NotifyUnreachable,
     Outbox,
 )
@@ -94,8 +95,11 @@ class Relay:
     def step(self) -> None:
         """One pass: send the outbox, poll updates once and handle them, type held replies.
 
-        `NotifyUnreachable` is caught: one retry line, then a wait of 5, 10, 20, 40, then 60 s
-        (reset by a pass that works). "the bot token was refused" propagates. Any other
+        `NotifyRateLimited` (from a send, the poll or an answer) is caught: one line "Telegram
+        asks to wait <n> s (too many requests)", then a wait of its `retry_after` s; the notice
+        stays in the outbox, a reply already held stays held, and the unreachable backoff count
+        neither grows nor resets. Any other `NotifyUnreachable` is caught: one retry line, then a
+        wait of 5, 10, 20, 40, then 60 s (reset by a pass that works). "the bot token was refused" propagates. Any other
         `NotifyError` prints one line on `err` naming the app and Telegram's reason: the notice
         is removed from the outbox, or the answer to a reply dropped, and the pass goes on.
         """
@@ -106,6 +110,15 @@ class Relay:
                 self._replies.type_held()
             except AnswerFailed as exc:
                 self._answer_failed(exc)
+        except NotifyRateLimited as exc:
+            # Telegram's own wait; it says nothing about reachability, so the count is kept.
+            print(
+                f"Telegram asks to wait {exc.retry_after} s (too many requests)",
+                file=self._err,
+                flush=True,
+            )
+            self._sleep(exc.retry_after)
+            return
         except NotifyUnreachable:
             wait = _BACKOFF[min(self._failures, len(_BACKOFF) - 1)]
             self._failures += 1

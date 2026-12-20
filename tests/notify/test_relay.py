@@ -877,3 +877,27 @@ def test_another_refused_poll_still_stops_the_relay(env: Env) -> None:
         env.relay().step()
     assert env.sleeps == []
     assert wait_lines(env) == []
+
+
+class SignalOnSleep(list[float]):
+    """A sleep recorder that delivers a signal while the relay waits."""
+
+    def __init__(self, sig: signal.Signals) -> None:
+        super().__init__()
+        self.sig = sig
+
+    def append(self, seconds: float) -> None:
+        super().append(seconds)
+        signal.raise_signal(self.sig)
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_signal_during_a_rate_limit_wait_stops_the_relay_cleanly(
+    env: Env, restore_signals: Any, sig: signal.Signals
+) -> None:
+    env.sleeps = SignalOnSleep(sig)
+    env.api.updates_error = limited(30)
+    assert env.relay().run() == 0
+    assert not env.pid_file.exists()
+    assert env.sleeps == [30]
+    assert wait_lines(env) == ["Telegram asks to wait 30 s (too many requests)"]
