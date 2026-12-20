@@ -1761,11 +1761,11 @@
         "name": "j22-phone-notifications"
       },
       {
-        "done": false,
+        "done": true,
         "name": "app-review"
       },
       {
-        "done": false,
+        "done": true,
         "name": "fixes"
       },
       {
