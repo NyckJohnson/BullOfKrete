@@ -7,12 +7,19 @@ from pathlib import Path
 
 import pytest
 
-from bull.Modules.notify.Contracts import Notice, NoticeKind, NotifyApp
+from bull.Modules.notify.Contracts import (
+    Notice,
+    NoticeKind,
+    NotifyApp,
+    NotifyError,
+    RelayControl,
+)
 from bull.Modules.notify.mocks import (
     SAMPLE_APP,
     SAMPLE_OTHER_APP,
     MockAppDirectory,
     MockOutbox,
+    MockRelayControl,
     sample_notices,
 )
 from bull.Modules.status.Contracts import SessionState
@@ -171,3 +178,65 @@ def test_outbox_raises_the_configured_error() -> None:
     box.error = RuntimeError("down")
     with pytest.raises(RuntimeError, match="down"):
         box.add(_notice())
+
+
+def test_mock_relay_control_satisfies_the_protocol() -> None:
+    control: RelayControl = MockRelayControl()
+    assert isinstance(control, MockRelayControl)
+
+
+def test_relay_control_start_returns_a_pid_that_then_counts_as_running() -> None:
+    control = MockRelayControl(configured=True, running_pid=None)
+    pid = control.start_background()
+    assert isinstance(pid, int)
+    assert control.running_pid == pid
+    assert control.start_background() is None
+
+
+def test_relay_control_start_returns_none_when_not_configured() -> None:
+    control = MockRelayControl(configured=False)
+    assert control.start_background() is None
+    assert control.running_pid is None
+
+
+def test_relay_control_start_returns_none_when_a_relay_runs() -> None:
+    control = MockRelayControl(running_pid=777)
+    assert control.start_background() is None
+    assert control.running_pid == 777
+
+
+def test_relay_control_fail_start_raises_notify_error() -> None:
+    control = MockRelayControl(fail_start=True)
+    with pytest.raises(NotifyError):
+        control.start_background()
+    assert control.running_pid is None
+
+
+def test_relay_control_stop_returns_the_pid_and_clears_it() -> None:
+    control = MockRelayControl(running_pid=4242)
+    assert control.stop() == 4242
+    assert control.running_pid is None
+    assert control.stop() is None
+
+
+def test_relay_control_stop_returns_none_with_no_relay() -> None:
+    assert MockRelayControl(running_pid=None).stop() is None
+
+
+def test_relay_control_last_log_line_returns_the_settable_line() -> None:
+    control = MockRelayControl(log_line="boom")
+    assert control.last_log_line() == "boom"
+    control.log_line = "later"
+    assert control.last_log_line() == "later"
+
+
+def test_relay_control_last_log_line_is_none_when_unset() -> None:
+    assert MockRelayControl(log_line=None).last_log_line() is None
+
+
+def test_relay_control_records_its_calls_in_order() -> None:
+    control = MockRelayControl()
+    control.start_background()
+    control.last_log_line()
+    control.stop()
+    assert control.calls == ["start_background", "last_log_line", "stop"]
