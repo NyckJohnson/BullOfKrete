@@ -736,6 +736,13 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   `retry_after`); the relay prints "Telegram asks to wait <n> s (too many requests)", waits (at
   most 300 s), keeps the notice and the reply, and carries on. Contract change in notify; changes
   in telegram.py and relay.py. Journey 22 (changed).
+- bull-open-starts-the-telegram-relay (accepted 2026-12-24): once phone notifications are set up,
+  `bull open` (plain, `--tmux`, `--print-command`) starts `bull notify relay` in the background when
+  none runs (detached, never Claude Code's child; output to `<user data dir>/notify/relay.log`) and
+  says so on stderr; a failed start is a warning naming the cause. New `bull notify stop`; `bull
+  notify status` shows the log's last line (fix lines skipped) when no relay runs. Contract change in
+  notify (`RelayControl`); new background.py; changes in notify cli.py, appinit cli.py, cli
+  wiring.py and help.py. Journey 24 (new).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the

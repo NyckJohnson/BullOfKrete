@@ -16,7 +16,8 @@
       "outline-approved",
       "setup",
       "skeleton",
-      "ui-approved"
+      "ui-approved",
+      "accepted"
     ],
     "slug": "bull-open-starts-the-telegram-relay",
     "stage": 6
@@ -1759,35 +1760,7 @@
   ],
   "parked": null,
   "pause": null,
-  "plan": {
-    "items": [
-      {
-        "done": true,
-        "name": "mocks-check"
-      },
-      {
-        "done": true,
-        "name": "j24-open-starts-relay"
-      },
-      {
-        "done": true,
-        "name": "journeys-all"
-      },
-      {
-        "done": true,
-        "name": "app-review"
-      },
-      {
-        "done": true,
-        "name": "fixes"
-      },
-      {
-        "done": false,
-        "name": "hands-on"
-      }
-    ],
-    "label": "verify"
-  },
+  "plan": null,
   "stage": 6,
   "tweak": null,
   "waiting": null
