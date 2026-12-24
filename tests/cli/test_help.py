@@ -209,3 +209,12 @@ def test_help_lists_restart_right_after_notify() -> None:
     last_notify = max(i for i, token in enumerate(tokens) if token == "notify")
 
     assert tokens[last_notify + 1] == "restart"
+
+
+# --- feature bull-open-starts-the-telegram-relay ----------------------------------------
+
+
+def test_help_notify_line_lists_stop_between_relay_and_test() -> None:
+    text = render_help()
+
+    assert "bull notify setup | relay | stop | test [path] | status [--json]" in text

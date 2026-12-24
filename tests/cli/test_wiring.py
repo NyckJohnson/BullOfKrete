@@ -12,6 +12,7 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -2767,3 +2768,122 @@ def test_bull_argv_resolves_a_relative_script_path_to_absolute(
     result = _bull_argv_for(real_app, monkeypatch, "bin/bull")
 
     assert result == (str(script.resolve()),)
+
+
+# --- feature bull-open-starts-the-telegram-relay ----------------------------------------
+
+
+class _FakeRelayControl:
+    """Stands in for `LiveRelayControl` as wiring sees it; records how it was built."""
+
+    built: ClassVar[list[tuple[tuple[object, ...], dict[str, object]]]] = []
+    pid: ClassVar[int | None] = None
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        type(self).built.append((args, kwargs))
+
+    def start_background(self) -> int | None:
+        return type(self).pid
+
+    def stop(self) -> int | None:
+        return None
+
+    def last_log_line(self) -> str | None:
+        return None
+
+
+@pytest.fixture
+def fake_relay(monkeypatch: pytest.MonkeyPatch) -> type[_FakeRelayControl]:
+    _FakeRelayControl.built = []
+    _FakeRelayControl.pid = None
+    monkeypatch.setattr(wiring, "LiveRelayControl", _FakeRelayControl)
+    return _FakeRelayControl
+
+
+def _registered_kwargs(
+    monkeypatch: pytest.MonkeyPatch, module: object
+) -> dict[str, object]:
+    """Build the command table and return the keywords `module.register` was given."""
+    seen: dict[str, object] = {}
+    original = module.register  # type: ignore[attr-defined]
+
+    def register(*args: object, **kwargs: object) -> object:
+        seen.update(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, "register", register)
+    _table()
+    return seen
+
+
+def test_open_is_wired_with_a_before_open_that_reports_the_started_relay(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_relay: type[_FakeRelayControl],
+) -> None:
+    fake_relay.pid = 4321
+    before_open = _registered_kwargs(monkeypatch, wiring.appinit_cli)["before_open"]
+
+    line = before_open()  # type: ignore[operator]  # taken from kwargs
+
+    log = wiring.get_wiring().layouts.user_data_dir() / "notify" / "relay.log"
+    assert line == f"Telegram relay started (pid 4321); log: {log}"
+
+
+def test_open_is_wired_with_a_before_open_that_says_nothing_without_a_relay_start(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_relay: type[_FakeRelayControl],
+) -> None:
+    fake_relay.pid = None
+    before_open = _registered_kwargs(monkeypatch, wiring.appinit_cli)["before_open"]
+
+    assert before_open() is None  # type: ignore[operator]  # taken from kwargs
+
+
+def test_the_relay_control_is_built_with_restarts_bull_argv(
+    real_app: AppLayout,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_relay: type[_FakeRelayControl],
+    tmp_path: Path,
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=True)
+    monkeypatch.setattr(sys, "argv", [str(script), "open"])
+    before_open = _registered_kwargs(monkeypatch, wiring.appinit_cli)["before_open"]
+
+    before_open()  # type: ignore[operator]  # taken from kwargs
+
+    args, kwargs = fake_relay.built[-1]
+    values = [*args, *kwargs.values()]
+    assert any(
+        isinstance(value, (tuple, list)) and tuple(value) == (str(script.resolve()),)
+        for value in values
+    )
+
+
+def test_notify_is_registered_with_the_same_bull_argv(
+    real_app: AppLayout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script(tmp_path / "bin" / "bull", executable=True)
+    monkeypatch.setattr(sys, "argv", [str(script), "notify"])
+
+    bull_argv = _registered_kwargs(monkeypatch, wiring.notify_cli)["bull_argv"]
+
+    assert tuple(bull_argv()) == (str(script.resolve()),)  # type: ignore[operator]
+
+
+def test_notify_stop_is_registered_and_says_no_relay_is_running(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(isolated)
+    leaves = [
+        action
+        for action in _table().choices["notify"]._actions
+        if isinstance(action, argparse._SubParsersAction)
+    ]
+    assert "stop" in leaves[0].choices
+
+    code = main(["notify", "stop"])
+
+    assert code == 0
+    assert "no relay is running" in capsys.readouterr().out
