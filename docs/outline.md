@@ -4200,7 +4200,7 @@ the `python_service` stack.)
   class RelayControl(Protocol):  # feature bull-open-starts-the-telegram-relay
       def start_background(self) -> int | None: ...  # the started relay's pid; None: not set up, or one runs
       def stop(self) -> int | None: ...  # the stopped relay's pid; None: no relay ran
-      def last_log_line(self) -> str | None: ...  # relay.log's last non-empty line
+      def last_log_line(self) -> str | None: ...  # relay.log's last non-empty line, fix lines skipped
   ```
   `mocks` holds `MockOutbox` (an in-memory list; `relay_running` settable) and
   `MockAppDirectory`; (feature bull-open-starts-the-telegram-relay) `MockRelayControl` (settable
@@ -4335,7 +4335,9 @@ the `python_service` stack.)
       removes relay.pid and prints "relay stopped", as for Ctrl-C) and waits up to 5 s, polling,
       for the process to be gone; returns its pid. Still alive → `NotifyError` "the relay (pid <n>)
       didn't stop in 5 s", fix "kill <n>". Works the same on a relay started by hand.
-    - last_log_line → relay.log's last non-empty line, stripped; no file or no such line → None.
+    - last_log_line → relay.log's last non-empty line that isn't a fix line (stripped, starting
+      `fix:`), stripped; no file or no such line → None. So a relay that stopped on an error shows
+      the error, not its fix (verify decision).
     - Defensive (auto-approved, coverage triage): the relay gone by the time SIGTERM is sent →
       stop returns its pid; SIGTERM refused (permission) → `NotifyError` "the relay (pid <n>)
       can't be stopped: <reason>", fix "kill <n>"; relay.pid unreadable, or not plain ASCII
@@ -6284,3 +6286,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-24: feature bull-open-starts-the-telegram-relay — human decided: when phone notifications are set up and no relay runs, `bull open` (plain, `--tmux` and `--print-command`, the GUI's path) starts `bull notify relay` detached (new session, through an intermediate process so it is never Claude Code's child), output appended to `<user data dir>/notify/relay.log`, and says so on stderr; a failed start is a warning and the open carries on. New `bull notify stop` (SIGTERM; the relay outlives the session). No opt-out setting. A relay that died shows in `bull notify status` (`last_log`); the next `bull open` starts it again; no session-start warning. Contract change in notify (`RelayControl`); changes in notify cli.py and new unit background.py, appinit cli.py, cli wiring.py and help.py. New journey 24. Auto-start from the night run or `bull init` is out of scope — approved by Nicholas Johnson
 - 2026-12-24: feature bull-open-starts-the-telegram-relay, notify build — orchestrator construction choices (no contract change): unit 6 (background.py) built before unit 5 (cli.py builds on it); `notify_cli.register`'s `bull_argv` defaults to `[sys.executable, "-m", "bull"]` so the cli wiring type-checks until its own unit passes the real one.
 - 2026-12-24: feature bull-open-starts-the-telegram-relay, notify coverage triage — auto-approved (defensive): in background.py, the relay gone at SIGTERM → stop returns its pid; SIGTERM refused → `NotifyError` "the relay (pid <n>) can't be stopped: <reason>", fix "kill <n>"; relay.pid unreadable or not plain digits after the liveness check → no live pid; a liveness probe refused for permission counts as alive. Missed (tested from the spec): a spawn OSError.
+- 2026-12-24: feature bull-open-starts-the-telegram-relay, verify — human decided: `last_log_line` (and so `bull notify status`'s `last_log`) skips fix lines (`fix:` after stripping), so a relay stopped by a refused token shows "bull: the bot token was refused", as journey 24 expects. notify unit 6 (background.py) reopened; no contract change — approved by Nicholas Johnson
