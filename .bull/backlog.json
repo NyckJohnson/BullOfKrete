@@ -466,6 +466,14 @@
       "slug": "clearer-notify-setup-errors",
       "state": "queued",
       "title": "Clearer notify setup errors"
+    },
+    {
+      "added": "2026-12-24T19:17:06Z",
+      "brief": "docs/features/open-starts-telegram-session.md",
+      "description": "bull open starts a Telegram session automatically when Telegram is set up",
+      "slug": "open-starts-telegram-session",
+      "state": "queued",
+      "title": "Open starts Telegram session"
     }
   ]
 }
