@@ -10,7 +10,9 @@
   ],
   "feature": {
     "applied_contracts": [],
-    "checkpoints": [],
+    "checkpoints": [
+      "outline-approved"
+    ],
     "slug": "bull-open-starts-the-telegram-relay",
     "stage": 2
   },
@@ -880,7 +882,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -890,7 +892,7 @@
           ],
           "kind": "code",
           "number": 1,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -929,7 +931,16 @@
           ],
           "kind": "code",
           "number": 5,
-          "state": "done"
+          "state": "pending"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "background.py"
+          ],
+          "kind": "code",
+          "number": 6,
+          "state": "pending"
         }
       ]
     },
@@ -1336,7 +1347,7 @@
         "not_in_spec": 0,
         "time": "2026-11-28T05:01:33.358637Z"
       },
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1357,7 +1368,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         },
         {
           "attempts": 1,
@@ -1405,7 +1416,7 @@
       "part": "app",
       "reference_tests": false,
       "scan": null,
-      "state": "done",
+      "state": "pending",
       "units": [
         {
           "attempts": 1,
@@ -1426,7 +1437,7 @@
           ],
           "kind": "code",
           "number": 2,
-          "state": "done"
+          "state": "pending"
         }
       ]
     },
