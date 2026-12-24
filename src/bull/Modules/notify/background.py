@@ -110,7 +110,7 @@ class LiveRelayControl(RelayControl):
             if time.monotonic() >= deadline:
                 break
             time.sleep(_POLL_SECONDS)
-        raise self._start_error(self.last_log_line() or "")
+        raise self._start_error(self._last_line(skip_fix=False) or "")
 
     def stop(self) -> int | None:
         """Sends SIGTERM to the running relay and returns its pid once gone; None: none ran.
@@ -139,15 +139,24 @@ class LiveRelayControl(RelayControl):
         return pid
 
     def last_log_line(self) -> str | None:
-        """relay.log's last non-empty line, stripped; no file or no such line → None."""
+        """relay.log's last non-empty line that isn't a fix line, stripped.
+
+        A fix line is one that starts with `fix:` once stripped (the hint printed under an
+        error). No file, or no such line → None.
+        """
+        return self._last_line(skip_fix=True)
+
+    def _last_line(self, *, skip_fix: bool) -> str | None:
+        """relay.log's last non-empty stripped line, skipping fix lines when `skip_fix`."""
         try:
             data = self._log_path.read_bytes()
         except FileNotFoundError:
             return None
         for line in reversed(data.decode("utf-8", errors="replace").splitlines()):
             stripped = line.strip()
-            if stripped:
-                return stripped
+            if not stripped or (skip_fix and stripped.startswith("fix:")):
+                continue
+            return stripped
         return None
 
     def _prepare_log(self, log: Path) -> None:
