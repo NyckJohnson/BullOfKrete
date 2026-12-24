@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -32,7 +33,9 @@ import os, signal, sys, time
 from pathlib import Path
 
 data = Path(os.environ["FAKE_RELAY_DATA"])
+data.mkdir(parents=True, exist_ok=True)
 mode = os.environ.get("FAKE_RELAY_MODE", "run")
+(data / "own.pid").write_text(str(os.getpid()))
 (data / "args.txt").write_text(" ".join(sys.argv[1:]))
 (data / "ppid.txt").write_text(str(os.getppid()))
 (data / "stdin.txt").write_text(repr(sys.stdin.read()))
@@ -75,8 +78,9 @@ class TmpLayouts(MockLayouts):
 
 
 class Rig:
-    def __init__(self, base: Path) -> None:
+    def __init__(self, base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.base = base
+        self.monkeypatch = monkeypatch
         self.config = base / "config"
         self.data = base / "data" / "notify"
         self.log = self.data / "relay.log"
@@ -87,6 +91,9 @@ class Rig:
         self.control = LiveRelayControl(
             TmpLayouts(base), LiveFiles(), MockClock(T0), self.argv
         )
+
+    def set_mode(self, mode: str) -> None:
+        self.monkeypatch.setenv("FAKE_RELAY_MODE", mode)
 
     def set_up(self) -> None:
         self.config.mkdir(parents=True, exist_ok=True)
@@ -105,7 +112,8 @@ class Rig:
             " stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,"
             " stderr=subprocess.DEVNULL)"
         )
-        env = dict(os.environ, FAKE_RELAY_MODE=mode)
+        self.set_mode(mode)
+        env = dict(os.environ)
         subprocess.run(
             [sys.executable, "-c", launcher, *self.argv], check=True, env=env
         )
@@ -139,18 +147,20 @@ def wait_gone(pid: int, seconds: float = 5) -> bool:
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
-    r = Rig(tmp_path)
+    r = Rig(tmp_path, monkeypatch)
     monkeypatch.setenv("FAKE_RELAY_DATA", str(r.data))
     monkeypatch.delenv("FAKE_RELAY_MODE", raising=False)
     r.data.mkdir(parents=True, exist_ok=True)
     yield r
-    if r.pid_file.exists():
-        text = r.pid_file.read_text().strip()
-        if text.isdigit():
-            try:
-                os.kill(int(text), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+    for name in ("relay.pid", "own.pid"):
+        pid_path = r.data / name
+        if pid_path.exists():
+            text = pid_path.read_text().strip()
+            if text.isdigit():
+                try:
+                    os.kill(int(text), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
 
 # start_background: nothing to start
@@ -213,7 +223,7 @@ def test_start_leaves_the_relay_not_a_child_of_the_caller(rig: Rig) -> None:
 
 def test_a_relay_that_dies_stops_counting_as_running(rig: Rig) -> None:
     rig.set_up()
-    os.environ["FAKE_RELAY_MODE"] = "exit-soon"
+    rig.set_mode("exit-soon")
     pid = rig.control.start_background()
     assert pid is not None
     assert wait_gone(pid), "a dead relay lingered (zombie child of the caller?)"
@@ -241,7 +251,8 @@ def test_start_writes_the_starting_line_with_an_iso_time_first(rig: Rig) -> None
 
 def test_start_creates_the_notify_folder_when_missing(rig: Rig) -> None:
     rig.set_up()
-    assert not rig.log.exists()
+    shutil.rmtree(rig.data)
+    assert not rig.data.exists()
     assert rig.control.start_background() is not None
     assert rig.log.exists()
 
@@ -272,7 +283,7 @@ def test_start_fails_naming_the_last_log_line_when_the_relay_never_runs(
     rig: Rig,
 ) -> None:
     rig.set_up()
-    os.environ["FAKE_RELAY_MODE"] = "fail"
+    rig.set_mode("fail")
     with pytest.raises(NotifyError) as err:
         rig.control.start_background()
     assert err.value.message == "the Telegram relay didn't start: boom: no network"
@@ -283,7 +294,7 @@ def test_start_fails_when_the_relay_never_writes_its_pid_in_5_seconds(
     rig: Rig,
 ) -> None:
     rig.set_up()
-    os.environ["FAKE_RELAY_MODE"] = "no-pid"
+    rig.set_mode("no-pid")
     began = time.monotonic()
     with pytest.raises(NotifyError) as err:
         rig.control.start_background()
