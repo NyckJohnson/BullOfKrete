@@ -390,6 +390,23 @@ def test_last_log_line_of_a_single_line_without_newline(rig: Rig) -> None:
     assert rig.control.last_log_line() == "only"
 
 
+def test_last_log_line_skips_a_trailing_fix_line(rig: Rig) -> None:
+    rig.log.write_text(
+        "bull: the bot token was refused\n  fix: run `bull notify setup` again\n"
+    )
+    assert rig.control.last_log_line() == "bull: the bot token was refused"
+
+
+def test_last_log_line_is_none_when_only_fix_lines_remain(rig: Rig) -> None:
+    rig.log.write_text("  fix: one\n\nfix: two\n")
+    assert rig.control.last_log_line() is None
+
+
+def test_last_log_line_keeps_a_line_that_only_contains_fix(rig: Rig) -> None:
+    rig.log.write_text("first\napplied fix: x\n")
+    assert rig.control.last_log_line() == "applied fix: x"
+
+
 # defensive cases (auto-approved, coverage triage)
 
 _BG = "bull.Modules.notify.background"
