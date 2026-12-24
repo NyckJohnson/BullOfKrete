@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shlex
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -29,19 +30,23 @@ from bull.Modules.stacks.Contracts import CheckItem
 
 
 class Harness:
-    def __init__(self) -> None:
+    def __init__(self, before_open: Callable[[], str | None] | None = None) -> None:
         self.app_init = MockAppInit()
         self.doctor = MockDoctor()
         self.registry = MockAppRegistry()
         self.stack_calls: list[Path] = []
         self.parser = argparse.ArgumentParser(prog="bull")
         commands = self.parser.add_subparsers(dest="command")
+        extra: dict[str, Callable[[], str | None]] = {}
+        if before_open is not None:
+            extra["before_open"] = before_open
         register(
             commands,
             app_init=lambda: self.app_init,
             doctor=lambda: self.doctor,
             registry=lambda: self.registry,
             stack_init=lambda: self._stack_init,
+            **extra,
         )
 
     def _stack_init(self, path: Path) -> InitResult:
@@ -567,3 +572,133 @@ def test_apps_json_night_is_null_when_there_is_none(h: Harness) -> None:
     data = json.loads(out)
     assert data["schema_version"] == 1
     assert all(a["night"] is None for a in data["apps"])
+
+
+# --- open: before_open provider (feature bull-open-starts-the-telegram-relay) ----------
+
+
+class OrderedAppInit(MockAppInit):
+    def __init__(self, events: list[str]) -> None:
+        super().__init__()
+        self.events = events
+
+    def open_argv(self, path: Path, extra: object, tmux: bool = False) -> list[str]:
+        self.events.append("open_argv")
+        return super().open_argv(path, extra, tmux)  # type: ignore[arg-type]
+
+
+def _ordered(
+    events: list[str],
+    before_open: Callable[[], str | None],
+) -> Harness:
+    h = Harness(before_open)
+    h.app_init = OrderedAppInit(events)
+    return h
+
+
+def test_register_without_before_open_still_opens(
+    h: Harness, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out = h.run("open", str(tmp_path), "--print-command")
+    assert code == 0
+    assert out.startswith("claude")
+    assert capsys.readouterr().err == ""
+
+
+def test_before_open_runs_once_after_open_argv_under_print_command(
+    tmp_path: Path,
+) -> None:
+    events: list[str] = []
+
+    def before() -> str | None:
+        events.append("before_open")
+        return None
+
+    _ordered(events, before).run("open", str(tmp_path), "--print-command")
+    assert events == ["open_argv", "before_open"]
+
+
+def test_before_open_line_goes_to_stderr_and_stdout_holds_only_the_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h = Harness(lambda: "Telegram relay started (pid 42)")
+    _, out = h.run("open", str(tmp_path), "--print-command")
+    assert "Telegram relay started (pid 42)" in capsys.readouterr().err
+    assert "Telegram" not in out
+    assert shlex.split(out)[0] == "claude"
+
+
+def test_before_open_returning_none_prints_nothing_to_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Harness(lambda: None).run("open", str(tmp_path), "--print-command")
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("flags", [(), ("--tmux",)])
+def test_before_open_runs_before_the_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...]
+) -> None:
+    events: list[str] = []
+    monkeypatch.setattr(os, "execvp", lambda *a: events.append("execvp"))
+
+    def before() -> str | None:
+        events.append("before_open")
+        return None
+
+    _ordered(events, before).run("open", str(tmp_path), *flags)
+    assert events == ["open_argv", "before_open", "execvp"]
+
+
+def test_before_open_line_goes_to_stderr_on_a_plain_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(os, "execvp", lambda *a: None)
+    Harness(lambda: "relay started").run("open", str(tmp_path))
+    assert "relay started" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flags", [("--print-command",), (), ("--tmux",)])
+def test_a_refused_open_does_not_call_before_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...]
+) -> None:
+    class Refusing(MockAppInit):
+        def open_argv(self, path: Path, extra: object, tmux: bool = False) -> list[str]:
+            raise BullError("not a bull app", "run bull init")
+
+    calls: list[str] = []
+    monkeypatch.setattr(os, "execvp", lambda *a: None)
+    h = Harness(lambda: calls.append("x"))
+    h.app_init = Refusing()
+    with pytest.raises(BullError):
+        h.run("open", str(tmp_path), *flags)
+    assert calls == []
+
+
+def _failing() -> str | None:
+    raise BullError("could not start the relay", "run bull telegram setup")
+
+
+def test_before_open_bull_error_becomes_a_warning_with_its_fix_and_open_carries_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out = Harness(_failing).run("open", str(tmp_path), "--print-command")
+    assert code == 0
+    assert shlex.split(out)[0] == "claude"
+    lines = capsys.readouterr().err.splitlines()
+    i = lines.index("warning: could not start the relay")
+    assert "run bull telegram setup" in lines[i + 1]
+
+
+@pytest.mark.parametrize("flags", [(), ("--tmux",)])
+def test_before_open_bull_error_still_launches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: tuple[str, ...],
+) -> None:
+    execs: list[object] = []
+    monkeypatch.setattr(os, "execvp", lambda *a: execs.append(a))
+    Harness(_failing).run("open", str(tmp_path), *flags)
+    assert len(execs) == 1
+    assert "warning: could not start the relay" in capsys.readouterr().err
