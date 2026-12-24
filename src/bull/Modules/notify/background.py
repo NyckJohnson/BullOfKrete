@@ -71,7 +71,8 @@ class LiveRelayControl(RelayControl):
         """Starts the relay detached and returns its pid; None when not set up or one runs.
 
         Raises `NotifyError` (fix "see <relay.log>") when the spawn fails or no live relay
-        names itself in relay.pid within 5 s.
+        names itself in relay.pid within 5 s; the timeout's message names relay.log's last
+        line that isn't a fix line (as `last_log_line`), the cause the relay printed.
         """
         if not (self._store.config_path.exists() and self._store.token_path.exists()):
             return None
@@ -110,7 +111,7 @@ class LiveRelayControl(RelayControl):
             if time.monotonic() >= deadline:
                 break
             time.sleep(_POLL_SECONDS)
-        raise self._start_error(self._last_line(skip_fix=False) or "")
+        raise self._start_error(self.last_log_line() or "")
 
     def stop(self) -> int | None:
         """Sends SIGTERM to the running relay and returns its pid once gone; None: none ran.
@@ -144,17 +145,13 @@ class LiveRelayControl(RelayControl):
         A fix line is one that starts with `fix:` once stripped (the hint printed under an
         error). No file, or no such line → None.
         """
-        return self._last_line(skip_fix=True)
-
-    def _last_line(self, *, skip_fix: bool) -> str | None:
-        """relay.log's last non-empty stripped line, skipping fix lines when `skip_fix`."""
         try:
             data = self._log_path.read_bytes()
         except FileNotFoundError:
             return None
         for line in reversed(data.decode("utf-8", errors="replace").splitlines()):
             stripped = line.strip()
-            if not stripped or (skip_fix and stripped.startswith("fix:")):
+            if not stripped or stripped.startswith("fix:"):
                 continue
             return stripped
         return None
