@@ -9,10 +9,13 @@
     "app-accepted"
   ],
   "feature": {
-    "applied_contracts": [],
+    "applied_contracts": [
+      "notify"
+    ],
     "checkpoints": [
       "outline-approved",
-      "setup"
+      "setup",
+      "skeleton"
     ],
     "slug": "bull-open-starts-the-telegram-relay",
     "stage": 3

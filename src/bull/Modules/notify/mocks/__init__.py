@@ -10,7 +10,9 @@ from bull.Modules.notify.Contracts import (
     Notice,
     NoticeKind,
     NotifyApp,
+    NotifyError,
     Outbox,
+    RelayControl,
 )
 from bull.Modules.status.Contracts import Activity, SessionState
 
@@ -130,3 +132,50 @@ class MockAppDirectory(AppDirectory):
         self.calls.append(("summary", (path,)))
         self._check()
         return self.summaries.get(path, f"{path.name} — no status")
+
+
+class MockRelayControl(RelayControl):
+    """A background relay (feature bull-open-starts-the-telegram-relay); every answer is settable.
+
+    `configured` says whether notify is set up, `running_pid` is the running relay's pid (None:
+    no relay), `log_line` is relay.log's last line, and `fail_start` makes `start_background`
+    raise `NotifyError`. `next_pid` is the pid a start hands out.
+    """
+
+    def __init__(
+        self,
+        configured: bool = True,
+        running_pid: int | None = None,
+        log_line: str | None = "2026-12-11T21:04:12 starting the relay",
+        fail_start: bool = False,
+    ) -> None:
+        self.configured = configured
+        self.running_pid = running_pid
+        self.log_line = log_line
+        self.fail_start = fail_start
+        self.next_pid = 48213
+        self.calls: list[str] = []
+
+    def start_background(self) -> int | None:
+        self.calls.append("start_background")
+        if not self.configured or self.running_pid is not None:
+            return None
+        if self.fail_start:
+            message = "the Telegram relay didn't start"
+            if self.log_line:
+                message = f"{message}: {self.log_line}"
+            raise NotifyError(
+                message,
+                "see /Users/sam/Library/Application Support/bull/notify/relay.log",
+            )
+        self.running_pid = self.next_pid
+        return self.running_pid
+
+    def stop(self) -> int | None:
+        self.calls.append("stop")
+        pid, self.running_pid = self.running_pid, None
+        return pid
+
+    def last_log_line(self) -> str | None:
+        self.calls.append("last_log_line")
+        return self.log_line
