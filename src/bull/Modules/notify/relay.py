@@ -16,6 +16,7 @@ from bull.Modules.notify.Contracts import (
     AppDirectory,
     Notice,
     NotifyError,
+    NotifyRateLimited,
     NotifyUnreachable,
     Outbox,
 )
@@ -24,6 +25,8 @@ from bull.Modules.notify.store import NotifyConfig, NotifyStore, Topic
 from bull.Modules.notify.telegram import LiveChatApi, compose_message
 
 _BACKOFF = (5, 10, 20, 40, 60)  # seconds; the last one repeats
+# The longest wait for Telegram's `retry_after`, in seconds; a longer ask is cut to this.
+_RATE_LIMIT_CAP = 300
 _THREAD_GONE = "message thread not found"
 # The exact message telegram.py raises for a 401; the only chat error that stops the relay.
 _TOKEN_REFUSED = "the bot token was refused"
@@ -94,10 +97,14 @@ class Relay:
     def step(self) -> None:
         """One pass: send the outbox, poll updates once and handle them, type held replies.
 
-        `NotifyUnreachable` is caught: one retry line, then a wait of 5, 10, 20, 40, then 60 s
-        (reset by a pass that works). "the bot token was refused" propagates. Any other
-        `NotifyError` prints one line on `err` naming the app and Telegram's reason: the notice
-        is removed from the outbox, or the answer to a reply dropped, and the pass goes on.
+        `NotifyRateLimited` (from a send, the poll or an answer) is caught: one line "Telegram
+        asks to wait <n> s (too many requests)", then a wait of <n> s, its `retry_after` capped
+        at 300; the notice stays in the outbox, a reply already held stays held, and the
+        unreachable backoff count neither grows nor resets. Any other `NotifyUnreachable` is
+        caught: one retry line, then a wait of 5, 10, 20, 40, then 60 s (reset by a pass that
+        works). "the bot token was refused" propagates. Any other `NotifyError` prints one line
+        on `err` naming the app and Telegram's reason: the notice is removed from the outbox, or
+        the answer to a reply dropped, and the pass goes on.
         """
         try:
             self._send_pending()
@@ -106,6 +113,16 @@ class Relay:
                 self._replies.type_held()
             except AnswerFailed as exc:
                 self._answer_failed(exc)
+        except NotifyRateLimited as exc:
+            # Telegram's own wait; it says nothing about reachability, so the count is kept.
+            wait = min(exc.retry_after, _RATE_LIMIT_CAP)
+            print(
+                f"Telegram asks to wait {wait} s (too many requests)",
+                file=self._err,
+                flush=True,
+            )
+            self._sleep(wait)
+            return
         except NotifyUnreachable:
             wait = _BACKOFF[min(self._failures, len(_BACKOFF) - 1)]
             self._failures += 1

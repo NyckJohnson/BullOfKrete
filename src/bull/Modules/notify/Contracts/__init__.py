@@ -18,6 +18,19 @@ class NotifyError(BullError): ...  # a notify failure cli prints (e.g. not set u
 class NotifyUnreachable(BullError): ...  # no connection, timeout or a 5xx: retryable
 
 
+class NotifyRateLimited(NotifyUnreachable):
+    """Telegram answered 429 (too many requests): wait `retry_after` seconds.
+
+    Feature relay-waits-out-telegram-rate-limits.
+    """
+
+    def __init__(self, message: str, retry_after: int, fix: str = "") -> None:
+        super().__init__(message, fix)
+        self.retry_after = retry_after
+
+    retry_after: int  # seconds Telegram asks to wait (a 429's parameters.retry_after)
+
+
 class NoticeKind(Enum):
     STOPPED = "stopped"  # the session finished its turn and waits (stop hook)
     AT_THE_MAC = "at-the-mac"  # a permission or choice prompt waits (notification hook)

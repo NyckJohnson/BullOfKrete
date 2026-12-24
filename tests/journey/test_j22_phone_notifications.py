@@ -57,6 +57,8 @@ class StandInTelegram(ThreadingHTTPServer):
         self.max_offset = 0
         self.refuse_token = False
         self.down = False
+        self.rate_limited = False
+        self.rate_limit_hits = 0
         self.dead_threads: set[int] = set()
         self.created_threads: list[int] = []
         self.thread_started = threading.Thread(target=self.serve_forever, daemon=True)
@@ -273,6 +275,21 @@ class _Handler(BaseHTTPRequestHandler):
             with srv.lock:
                 srv.calls.pop()
             self._fail(400, "Bad Request: message thread not found")
+            return
+        if srv.rate_limited:
+            # Telegram's flood control: not delivered, so the call is not recorded as a send.
+            with srv.lock:
+                srv.calls.pop()
+                srv.rate_limit_hits += 1
+            self._reply(
+                {
+                    "ok": False,
+                    "error_code": 429,
+                    "description": "Too Many Requests: retry after 1",
+                    "parameters": {"retry_after": 1},
+                },
+                429,
+            )
             return
         with srv.lock:
             number = srv.next_message
@@ -832,6 +849,43 @@ def test_phone_notifications_unreachable_telegram_keeps_the_notice_and_retries(
         timeout=60,
     )
     wait_for(lambda: phone.status_json()["outbox"] == 0, "the outbox to empty")
+
+
+def test_phone_notifications_rate_limited_send_waits_and_then_sends(
+    tally_phone: Phone,
+) -> None:
+    phone = tally_phone
+    relay = phone.start_relay()
+    phone.open_topic()
+
+    # Telegram answers every send with 429 (retry after 1 s) until the test lets it through.
+    phone.server.rate_limited = True
+    phone.stop("sent while Telegram rate-limits")
+    wait_for(
+        lambda: (
+            "Telegram asks to wait 1 s (too many requests)" in phone.relay_log(relay)
+        ),
+        "the relay's wait line",
+    )
+    assert relay.poll() is None
+    assert phone.status_json()["outbox"] == 1
+    assert not any(
+        "sent while Telegram rate-limits" in t for _, t in phone.server.all_texts()
+    )
+
+    phone.server.rate_limited = False
+    wait_for(
+        lambda: any(
+            "sent while Telegram rate-limits" in t for _, t in phone.server.all_texts()
+        ),
+        "the notice to arrive once Telegram lets sends through",
+        timeout=60,
+    )
+    wait_for(lambda: phone.status_json()["outbox"] == 0, "the outbox to empty")
+    assert phone.server.rate_limit_hits >= 1
+
+    relay.send_signal(signal.SIGINT)
+    assert relay.wait(timeout=15) == 0, phone.relay_log(relay)
 
 
 def test_phone_notifications_second_relay_is_refused(tally_phone: Phone) -> None:

@@ -6,6 +6,8 @@
 ```
 class NotifyError(BullError)
 class NotifyUnreachable(BullError)
+class NotifyRateLimited(NotifyUnreachable)
+NotifyRateLimited.retry_after: int
 class NoticeKind(Enum)
 NoticeKind.STOPPED
 NoticeKind.AT_THE_MAC
