@@ -4329,7 +4329,7 @@ the `python_service` stack.)
       (`bull open` becomes Claude Code, which would never reap it, and a dead relay would still
       count as running). It then waits up to 5 s, polling, for relay.pid to name a live process
       and returns that pid. None does within 5 s → `NotifyError` "the Telegram relay didn't start:
-      <relay.log's last line>" (or "…didn't start" alone with an empty log), fix "see <relay.log
+      <relay.log's last line that isn't a fix line, as for last_log_line>" (or "…didn't start" alone with an empty log), fix "see <relay.log
       path>". A spawn that fails (OSError) → the same error with the OS's reason.
     - stop → no relay runs → None. Else sends SIGTERM to relay.pid's process (the relay then
       removes relay.pid and prints "relay stopped", as for Ctrl-C) and waits up to 5 s, polling,
@@ -6287,3 +6287,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-24: feature bull-open-starts-the-telegram-relay, notify build — orchestrator construction choices (no contract change): unit 6 (background.py) built before unit 5 (cli.py builds on it); `notify_cli.register`'s `bull_argv` defaults to `[sys.executable, "-m", "bull"]` so the cli wiring type-checks until its own unit passes the real one.
 - 2026-12-24: feature bull-open-starts-the-telegram-relay, notify coverage triage — auto-approved (defensive): in background.py, the relay gone at SIGTERM → stop returns its pid; SIGTERM refused → `NotifyError` "the relay (pid <n>) can't be stopped: <reason>", fix "kill <n>"; relay.pid unreadable or not plain digits after the liveness check → no live pid; a liveness probe refused for permission counts as alive. Missed (tested from the spec): a spawn OSError.
 - 2026-12-24: feature bull-open-starts-the-telegram-relay, verify — human decided: `last_log_line` (and so `bull notify status`'s `last_log`) skips fix lines (`fix:` after stripping), so a relay stopped by a refused token shows "bull: the bot token was refused", as journey 24 expects. notify unit 6 (background.py) reopened; no contract change — approved by Nicholas Johnson
+- 2026-12-24: feature bull-open-starts-the-telegram-relay, verify hands-on — human decided (review minors): (1) fix now: the "didn't start" error names relay.log's last line that isn't a fix line (the cause), as `last_log_line` does; notify unit 6 reopened. (2) dropped: relay.log rolls over only at a relay start. (3) dropped: two opens at once can both say "started" (a second relay is always refused). The four auto-approved (defensive) cases in background.py are kept — approved by Nicholas Johnson
