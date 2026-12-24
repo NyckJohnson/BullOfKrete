@@ -1766,11 +1766,11 @@
         "name": "mocks-check"
       },
       {
-        "done": false,
+        "done": true,
         "name": "j24-open-starts-relay"
       },
       {
-        "done": false,
+        "done": true,
         "name": "journeys-all"
       },
       {
@@ -1778,7 +1778,7 @@
         "name": "app-review"
       },
       {
-        "done": false,
+        "done": true,
         "name": "fixes"
       },
       {
