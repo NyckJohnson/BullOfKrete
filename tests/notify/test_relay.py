@@ -773,6 +773,27 @@ def test_a_rate_limited_send_prints_one_line_waits_and_keeps_the_notice(
     assert env.api.sent == []
 
 
+@pytest.mark.parametrize(
+    ("asked", "waited"), [(3600, 300), (301, 300), (300, 300), (7, 7)]
+)
+def test_a_rate_limited_send_waits_at_most_300_seconds(
+    env: Env, asked: int, waited: int
+) -> None:
+    env.configure([Topic(str(env.app_dir), 7)])
+    env.add(notice(env.app_dir))
+    env.api.send_error = limited(asked)
+    env.relay().step()
+    assert env.sleeps == [waited]
+    assert wait_lines(env) == [f"Telegram asks to wait {waited} s (too many requests)"]
+
+
+def test_a_rate_limited_poll_waits_at_most_300_seconds(env: Env) -> None:
+    env.api.updates_error = limited(3600)
+    env.relay().step()
+    assert env.sleeps == [300]
+    assert wait_lines(env) == ["Telegram asks to wait 300 s (too many requests)"]
+
+
 def test_a_notice_kept_after_a_rate_limit_is_sent_on_the_next_pass(env: Env) -> None:
     env.configure([Topic(str(env.app_dir), 7)])
     env.add(notice(env.app_dir))
