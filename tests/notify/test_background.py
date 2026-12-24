@@ -8,6 +8,7 @@ the started process, as the spec says the environment is).
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -387,3 +388,128 @@ def test_last_log_line_is_the_last_non_empty_line_stripped(rig: Rig) -> None:
 def test_last_log_line_of_a_single_line_without_newline(rig: Rig) -> None:
     rig.log.write_text("only")
     assert rig.control.last_log_line() == "only"
+
+
+# defensive cases (auto-approved, coverage triage)
+
+_BG = "bull.Modules.notify.background"
+
+
+def _pretend_relay_runs(
+    rig: Rig,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    pid_text: str,
+) -> None:
+    """Makes the outbox say a relay runs, with relay.pid holding `pid_text`."""
+    monkeypatch.setattr(f"{_BG}.LiveOutbox.relay_running", lambda self: True)
+    rig.data.mkdir(parents=True, exist_ok=True)
+    rig.pid_file.write_text(pid_text)
+    # the fixture's teardown kills whatever relay.pid names: a made-up pid must not stay there
+    request.addfinalizer(lambda: rig.pid_file.unlink(missing_ok=True))
+
+
+class _FakeTime:
+    """A clock that jumps forward on sleep, so a 5 s wait takes no real time."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_start_reports_a_failing_spawn_call_with_the_os_reason(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.set_up()
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk on fire")
+
+    monkeypatch.setattr(f"{_BG}.subprocess.run", boom)
+    with pytest.raises(NotifyError) as err:
+        rig.control.start_background()
+    assert err.value.message == "the Telegram relay didn't start: disk on fire"
+    assert err.value.fix == f"see {rig.log}"
+
+
+def test_stop_returns_the_pid_when_the_relay_is_gone_at_sigterm(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    rig.set_up()
+    _pretend_relay_runs(rig, monkeypatch, request, "424242")
+    sent: list[tuple[int, int]] = []
+
+    def kill(pid: int, sig: int) -> None:
+        sent.append((pid, sig))
+        raise ProcessLookupError
+
+    monkeypatch.setattr(f"{_BG}.os.kill", kill)
+    assert rig.control.stop() == 424242
+    assert sent == [(424242, signal.SIGTERM)]
+
+
+def test_stop_reports_a_refused_sigterm_with_the_reason(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    rig.set_up()
+    _pretend_relay_runs(rig, monkeypatch, request, "424242")
+
+    def kill(pid: int, sig: int) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(f"{_BG}.os.kill", kill)
+    with pytest.raises(NotifyError) as err:
+        rig.control.stop()
+    assert err.value.message == (
+        "the relay (pid 424242) can't be stopped: Operation not permitted"
+    )
+    assert err.value.fix == "kill 424242"
+
+
+def test_stop_says_no_relay_when_relay_pid_is_unreadable_after_the_check(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.set_up()
+    monkeypatch.setattr(f"{_BG}.LiveOutbox.relay_running", lambda self: True)
+    assert not rig.pid_file.exists()
+    assert rig.control.stop() is None
+
+
+@pytest.mark.parametrize("text", ["abc", "12x", "-5", "1.5", "\u0663\u0664", ""])
+def test_stop_says_no_relay_when_relay_pid_is_not_plain_ascii_digits(
+    rig: Rig,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    text: str,
+) -> None:
+    rig.set_up()
+    _pretend_relay_runs(rig, monkeypatch, request, text)
+
+    def kill(pid: int, sig: int) -> None:
+        raise AssertionError("nothing should be signalled")
+
+    monkeypatch.setattr(f"{_BG}.os.kill", kill)
+    assert rig.control.stop() is None
+
+
+def test_a_liveness_probe_refused_for_permission_counts_as_alive(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    rig.set_up()
+    _pretend_relay_runs(rig, monkeypatch, request, "424242")
+
+    def kill(pid: int, sig: int) -> None:
+        if sig == 0:
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(f"{_BG}.os.kill", kill)
+    monkeypatch.setattr(f"{_BG}.time", _FakeTime())
+    with pytest.raises(NotifyError) as err:
+        rig.control.stop()
+    assert err.value.message == "the relay (pid 424242) didn't stop in 5 s"
+    assert err.value.fix == "kill 424242"
