@@ -53,7 +53,7 @@ _ROWS: tuple[tuple[tuple[str, ...], str], ...] = (
             "bull queue schedule [on|off] [--json]",
             "bull night [--app <path>] [--scheduled] | report [--json] | seen",
             "bull night budget | fix <slug> | merge <slug> | ask <slug> (night run only)",
-            "bull notify setup | relay | test [path] | status [--json]",
+            "bull notify setup | relay | stop | test [path] | status [--json]",
             'bull restart [--json] | handoff "<reason>" | run [--app <path>]',
         ),
         (

@@ -112,6 +112,7 @@ from bull.Modules.night.runner import LiveNight
 from bull.Modules.night.schedule import LiveQueueSchedule
 from bull.Modules.night.session_cmds import LiveNightSession
 from bull.Modules.notify import cli as notify_cli
+from bull.Modules.notify.background import LiveRelayControl
 from bull.Modules.notify.Contracts import AppDirectory, NotifyApp
 from bull.Modules.notify.outbox import LiveOutbox
 from bull.Modules.parts import cli as parts_cli
@@ -312,6 +313,7 @@ class _LiveWiring:
             doctor=self._doctor,
             registry=self._app_registry,
             stack_init=self._stack_init,
+            before_open=self._start_relay,
         )
         repo = self._stack_repo(Path.cwd())
         if repo is None:
@@ -360,6 +362,7 @@ class _LiveWiring:
             clock=lambda: self.clock,
             directory=lambda: _AppDirectory(self),
             runner=lambda: self.runner,
+            bull_argv=_restart_bull_argv,
         )
         restart_cli.register(
             commands, restarts=self._restarts, out=sys.stdout, err=sys.stderr
@@ -636,6 +639,22 @@ class _LiveWiring:
             name_for=tmux.session_name,
             sleep=time.sleep,
         )
+
+    def _start_relay(self) -> str | None:
+        """`bull open`'s hook: start the Telegram relay in the background when set up.
+
+        Returns the stderr line naming the started relay's pid and log, or None when no relay
+        was started (not set up, or one already runs). A `NotifyError` from the start passes
+        through; appinit turns it into a warning.
+        """
+        relay = LiveRelayControl(
+            self.layouts, self.files, self.clock, _restart_bull_argv()
+        )
+        pid = relay.start_background()
+        if pid is None:
+            return None
+        log = self.layouts.user_data_dir() / "notify" / "relay.log"
+        return f"Telegram relay started (pid {pid}); log: {log}"
 
     def _tmux(self) -> Tmux:
         return LiveTmux(runner=self.runner, env=os.environ)
