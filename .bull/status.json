@@ -11,7 +11,8 @@
   "feature": {
     "applied_contracts": [],
     "checkpoints": [
-      "outline-approved"
+      "outline-approved",
+      "setup"
     ],
     "slug": "bull-open-starts-the-telegram-relay",
     "stage": 2
