@@ -711,6 +711,11 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   human decision. `bull restart [run|handoff]`; one phone notice per restart. New module restart;
   contract changes in notify and appinit; changes in settings, status, hooks, cli, plugin_text.
   Journeys 3 (changed) and 23 (new).
+- relay-waits-out-telegram-rate-limits (accepted 2026-12-24): a 429 from Telegram no longer stops
+  the relay or drops a notice. It becomes `NotifyRateLimited` (a `NotifyUnreachable` with
+  `retry_after`); the relay prints "Telegram asks to wait <n> s (too many requests)", waits (at
+  most 300 s), keeps the notice and the reply, and carries on. Contract change in notify; changes
+  in telegram.py and relay.py. Journey 22 (changed).
 
 ## Data models
 In-memory types are `@dataclass(frozen=True)` and enums in each module's `Contracts` (see the
