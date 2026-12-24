@@ -488,6 +488,25 @@ says otherwise. Hooks are driven by feeding `bull hook <name>` the JSON Claude C
       tmux is not installed" and `bull status pause "usage"` "tmux is not installed: resume by
       hand with `/bull:resume`".
 
+24. **Open starts the relay** (feature bull-open-starts-the-telegram-relay) — on a fixture app
+    `tally` (temporary `XDG_CONFIG_HOME` and `XDG_DATA_HOME`), with journey 22's stand-in Telegram
+    API, after `bull notify setup` as in journey 22. Dana runs `bull open --print-command` in
+    `tally`: stdout holds only the command, as before; stderr says "Telegram relay started (pid
+    <n>); log: <user data dir>/notify/relay.log". `bull notify status --json` shows `relay` with
+    that pid, and relay.log holds "relay running; Ctrl-C stops". A second `bull open
+    --print-command` prints nothing on stderr and the pid is unchanged. In `tally`, `bull status
+    asking "approve the memo"` and `bull hook stop`: the stand-in receives the message in the
+    "tally" topic, as in journey 22. `bull notify stop` prints "relay stopped (pid <n>)"; `bull
+    notify status --json` shows `relay` null and `last_log` "relay stopped".
+    - `bull notify stop` with no relay → "no relay is running", exit 0.
+    - Failure path: before any setup, `bull open --print-command` prints nothing on stderr and no
+      relay runs (`relay` null).
+    - Failure path: the stand-in refuses the token (401) once the relay runs → the relay stops on
+      its own; `bull notify status` shows "relay: none (last log: … the bot token was refused …)";
+      the next `bull open --print-command` (the stand-in accepting again) starts a new relay.
+    - Failure path: a `bull open --print-command` that fails its checks (a folder that isn't a bull
+      app) starts no relay.
+
 ## Screens and navigation
 - No screens: bull is a command-line tool and a Claude Code plugin. Its user-facing surfaces are the
   `bull` command (see **Commands**) and the plugin's slash commands (`/bull:discuss`, `/bull:outline`,
@@ -514,7 +533,7 @@ checks file formats (module `formats`) and settings (module `settings`).
 | `bull queue` *json*, `queue move <slug> <pos>`, `queue remove <slug>`, `queue run [<slug>] [--no-tag]` *json*, `queue fix <slug>`, `queue push` *json*, `queue schedule [on\|off]` *json* | The merge queue: accepted features waiting to merge; `push`: push the trunk and its accepted tags (feature push-after-merge); `schedule`: opt the app in or out of the night run (feature night-run; implemented in night) | mergequeue |
 | `bull night [--app <path>] [--scheduled]`, `night report` *json*, `night seen`; inside a night run only: `night budget`, `night fix <slug>`, `night merge <slug>`, `night ask <slug>` | The night run and its morning report (feature night-run) | night |
 | `bull restart` *json*, `restart handoff "<reason>"`, `restart run [--app <path>]` | Automatic session restarts: show the pending restart; record a handoff at a boundary (prints `RESTART` or `STOP`); the restart itself (the stop hook and the timer run it) (feature auto-resume-after-usage-pause) | restart |
-| `bull notify setup`, `notify relay`, `notify test [path]`, `notify status` *json* | Phone notifications through a Telegram bot: guided setup, the relay (foreground; sends the outbox, types replies into tmux sessions), a test message, the state (feature phone-notifications) | notify |
+| `bull notify setup`, `notify relay`, `notify stop`, `notify test [path]`, `notify status` *json* | Phone notifications through a Telegram bot: guided setup, the relay (foreground; sends the outbox, types replies into tmux sessions; `bull open` also starts it in the background, feature bull-open-starts-the-telegram-relay), stopping it, a test message, the state (feature phone-notifications) | notify |
 | `bull tweak start ["<Title>"] [--part p]`, `tweak round "<what>"`, `undo`, `restart`, `accept`, `discard`, `status` *json* | Look-only rounds with no gates between them (feature tweak-flow) | tweak |
 | `bull adopt start`, `legacy` *json*, `finish`, `abandon` | Adoption | adoption |
 | `bull stack detect [--apply [<stack>]]` *json* | Detection report for an existing project | adoption |
@@ -562,7 +581,8 @@ the stack workflow (module `stackflow`); other app commands refuse with "this is
   fixture service, the python_service and Vite servers of the real stacks' self-tests and journey
   13, and journey 22's stand-in Telegram API). The one network client is the relay (`bull notify
   relay`, feature phone-notifications): outbound HTTPS to Telegram's Bot API only, started by
-  hand, standard library only (`urllib`). Hooks never touch the network.
+  hand or in the background by `bull open` once set up (feature bull-open-starts-the-telegram-relay),
+  standard library only (`urllib`). Hooks never touch the network.
 - Third-party: none at runtime. Development: pytest, coverage.py, ruff, mypy (python_cli stack).
 - Every file bull writes in an app is written atomically (temp file + rename) and carries a `format`
   version; committed state is JSON (written only by bull) or TOML (human-edited, validated).
@@ -909,6 +929,10 @@ folder git shares between the app folder and its worktrees, so one lock covers b
   once Telegram accepted it.
 - `<user data dir>/notify/relay.pid`: the running relay's pid; a pid whose process is gone
   counts as no relay.
+- `<user data dir>/notify/relay.log` (feature bull-open-starts-the-telegram-relay): the output
+  (stdout and stderr) of relays started in the background, appended; each start first adds a line
+  "<local time, ISO 8601 to the second> starting the relay". At a start, a log over 1 MB is first
+  renamed `relay.log.1` (replacing it). Never holds the token.
 
 ### events.jsonl
 One JSON object per line: `{time, kind, ...data}`; kinds `status`, `gate_step`, `agent_start`,
@@ -4117,7 +4141,7 @@ the `python_service` stack.)
 - Note: status is used for its contract only (`Activity`, `SessionState`). The app registry and
   tmux are appinit's, which comes later in the build order: the relay gets them through
   `AppDirectory`, which cli's wiring implements.
-- Files: Contracts/__init__.py, mocks/__init__.py | store.py, outbox.py | telegram.py, setup.py | relay.py, replies.py | cli.py
+- Files: Contracts/__init__.py, mocks/__init__.py | store.py, outbox.py | telegram.py, setup.py | relay.py, replies.py | cli.py | background.py
 - Changes (auto-resume-after-usage-pause): Contracts/__init__.py, outbox.py
 - Contract changes (auto-resume-after-usage-pause): `NoticeKind` gains a last member `RESTARTED =
   "restarted"` (the session was restarted by bull). Existing declarations unchanged.
@@ -4126,6 +4150,10 @@ the `python_service` stack.)
   `NotifyRateLimited(NotifyUnreachable)` with `retry_after: int` (seconds Telegram asks to
   wait), declared after `NotifyUnreachable`.
   Existing declarations unchanged.
+- Changes (bull-open-starts-the-telegram-relay): Contracts/__init__.py, mocks/__init__.py, cli.py
+- Contract changes (bull-open-starts-the-telegram-relay): a new protocol `RelayControl`
+  (`start_background() -> int | None`, `stop() -> int | None`, `last_log_line() -> str | None`),
+  declared last; `mocks` gains `MockRelayControl`. Existing declarations unchanged.
 - Protocol (draft; lives in `Contracts/`):
   ```python
   class NotifyRateLimited(NotifyUnreachable):  # feature relay-waits-out-telegram-rate-limits
@@ -4167,9 +4195,16 @@ the `python_service` stack.)
       def apps(self) -> list[NotifyApp]: ...  # registered apps (kind app) whose folder exists
       def session(self, path: Path) -> SessionState: ...
       def summary(self, path: Path) -> str: ...  # one line for `/status`
+
+
+  class RelayControl(Protocol):  # feature bull-open-starts-the-telegram-relay
+      def start_background(self) -> int | None: ...  # the started relay's pid; None: not set up, or one runs
+      def stop(self) -> int | None: ...  # the stopped relay's pid; None: no relay ran
+      def last_log_line(self) -> str | None: ...  # relay.log's last non-empty line
   ```
   `mocks` holds `MockOutbox` (an in-memory list; `relay_running` settable) and
-  `MockAppDirectory`.
+  `MockAppDirectory`; (feature bull-open-starts-the-telegram-relay) `MockRelayControl` (settable
+  `configured`, `running_pid`, `log_line` and `fail_start`; records its calls).
 - Behavior spec:
   - Files and formats: see **Data models** (notify.json, the token file, the outbox, relay.pid).
     The Telegram API base is `https://api.telegram.org`; `BULL_TELEGRAM_API` replaces it (for
@@ -4283,12 +4318,37 @@ the `python_service` stack.)
     "the bot token was refused", quoting no URL; a non-JSON answer raises `NotifyError`
     ("Telegram refused <method> (HTTP <n>)" for a status of 400 or more, else the "can't read"
     error).
+  - Background relay (background.py, `LiveRelayControl`; feature
+    bull-open-starts-the-telegram-relay):
+    - start_background → not set up (no notify.json or no token file) → None, nothing started; a
+      relay already runs (the outbox's `relay_running`) → None. Else prepares relay.log (see
+      **Data models**: the 1 MB roll-over, then the "starting the relay" line), and starts
+      `<bull argv> notify relay` with stdin from `/dev/null`, stdout and stderr appended to
+      relay.log, the environment inherited, in a new session (no terminal), through an
+      intermediate process that exits at once, so the relay is never a child of the caller
+      (`bull open` becomes Claude Code, which would never reap it, and a dead relay would still
+      count as running). It then waits up to 5 s, polling, for relay.pid to name a live process
+      and returns that pid. None does within 5 s → `NotifyError` "the Telegram relay didn't start:
+      <relay.log's last line>" (or "…didn't start" alone with an empty log), fix "see <relay.log
+      path>". A spawn that fails (OSError) → the same error with the OS's reason.
+    - stop → no relay runs → None. Else sends SIGTERM to relay.pid's process (the relay then
+      removes relay.pid and prints "relay stopped", as for Ctrl-C) and waits up to 5 s, polling,
+      for the process to be gone; returns its pid. Still alive → `NotifyError` "the relay (pid <n>)
+      didn't stop in 5 s", fix "kill <n>". Works the same on a relay started by hand.
+    - last_log_line → relay.log's last non-empty line, stripped; no file or no such line → None.
+  - `bull notify stop` (cli.py; feature bull-open-starts-the-telegram-relay): "relay stopped (pid
+    <n>)", or "no relay is running"; exit 0 either way.
+  - `bull notify status` (feature bull-open-starts-the-telegram-relay): the JSON gains a last key
+    `last_log: str|null`: `last_log_line()` when no relay runs, else null. The text form's relay
+    line, with no relay and a last log line, reads "relay: none (last log: <line>)".
 - Construction (internal; not contracts): `LiveOutbox(layouts, files, clock)`; `NotifyStore(layouts,
   files)` (store.py: notify.json and the token file); `LiveChatApi(base_url, token)`;
   `NotifySetup(store, api_for, outbox, directory, out, err, stdin)`; `Relay(store, api, outbox,
   directory, runner, clock, out, err)`; `notify_cli.register(...)` in cli.py. `NotifyError` and
   `NotifyUnreachable` live in `Contracts/` (subclasses of foundation `BullError`) since cli
-  prints them.
+  prints them. (Feature bull-open-starts-the-telegram-relay) `LiveRelayControl(layouts, files,
+  clock, bull_argv: Sequence[str])` in background.py; `notify_cli.register` gains a keyword-only
+  `bull_argv: Callable[[], Sequence[str]]` for `stop` and `status` to build it.
 - Reference tests: none.
 - Contract: docs/api/notify.md
 
@@ -5333,6 +5393,7 @@ the `python_service` stack.)
 - Files: Contracts/__init__.py, mocks/__init__.py | init.py, doctor.py, cli.py | registry.py, tmux.py
 - Changes (night-run): Contracts/__init__.py, mocks/__init__.py, cli.py, registry.py
 - Changes (auto-resume-after-usage-pause): Contracts/__init__.py, mocks/__init__.py, init.py, tmux.py
+- Changes (bull-open-starts-the-telegram-relay): cli.py
 - Contract changes (auto-resume-after-usage-pause): `Tmux` gains `current_session() -> str |
   None` and `send_line(name: str, text: str) -> None`; `AppInit` gains `start_detached(path:
   Path, extra: Sequence[str]) -> str`; `mocks` follows. Existing declarations unchanged.
@@ -5488,7 +5549,14 @@ the `python_service` stack.)
     folder is gone, the tmux session and "running" when it runs), or "no apps registered";
     `--json` prints **Public JSON**'s `bull apps --json`. `bull apps forget <path>` prints "forgot
     <path>". `bull open --tmux` passes `tmux=True`; with `--print-command` it prints the tmux argv
-    (one shell-quoted line) and starts nothing.
+    (one shell-quoted line) and starts nothing (but the relay, below).
+  - cli (feature bull-open-starts-the-telegram-relay): `register` gains a keyword-only
+    `before_open: Callable[[], str | None]` (default: returns None). `bull open` (plain, `--tmux`
+    and `--print-command` alike) calls it once `open_argv` has returned (so an open refused by
+    its checks calls nothing), before printing or launching. A returned line goes to stderr
+    (stdout stays the command alone under `--print-command`); a `BullError` it raises goes to
+    stderr as "warning: <message>" (and its fix on the next line, as cli prints fixes), and the
+    open carries on.
 - Construction (internal; not contracts; feature gui): registry.py `LiveAppRegistry(layouts:
   Layouts, files: Files, clock: Clock, tmux: Tmux)`, file `layouts.user_config_dir() /
   "apps.json"`. tmux.py `LiveTmux(runner: Runner, env: Mapping[str, str])`. The live `AppInit`
@@ -5516,6 +5584,7 @@ the `python_service` stack.)
 - Changes (reopen-finished-units): wiring.py, help.py
 - Changes (park-and-unpark): wiring.py, help.py
 - Changes (push-after-merge): wiring.py, help.py
+- Changes (bull-open-starts-the-telegram-relay): wiring.py, help.py
 - Protocol (draft; lives in `Contracts/`):
   ```python
   # Contracts/__init__.py declares nothing: no module depends on cli.
@@ -5562,6 +5631,11 @@ the `python_service` stack.)
     absolute path when `sys.argv[0]` resolves to an executable file that isn't a `.py` file, else
     `[sys.executable, "-m", "bull"]` (as under `python -m bull`). `bull help` lists `restart`
     after `notify`.
+  - Feature bull-open-starts-the-telegram-relay: wiring builds notify's `LiveRelayControl` with
+    the same `bull_argv` and passes appinit's `before_open`: `start_background()`; a pid → "Telegram
+    relay started (pid <n>); log: <relay.log path>"; None → no line. It passes `bull_argv` to
+    `notify_cli.register`. `bull help`'s notify line becomes `bull notify setup | relay | stop |
+    test [path] | status [--json]`.
     (Auto-approved, defensive) `--app` naming a folder with no `.bull/` there or above → `BullError`
     "not a bull app: <path> …" (fix: pass the folder of a bull app); naming a stack repo → `BullError`
     "<path> is a stack repo" with the stack-repo fix.
@@ -6201,3 +6275,4 @@ Each file in `reference/v1-docs/` and what happens to it.
 - 2026-12-17: feature auto-resume-after-usage-pause, verify review follow-up — no human decision needed (follows decision (3) above): the orchestrator's golden rule 8 and commands/build.md's usage pause run `bull status pause "usage"` (they said `"<reason>"`, so an orchestrator's own wording would schedule no restart). plugin_text units 2 and 4 reopened; no contract change.
 - 2026-12-19: feature relay-waits-out-telegram-rate-limits — human decided: a 429 from Telegram becomes `NotifyRateLimited` (a `NotifyUnreachable` with `retry_after`); the relay waits the seconds Telegram gives, prints one line and carries on, keeping the notice and the reply. Rejected (out of scope): retrying any other refused poll (it still stops the relay); rate limits in `bull notify setup`. — approved by Nicholas Johnson
 - 2026-12-24: feature relay-waits-out-telegram-rate-limits, verify hands-on — human decided (review minors): (1) the relay's rate-limit wait is capped at 300 s, and its line shows the capped wait (a longer `retry_after` would leave the relay silent too long); (2) no `fix` hint on `NotifyRateLimited`: dropped (the message already says what to do); (3) relay.py's `step` docstring rewrapped; (4) setup's final send failing after the config is written: queued as a feature. notify unit 4 reopened; no contract change. — approved by Nicholas Johnson
+- 2026-12-24: feature bull-open-starts-the-telegram-relay — human decided: when phone notifications are set up and no relay runs, `bull open` (plain, `--tmux` and `--print-command`, the GUI's path) starts `bull notify relay` detached (new session, through an intermediate process so it is never Claude Code's child), output appended to `<user data dir>/notify/relay.log`, and says so on stderr; a failed start is a warning and the open carries on. New `bull notify stop` (SIGTERM; the relay outlives the session). No opt-out setting. A relay that died shows in `bull notify status` (`last_log`); the next `bull open` starts it again; no session-start warning. Contract change in notify (`RelayControl`); changes in notify cli.py and new unit background.py, appinit cli.py, cli wiring.py and help.py. New journey 24. Auto-start from the night run or `bull init` is out of scope — approved by Nicholas Johnson
