@@ -50,6 +50,14 @@
       "title": "Faster gates for low-risk changes"
     },
     {
+      "added": "2026-12-24T18:43:45Z",
+      "brief": "docs/features/bull-open-starts-the-telegram-relay.md",
+      "description": "when phone notifications are set up and no relay runs, bull open starts the relay in the background, so it no longer needs starting by hand in its own terminal",
+      "slug": "bull-open-starts-the-telegram-relay",
+      "state": "accepted",
+      "title": "bull open starts the Telegram relay"
+    },
+    {
       "added": "2026-12-19T13:44:19Z",
       "brief": "docs/features/relay-waits-out-telegram-rate-limits.md",
       "description": "on a 429 (Too Many Requests) the relay waits Telegram's retry_after, prints one line and carries on instead of stopping",
@@ -482,14 +490,6 @@
       "slug": "setup-s-last-send-doesn-t-fail-a-saved",
       "state": "queued",
       "title": "Setup's last send doesn't fail a saved setup"
-    },
-    {
-      "added": "2026-12-24T18:43:45Z",
-      "brief": "docs/features/bull-open-starts-the-telegram-relay.md",
-      "description": "when phone notifications are set up and no relay runs, bull open starts the relay in the background, so it no longer needs starting by hand in its own terminal",
-      "slug": "bull-open-starts-the-telegram-relay",
-      "state": "active",
-      "title": "bull open starts the Telegram relay"
     }
   ]
 }
