@@ -1774,7 +1774,7 @@
         "name": "journeys-all"
       },
       {
-        "done": false,
+        "done": true,
         "name": "app-review"
       },
       {
