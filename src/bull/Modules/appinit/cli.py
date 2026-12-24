@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import shlex
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
@@ -23,6 +24,7 @@ from bull.Modules.appinit.Contracts import (
     DoctorReport,
     InitResult,
 )
+from bull.Modules.foundation.Contracts import BullError
 from bull.Modules.stacks.Contracts import CheckItem
 
 _Run = Callable[[argparse.Namespace, TextIO], int]
@@ -35,11 +37,14 @@ def register(
     doctor: Callable[[], Doctor],
     registry: Callable[[], AppRegistry],
     stack_init: Callable[[], Callable[[Path], InitResult]],
+    before_open: Callable[[], str | None] = lambda: None,
 ) -> None:
     """Add `init`, `open`, `doctor` and `apps`.
 
     `stack_init` provides the `bull init --stack` initializer and `registry` the per-user app
-    registry. Every provider is called only when its command runs.
+    registry. `before_open` runs once `bull open` has its command, before printing or launching
+    it; its line (if any) goes to stderr, and a `BullError` it raises becomes a warning there.
+    Every provider is called only when its command runs.
     """
     init = commands.add_parser(
         "init", help="new app, relink, adoption start, or stack repo"
@@ -67,7 +72,7 @@ def register(
     open_parser.add_argument(
         "extra", nargs="*", help="arguments for the assistant, after `--`"
     )
-    open_parser.set_defaults(run=_open(app_init))
+    open_parser.set_defaults(run=_open(app_init, before_open))
 
     doctor_parser = commands.add_parser("doctor", help="check install and toolchains")
     doctor_parser.add_argument("--json", action="store_true", help="write JSON only")
@@ -104,10 +109,13 @@ def _init(
     return run
 
 
-def _open(app_init: Callable[[], AppInit]) -> _Run:
+def _open(
+    app_init: Callable[[], AppInit], before_open: Callable[[], str | None]
+) -> _Run:
     def run(args: argparse.Namespace, out: TextIO) -> int:
         path, extra = _split_open_args(args.path, list(args.extra))
         argv = app_init().open_argv(path, extra, tmux=args.tmux)
+        _run_before_open(before_open)
         if args.print_command:
             out.write(shlex.join(argv) + "\n")
             return 0
@@ -152,6 +160,22 @@ def _forget(registry: Callable[[], AppRegistry]) -> _Run:
 
 
 # --- helpers
+
+
+def _run_before_open(before_open: Callable[[], str | None]) -> None:
+    """Run the pre-launch hook; its line or its `BullError` goes to stderr, never stdout.
+
+    A failure is only a warning (in cli.main's fix format): the open carries on.
+    """
+    try:
+        line = before_open()
+    except BullError as error:
+        sys.stderr.write(f"warning: {error.message}\n")
+        if error.fix:
+            sys.stderr.write(f"  fix: {error.fix}\n")
+        return
+    if line:
+        sys.stderr.write(line + "\n")
 
 
 def _split_open_args(path: str, extra: list[str]) -> tuple[Path, list[str]]:
