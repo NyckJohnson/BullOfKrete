@@ -46,6 +46,10 @@ print("fake relay err", file=sys.stderr, flush=True)
 if mode == "fail":
     print("boom: no network", flush=True)
     sys.exit(1)
+if mode == "fail-fix":
+    print("bull: the bot token was refused", flush=True)
+    print("  fix: run `bull notify setup` again", flush=True)
+    sys.exit(1)
 if mode == "silent-exit":
     sys.exit(0)
 if mode == "no-pid":
@@ -288,6 +292,20 @@ def test_start_fails_naming_the_last_log_line_when_the_relay_never_runs(
     with pytest.raises(NotifyError) as err:
         rig.control.start_background()
     assert err.value.message == "the Telegram relay didn't start: boom: no network"
+    assert err.value.fix == f"see {rig.log}"
+
+
+def test_start_failure_names_the_error_line_not_the_fix_line_after_it(
+    rig: Rig,
+) -> None:
+    rig.set_up()
+    rig.set_mode("fail-fix")
+    with pytest.raises(NotifyError) as err:
+        rig.control.start_background()
+    assert (
+        err.value.message
+        == "the Telegram relay didn't start: bull: the bot token was refused"
+    )
     assert err.value.fix == f"see {rig.log}"
 
 
