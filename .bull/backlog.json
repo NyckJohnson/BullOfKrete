@@ -466,6 +466,22 @@
       "slug": "relay-waits-out-telegram-rate-limits",
       "state": "active",
       "title": "Relay waits out Telegram rate limits"
+    },
+    {
+      "added": "2026-12-24T18:43:45Z",
+      "brief": "docs/features/setup-s-last-send-doesn-t-fail-a-saved.md",
+      "description": "when bull notify setup's final 'bull is connected' message fails (unreachable or rate-limited) after notify.json and the token are written, setup reports it is configured and only warns that the test message didn't go",
+      "slug": "setup-s-last-send-doesn-t-fail-a-saved",
+      "state": "queued",
+      "title": "Setup's last send doesn't fail a saved setup"
+    },
+    {
+      "added": "2026-12-24T18:43:45Z",
+      "brief": "docs/features/bull-open-starts-the-telegram-relay.md",
+      "description": "when phone notifications are set up and no relay runs, bull open starts the relay in the background, so it no longer needs starting by hand in its own terminal",
+      "slug": "bull-open-starts-the-telegram-relay",
+      "state": "queued",
+      "title": "bull open starts the Telegram relay"
     }
   ]
 }
