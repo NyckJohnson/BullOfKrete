@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import ast
 import dataclasses
+import inspect
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from bull.Modules.foundation.Contracts import BullError
+from bull.Modules.notify import Contracts as contracts_module
 from bull.Modules.notify.Contracts import (
     Notice,
     NoticeKind,
@@ -16,6 +19,7 @@ from bull.Modules.notify.Contracts import (
     NotifyError,
     NotifyRateLimited,
     NotifyUnreachable,
+    RelayControl,
 )
 
 
@@ -130,3 +134,19 @@ def test_notify_unreachable_handler_catches_a_rate_limit() -> None:
         caught = e
     assert caught is not None
     assert caught.retry_after == 9
+
+
+def test_relay_control_is_a_protocol_with_the_three_methods() -> None:
+    assert getattr(RelayControl, "_is_protocol", False) is True
+    for name in ("start_background", "stop", "last_log_line"):
+        assert callable(getattr(RelayControl, name))
+    sig = inspect.signature(RelayControl.start_background)
+    assert list(sig.parameters) == ["self"]
+    assert list(inspect.signature(RelayControl.stop).parameters) == ["self"]
+    assert list(inspect.signature(RelayControl.last_log_line).parameters) == ["self"]
+
+
+def test_relay_control_is_declared_last_in_the_contract() -> None:
+    tree = ast.parse(inspect.getsource(contracts_module))
+    classes = [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
+    assert classes[-1] == "RelayControl"

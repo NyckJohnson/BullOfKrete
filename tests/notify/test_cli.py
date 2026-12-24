@@ -26,8 +26,9 @@ import io
 import json
 import os
 import signal
+import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -146,6 +147,7 @@ class Rig:
             lambda: self._get("directory", self.directory),
             lambda: self._get("runner", self.runner),
             api_factory=self._factory,
+            bull_argv=lambda: ["bull"],
             **extra,
         )
 
@@ -172,6 +174,14 @@ class Rig:
     @property
     def pid_file(self) -> Path:
         return self.base / "data" / "notify" / "relay.pid"
+
+    @property
+    def log_file(self) -> Path:
+        return self.base / "data" / "notify" / "relay.log"
+
+    def write_log(self, text: str) -> None:
+        self.log_file.parent.mkdir(parents=True, exist_ok=True)
+        self.log_file.write_text(text)
 
 
 @pytest.fixture
@@ -201,7 +211,7 @@ def test_register_calls_no_provider_until_a_command_runs(rig: Rig) -> None:
     assert rig.factory_calls == []
 
 
-@pytest.mark.parametrize("leaf", ["setup", "relay", "test", "status"])
+@pytest.mark.parametrize("leaf", ["setup", "relay", "test", "status", "stop"])
 def test_every_notify_leaf_sets_a_run_function(rig: Rig, leaf: str) -> None:
     args = rig.parser.parse_args(["notify", leaf])
     assert callable(args.run)
@@ -430,6 +440,7 @@ def test_status_json_before_setup(rig: Rig) -> None:
         "relay": None,
         "outbox": 0,
         "topics": 0,
+        "last_log": None,
     }
 
 
@@ -443,6 +454,7 @@ def test_status_json_when_configured_without_a_relay(rig: Rig) -> None:
         "relay": None,
         "outbox": 0,
         "topics": 1,
+        "last_log": None,
     }
 
 
@@ -462,6 +474,7 @@ def test_status_json_with_a_relay_and_notices(rig: Rig, tmp_path: Path) -> None:
         "relay": {"pid": os.getpid()},
         "outbox": 2,
         "topics": 2,
+        "last_log": None,
     }
     assert isinstance(data["relay"]["pid"], int)
     assert isinstance(data["outbox"], int)
@@ -502,3 +515,114 @@ def test_relay_with_notify_json_but_no_token_file_says_not_set_up(rig: Rig) -> N
     assert info.value.fix == "run `bull notify setup`"
     assert not rig.pid_file.exists()
     assert rig.factory_calls == []
+
+
+# --- notify stop and the last log line (feature bull-open-starts-the-telegram-relay) ---
+
+
+@pytest.fixture
+def detached_sleeper() -> Iterator[int]:
+    """A `sleep` that is not our child (so it is reaped when it ends); killed at teardown."""
+    done = subprocess.run(
+        ["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    pid = int(done.stdout.strip())
+    yield pid
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_stop_ends_a_running_relay_and_reports_its_pid(
+    rig: Rig, detached_sleeper: int
+) -> None:
+    rig.pid_file.parent.mkdir(parents=True, exist_ok=True)
+    rig.pid_file.write_text(f"{detached_sleeper}\n")
+    code, out = rig.run("stop")
+    assert code == 0
+    assert f"relay stopped (pid {detached_sleeper})" in out
+    assert not alive(detached_sleeper)
+
+
+def test_stop_with_no_relay_says_so_and_returns_zero(rig: Rig) -> None:
+    code, out = rig.run("stop")
+    assert code == 0
+    assert "no relay is running" in out
+
+
+def test_stop_with_a_dead_relay_pid_says_no_relay_is_running(rig: Rig) -> None:
+    rig.pid_file.parent.mkdir(parents=True)
+    rig.pid_file.write_text("999999999\n")
+    code, out = rig.run("stop")
+    assert code == 0
+    assert "no relay is running" in out
+
+
+def test_status_json_last_log_is_the_last_non_empty_line_when_no_relay_runs(
+    rig: Rig,
+) -> None:
+    rig.set_up()
+    rig.write_log("starting the relay\nthe bot token was refused\n\n  \n")
+    _, out = rig.run("status", "--json")
+    data = json.loads(out)
+    assert data["last_log"] == "the bot token was refused"
+    assert data["relay"] is None
+    assert list(data)[-1] == "last_log"
+
+
+def test_status_json_last_log_is_null_without_a_log(rig: Rig) -> None:
+    rig.set_up()
+    _, out = rig.run("status", "--json")
+    assert json.loads(out)["last_log"] is None
+
+
+def test_status_json_last_log_is_null_when_a_relay_runs(
+    rig: Rig, tmp_path: Path
+) -> None:
+    rig.set_up()
+    app = make_app(rig, tmp_path)
+    add_notice(rig, app)
+    rig.write_log("relay running; Ctrl-C stops\n")
+    _, out = rig.run("status", "--json")
+    data = json.loads(out)
+    assert data["relay"] == {"pid": os.getpid()}
+    assert data["last_log"] is None
+
+
+def test_status_text_shows_the_last_log_line_when_no_relay_runs(rig: Rig) -> None:
+    rig.set_up()
+    rig.write_log("starting the relay\nthe bot token was refused\n")
+    _, out = rig.run("status")
+    assert "relay: none (last log: the bot token was refused)" in out
+    assert len(out.strip().splitlines()) == 4
+
+
+def test_status_text_without_a_log_says_plain_relay_none(rig: Rig) -> None:
+    rig.set_up()
+    _, out = rig.run("status")
+    assert "relay: none" in out
+    assert "last log" not in out
+
+
+def test_status_text_with_a_running_relay_does_not_show_the_log(
+    rig: Rig, tmp_path: Path
+) -> None:
+    rig.set_up()
+    app = make_app(rig, tmp_path)
+    add_notice(rig, app)
+    rig.write_log("some old line\n")
+    _, out = rig.run("status")
+    assert f"relay: running (pid {os.getpid()})" in out
+    assert "last log" not in out

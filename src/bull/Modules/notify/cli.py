@@ -1,7 +1,7 @@
 """`bull notify …` commands (feature phone-notifications).
 
-Thin wiring over `NotifySetup`, `Relay`, `NotifyStore` and `LiveOutbox`; each provider is
-called only when a command runs. Refusals (`NotifyError`s) are raised for `cli.main` to report,
+Thin wiring over `NotifySetup`, `Relay`, `LiveRelayControl`, `NotifyStore` and `LiveOutbox`;
+each provider is called only when a command runs. Refusals (`NotifyError`s) are raised for `cli.main` to report,
 never printed. The bot token is never printed.
 """
 
@@ -11,11 +11,12 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TextIO
 
 from bull.Modules.foundation.Contracts import Clock, Files, Layouts, Runner
+from bull.Modules.notify.background import LiveRelayControl
 from bull.Modules.notify.Contracts import AppDirectory, NotifyError
 from bull.Modules.notify.outbox import LiveOutbox
 from bull.Modules.notify.relay import Relay
@@ -38,12 +39,14 @@ def register(
     *,
     api_factory: Callable[[str, str], LiveChatApi] = LiveChatApi,
     environ: Mapping[str, str] | None = None,
+    bull_argv: Callable[[], Sequence[str]] = lambda: [sys.executable, "-m", "bull"],
 ) -> None:
     """Add `notify` and its subcommands; the providers are called only when one runs.
 
     `api_factory(base_url, token)` builds the chat API. The base URL is
     `https://api.telegram.org`, or `BULL_TELEGRAM_API` from `environ` (default `os.environ`,
-    read when a command runs).
+    read when a command runs). `bull_argv()` gives the command that runs bull, for the
+    background relay control `stop` and `status` build.
     """
     parser = commands.add_parser("notify", help="Phone notifications through Telegram")
     leaves = parser.add_subparsers(dest="notify_command")
@@ -107,11 +110,29 @@ def register(
         "path", nargs="?", type=Path, default=None
     )
 
+    def control() -> LiveRelayControl:
+        return LiveRelayControl(layouts(), files(), clock(), bull_argv())
+
+    def run_stop(args: argparse.Namespace, out: TextIO) -> int:
+        pid = control().stop()
+        if pid is None:
+            out.write("no relay is running\n")
+        else:
+            out.write(f"relay stopped (pid {pid})\n")
+        return 0
+
+    leaf("stop", "Stop the running relay", run_stop)
+
     def run_status(args: argparse.Namespace, out: TextIO) -> int:
-        lay, fil = layouts(), files()
+        lay, fil, clo = layouts(), files(), clock()
         config = NotifyStore(lay, fil).read_config()
-        outbox = LiveOutbox(lay, fil, clock())
+        outbox = LiveOutbox(lay, fil, clo)
         pid = _relay_pid(fil, lay) if outbox.relay_running() else None
+        last_log = (
+            LiveRelayControl(lay, fil, clo, bull_argv()).last_log_line()
+            if pid is None
+            else None
+        )
         waiting = len(outbox.pending())
         topics = 0 if config is None else len(config.topics)
         if args.json:
@@ -122,6 +143,7 @@ def register(
                 "relay": None if pid is None else {"pid": pid},
                 "outbox": waiting,
                 "topics": topics,
+                "last_log": last_log,
             }
             out.write(json.dumps(data, indent=2) + "\n")
             return 0
@@ -131,7 +153,12 @@ def register(
         else:
             out.write(f"phone notifications: set up, bot {config.bot}\n")
             out.write(f"group: {config.chat} ({topics} app topics)\n")
-        out.write("relay: none\n" if pid is None else f"relay: running (pid {pid})\n")
+        if pid is not None:
+            out.write(f"relay: running (pid {pid})\n")
+        elif last_log is not None:
+            out.write(f"relay: none (last log: {last_log})\n")
+        else:
+            out.write("relay: none\n")
         out.write(f"outbox: {waiting} notices waiting\n")
         return 0
 
