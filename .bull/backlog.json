@@ -50,6 +50,14 @@
       "title": "Faster gates for low-risk changes"
     },
     {
+      "added": "2026-12-19T13:44:19Z",
+      "brief": "docs/features/relay-waits-out-telegram-rate-limits.md",
+      "description": "on a 429 (Too Many Requests) the relay waits Telegram's retry_after, prints one line and carries on instead of stopping",
+      "slug": "relay-waits-out-telegram-rate-limits",
+      "state": "accepted",
+      "title": "Relay waits out Telegram rate limits"
+    },
+    {
       "added": "2026-12-17T05:05:33Z",
       "brief": "docs/features/auto-resume-after-usage-pause.md",
       "description": "when bull pauses because plan usage is near its limit, restart on its own 1 minute after the usage window resets",
@@ -458,14 +466,6 @@
       "slug": "clearer-notify-setup-errors",
       "state": "queued",
       "title": "Clearer notify setup errors"
-    },
-    {
-      "added": "2026-12-19T13:44:19Z",
-      "brief": "docs/features/relay-waits-out-telegram-rate-limits.md",
-      "description": "on a 429 (Too Many Requests) the relay waits Telegram's retry_after, prints one line and carries on instead of stopping",
-      "slug": "relay-waits-out-telegram-rate-limits",
-      "state": "active",
-      "title": "Relay waits out Telegram rate limits"
     }
   ]
 }
