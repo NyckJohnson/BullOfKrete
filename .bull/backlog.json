@@ -148,6 +148,30 @@
       "title": "GUI packaging"
     },
     {
+      "added": "2026-12-25T02:08:19Z",
+      "brief": "docs/features/night-run-owns-the-full-suite.md",
+      "description": "Since the night run now runs the full test suite (bull gates --all) on the merge queue, the pipeline should stop running it during the day. (1) The full-suite run after the build phase (Stage 5's closing bull gates --all, and any other day-time full runs inside a feature) should be dropped or deferred to the night run, so it no longer interrupts the work flow. (2) Features keep asking the human to run the merge queue (bull queue run) early before a new feature can start; instead, a new feature should start without prompting for an early merge, leaving queued branches for the night run (building on a queued feature with --from where needed). Any early merge should be the human's choice, not a prompt.",
+      "slug": "night-run-owns-the-full-suite",
+      "state": "queued",
+      "title": "Night run owns the full suite"
+    },
+    {
+      "added": "2026-12-25T02:14:20Z",
+      "brief": "docs/features/publish-bull-on-pypi.md",
+      "description": "publish bullofkrete (and first-party add-ons such as bullofkrete-gui) on PyPI, with a release step that builds the wheels (including built frontend files) and uploads them with uv publish; README install becomes uv tool install bullofkrete, git installs still work",
+      "slug": "publish-bull-on-pypi",
+      "state": "queued",
+      "title": "Publish bull on PyPI"
+    },
+    {
+      "added": "2026-11-20T05:17:17Z",
+      "brief": "docs/features/clear-and-resume-in-one-command.md",
+      "description": "A single command that does `/clear` and then `/bull:resume`, so starting a fresh session at a\nhandoff point is one step. The lightweight forerunner of \"Automatic orchestrator restarts\".\nOpen: whether a plugin command can clear the conversation itself, or this needs bull to restart the\nsession from outside.",
+      "slug": "clear-and-resume-in-one-command",
+      "state": "dropped",
+      "title": "Clear and resume in one command"
+    },
+    {
       "added": "2026-12-10T23:57:52Z",
       "brief": "docs/features/leaner-context.md",
       "description": "cut what the orchestrator loads and reads \u2014 archive old decisions-log entries out of the memo, trim module blocks (old Changes lines, long specs), a way to read one memo section instead of the whole memo, and move adoption/interfaces/night text out of orchestrator.md into the commands that use it",
@@ -162,14 +186,6 @@
       "slug": "gui-app",
       "state": "queued",
       "title": "GUI app"
-    },
-    {
-      "added": "2026-11-20T05:17:17Z",
-      "brief": "docs/features/clear-and-resume-in-one-command.md",
-      "description": "A single command that does `/clear` and then `/bull:resume`, so starting a fresh session at a\nhandoff point is one step. The lightweight forerunner of \"Automatic orchestrator restarts\".\nOpen: whether a plugin command can clear the conversation itself, or this needs bull to restart the\nsession from outside.",
-      "slug": "clear-and-resume-in-one-command",
-      "state": "dropped",
-      "title": "Clear and resume in one command"
     },
     {
       "added": "2026-11-20T05:17:17Z",
@@ -221,6 +237,14 @@
     },
     {
       "added": "2026-11-20T05:17:17Z",
+      "brief": "docs/features/automatic-orchestrator-restarts.md",
+      "description": "Restart the orchestrator session automatically at module boundaries so context stays small: bull\ndrives the coding agent from outside. Needs its own design.",
+      "slug": "automatic-orchestrator-restarts",
+      "state": "dropped",
+      "title": "Automatic orchestrator restarts"
+    },
+    {
+      "added": "2026-11-20T05:17:17Z",
       "brief": "docs/features/other-ai-providers.md",
       "description": "Run bull on other coding agents behind the existing provider seam, Claude Code on a Claude plan\nstaying the default; adds the provider choice to the settings page. What's Claude Code-specific:\nlaunching, plugin format (commands, agents with model/tools frontmatter, hooks), the hooks the\nsafeguards rely on, the instruction files and settings, usage pausing from the status line, model\nnames. Open (ROADMAP item 6): which providers first and whether they have subagents; keeping the\nsafeguards without hooks (git hooks, checks in gates); usage pausing where usage is reported\ndifferently; mixed setups (a different model for reviewers).",
       "slug": "other-ai-providers",
@@ -234,14 +258,6 @@
       "slug": "store-readiness",
       "state": "queued",
       "title": "Store readiness"
-    },
-    {
-      "added": "2026-11-20T05:17:17Z",
-      "brief": "docs/features/automatic-orchestrator-restarts.md",
-      "description": "Restart the orchestrator session automatically at module boundaries so context stays small: bull\ndrives the coding agent from outside. Needs its own design.",
-      "slug": "automatic-orchestrator-restarts",
-      "state": "dropped",
-      "title": "Automatic orchestrator restarts"
     },
     {
       "added": "2026-11-20T05:17:17Z",
@@ -260,6 +276,14 @@
       "title": "Detect when an app should be split"
     },
     {
+      "added": "2026-11-27T05:06:27Z",
+      "brief": "docs/features/example-apps.md",
+      "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
+      "slug": "example-apps",
+      "state": "dropped",
+      "title": "Example apps"
+    },
+    {
       "added": "2026-11-20T05:17:17Z",
       "brief": "docs/features/spin-modules-off-into-their-own-apps.md",
       "description": "Move a module (or a part) into its own app. Was out of scope for v2.0 (\"splitting a part into its\nown app\"), together with interfaces shared between apps, which this likely needs.",
@@ -276,12 +300,12 @@
       "title": "Adopt and translate"
     },
     {
-      "added": "2026-11-27T05:06:27Z",
-      "brief": "docs/features/example-apps.md",
-      "description": "store a short example-app description for each stack (and stack pairs joined by an interface, e.g. a react_web + python_service notes app), so a new or changed stack has a ready app to build hands-on through the pipeline",
-      "slug": "example-apps",
+      "added": "2026-11-20T10:45:32Z",
+      "brief": "docs/features/journey-gate-test-count.md",
+      "description": "bull gates --journeys prints '0 tests run' although it runs and passes every journey test (seen on python_cli, 42 tests); pass/fail is right, only the count shown is wrong",
+      "slug": "journey-gate-test-count",
       "state": "dropped",
-      "title": "Example apps"
+      "title": "Journey gate test count"
     },
     {
       "added": "2026-11-20T05:17:17Z",
@@ -300,12 +324,12 @@
       "title": "bash_shell stack"
     },
     {
-      "added": "2026-11-20T10:45:32Z",
-      "brief": "docs/features/journey-gate-test-count.md",
-      "description": "bull gates --journeys prints '0 tests run' although it runs and passes every journey test (seen on python_cli, 42 tests); pass/fail is right, only the count shown is wrong",
-      "slug": "journey-gate-test-count",
+      "added": "2026-11-28T18:06:36Z",
+      "brief": "docs/features/windows-support-2.md",
+      "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
+      "slug": "windows-support-2",
       "state": "dropped",
-      "title": "Journey gate test count"
+      "title": "Windows support"
     },
     {
       "added": "2026-11-20T05:17:17Z",
@@ -322,14 +346,6 @@
       "slug": "example-app-library",
       "state": "queued",
       "title": "Example app library"
-    },
-    {
-      "added": "2026-11-28T18:06:36Z",
-      "brief": "docs/features/windows-support-2.md",
-      "description": "run bull natively on Windows. Replace process-group handling (killpg/SIGTERM/SIGKILL in foundation's runner and the stacks' serve.py) with a Windows equivalent; resolve .cmd tools such as npm through shutil.which; make the merge guard refuse shell commands it cannot parse (fail closed); bull open without os.execvp; user config and app registry under %APPDATA%; retry atomic replace on locked files; contract snapshots safe from line-ending conversion. tmux stays WSL-only; the iOS stack stays macOS-only. Needs Windows CI to verify. Interim: document WSL as the Windows route.",
-      "slug": "windows-support-2",
-      "state": "dropped",
-      "title": "Windows support"
     },
     {
       "added": "2026-11-27T05:25:20Z",
@@ -396,6 +412,14 @@
       "title": "Merge queue polish"
     },
     {
+      "added": "2026-12-07T22:18:36Z",
+      "brief": "docs/features/journey-gate-test-count-2.md",
+      "description": "bull gates --journeys reports '0 tests run' although it runs every journey test",
+      "slug": "journey-gate-test-count-2",
+      "state": "dropped",
+      "title": "Journey gate test count"
+    },
+    {
       "added": "2026-12-04T18:54:56Z",
       "brief": "docs/features/unpin-opentelemetry.md",
       "description": "remove journey 13's opentelemetry-api<1.46 pin once FastAPI or OpenTelemetry fixes the get_logger TypeError (FastAPI 0.165.1 + opentelemetry-api 1.46.0)",
@@ -410,14 +434,6 @@
       "slug": "skeleton-gates-on-a-new-app",
       "state": "queued",
       "title": "Skeleton gates on a new app"
-    },
-    {
-      "added": "2026-12-07T22:18:36Z",
-      "brief": "docs/features/journey-gate-test-count-2.md",
-      "description": "bull gates --journeys reports '0 tests run' although it runs every journey test",
-      "slug": "journey-gate-test-count-2",
-      "state": "dropped",
-      "title": "Journey gate test count"
     },
     {
       "added": "2026-12-07T22:18:36Z",
@@ -436,6 +452,14 @@
       "title": "Usage log"
     },
     {
+      "added": "2026-12-11T01:37:10Z",
+      "brief": "docs/features/releases.md",
+      "description": "version bumps and README updates when the trunk is pushed \u2014 where each stack keeps its version, what decides the bump, and an agent-written README update; split off from push-after-merge (2026-12-10)",
+      "slug": "releases",
+      "state": "dropped",
+      "title": "Releases"
+    },
+    {
       "added": "2026-12-09T19:41:44Z",
       "brief": "docs/features/merge-guard-module-branch-deadlock.md",
       "description": "merging the base into a module branch needs a full pass on the base, which can fail on that same module's unfinished coverage; accept the base's after-merge records (or a module-scoped pass) for merges into a module branch",
@@ -452,12 +476,12 @@
       "title": "Night-run tidy-ups"
     },
     {
-      "added": "2026-12-11T01:37:10Z",
-      "brief": "docs/features/releases.md",
-      "description": "version bumps and README updates when the trunk is pushed \u2014 where each stack keeps its version, what decides the bump, and an agent-written README update; split off from push-after-merge (2026-12-10)",
-      "slug": "releases",
+      "added": "2026-12-24T19:17:06Z",
+      "brief": "docs/features/open-starts-telegram-session.md",
+      "description": "bull open starts a Telegram session automatically when Telegram is set up",
+      "slug": "open-starts-telegram-session",
       "state": "dropped",
-      "title": "Releases"
+      "title": "Open starts Telegram session"
     },
     {
       "added": "2026-12-11T01:39:36Z",
@@ -476,36 +500,12 @@
       "title": "Clearer notify setup errors"
     },
     {
-      "added": "2026-12-24T19:17:06Z",
-      "brief": "docs/features/open-starts-telegram-session.md",
-      "description": "bull open starts a Telegram session automatically when Telegram is set up",
-      "slug": "open-starts-telegram-session",
-      "state": "dropped",
-      "title": "Open starts Telegram session"
-    },
-    {
       "added": "2026-12-24T18:43:45Z",
       "brief": "docs/features/setup-s-last-send-doesn-t-fail-a-saved.md",
       "description": "when bull notify setup's final 'bull is connected' message fails (unreachable or rate-limited) after notify.json and the token are written, setup reports it is configured and only warns that the test message didn't go",
       "slug": "setup-s-last-send-doesn-t-fail-a-saved",
       "state": "queued",
       "title": "Setup's last send doesn't fail a saved setup"
-    },
-    {
-      "added": "2026-12-25T02:08:19Z",
-      "brief": "docs/features/night-run-owns-the-full-suite.md",
-      "description": "Since the night run now runs the full test suite (bull gates --all) on the merge queue, the pipeline should stop running it during the day. (1) The full-suite run after the build phase (Stage 5's closing bull gates --all, and any other day-time full runs inside a feature) should be dropped or deferred to the night run, so it no longer interrupts the work flow. (2) Features keep asking the human to run the merge queue (bull queue run) early before a new feature can start; instead, a new feature should start without prompting for an early merge, leaving queued branches for the night run (building on a queued feature with --from where needed). Any early merge should be the human's choice, not a prompt.",
-      "slug": "night-run-owns-the-full-suite",
-      "state": "queued",
-      "title": "Night run owns the full suite"
-    },
-    {
-      "added": "2026-12-25T02:14:20Z",
-      "brief": "docs/features/publish-bull-on-pypi.md",
-      "description": "publish bullofkrete (and first-party add-ons such as bullofkrete-gui) on PyPI, with a release step that builds the wheels (including built frontend files) and uploads them with uv publish; README install becomes uv tool install bullofkrete, git installs still work",
-      "slug": "publish-bull-on-pypi",
-      "state": "queued",
-      "title": "Publish bull on PyPI"
     }
   ]
 }
