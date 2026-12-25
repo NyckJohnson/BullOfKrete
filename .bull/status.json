@@ -930,6 +930,15 @@
           "kind": "code",
           "number": 5,
           "state": "done"
+        },
+        {
+          "attempts": 1,
+          "files": [
+            "background.py"
+          ],
+          "kind": "code",
+          "number": 6,
+          "state": "done"
         }
       ]
     },

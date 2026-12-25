@@ -33,4 +33,8 @@ class AppDirectory(Protocol)
 AppDirectory.def apps() -> list[NotifyApp]
 AppDirectory.def session(path: Path) -> SessionState
 AppDirectory.def summary(path: Path) -> str
+class RelayControl(Protocol)
+RelayControl.def start_background() -> int | None
+RelayControl.def stop() -> int | None
+RelayControl.def last_log_line() -> str | None
 ```

@@ -70,3 +70,11 @@ class AppDirectory(Protocol):  # implemented in cli's wiring (appinit registry, 
     ) -> list[NotifyApp]: ...  # registered apps (kind app) whose folder exists
     def session(self, path: Path) -> SessionState: ...
     def summary(self, path: Path) -> str: ...  # one line for `/status`
+
+
+class RelayControl(Protocol):  # feature bull-open-starts-the-telegram-relay
+    def start_background(
+        self,
+    ) -> int | None: ...  # the started relay's pid; None: not set up, or one runs
+    def stop(self) -> int | None: ...  # the stopped relay's pid; None: no relay ran
+    def last_log_line(self) -> str | None: ...  # relay.log's last non-empty line
